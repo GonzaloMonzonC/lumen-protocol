@@ -63,6 +63,106 @@ pub fn mensaje_de_hecho(h: &Hecho) -> DdpMessage {
 
 
 
+
+// ── Petición de serie completa (para reconvergencia) ────────────────────────
+//
+// Un nodo que estuvo partido pide a otro TODOS los hechos de una serie, los
+// fusiona y registra los conflictos. Es el paso de reconvergencia.
+//
+// Se usa el mismo patrón que el resto: prefijo dentro de `DATA`, sin tocar los
+// cinco tipos fijados en la spec.
+
+const PREFIJO_PEDIR_SERIE: &str = "SERIE|";
+
+/// Pide todos los hechos de la serie de **un nodo concreto**.
+///
+/// **Por qué lleva el nodo:** los hechos de cada barco viven bajo SU nombre
+/// (`B-A`, `B-B`, ...), no en un espacio común. Sin decir de qué nodo, el otro
+/// lado no sabe qué serie buscar y devuelve vacío.
+///
+/// Formato: `SERIE|<nodo>|<serie>`
+pub fn mensaje_peticion_serie(nodo: &str, serie: &str) -> DdpMessage {
+    let cuerpo = format!("{PREFIJO_PEDIR_SERIE}{nodo}|{serie}");
+    DdpMessage::new(msg_type::DATA, 0, 0, 0, cuerpo.into_bytes())
+}
+
+/// ¿Es una petición de serie? Devuelve `(nodo, serie)`.
+pub fn peticion_de_serie(msg: &DdpMessage) -> Option<(String, String)> {
+    let texto = std::str::from_utf8(&msg.body).ok()?;
+    let resto = texto.strip_prefix(PREFIJO_PEDIR_SERIE)?;
+    let (nodo, serie) = resto.split_once('|')?;
+    Some((nodo.to_string(), serie.to_string()))
+}
+
+// ── Catálogo: qué tiene el otro (para reconvergencia automática) ────────────
+//
+// Sin catálogo, quien reconverge tiene que saber de antemano el nombre de cada
+// serie (`LUMEN_SERIES`). En cuanto la flota cambia, esa lista se queda vieja y
+// la reconvergencia trae cero hechos en silencio. El catálogo cierra ese hueco:
+// se pregunta primero qué hay, y luego se pide cada serie.
+
+const PREFIJO_CATALOGO: &str = "CATALOGO";
+const PREFIJO_CATALOGO_RESP: &str = "CATALOGOR|";
+
+/// Pide al otro nodo la lista de `(nodo, serie)` que tiene guardados.
+pub fn mensaje_peticion_catalogo() -> DdpMessage {
+    DdpMessage::new(msg_type::DATA, 0, 0, 0, PREFIJO_CATALOGO.as_bytes().to_vec())
+}
+
+/// ¿Es una petición de catálogo?
+pub fn es_peticion_catalogo(msg: &DdpMessage) -> bool {
+    msg.body.as_slice() == PREFIJO_CATALOGO.as_bytes()
+}
+
+/// Respuesta con el catálogo entero, más el `FIN`.
+///
+/// Formato de cada entrada: `CATALOGOR|<nodo>|<serie>`. Una entrada por mensaje,
+/// para no meter un separador dentro de un valor (el formato de hechos prohíbe
+/// `|` en el valor, y aquí conviene la misma disciplina).
+pub fn mensajes_de_catalogo<H: Host>(host: &H) -> Vec<DdpMessage> {
+    let mut out: Vec<DdpMessage> = hechos_store::catalogo(host)
+        .into_iter()
+        .map(|(nodo, serie)| {
+            let cuerpo = format!("{PREFIJO_CATALOGO_RESP}{nodo}|{serie}");
+            DdpMessage::new(msg_type::DATA, 0, 0, 0, cuerpo.into_bytes())
+        })
+        .collect();
+    out.push(DdpMessage::new(msg_type::DATA, 0, 0, 0, b"FIN".to_vec()));
+    out
+}
+
+/// Lee una entrada de catálogo. Devuelve `(nodo, serie)`.
+pub fn entrada_de_catalogo(msg: &DdpMessage) -> Option<(String, String)> {
+    let texto = std::str::from_utf8(&msg.body).ok()?;
+    let resto = texto.strip_prefix(PREFIJO_CATALOGO_RESP)?;
+    let (nodo, serie) = resto.split_once('|')?;
+    Some((nodo.to_string(), serie.to_string()))
+}
+
+/// Empaqueta todos los hechos de una serie de un nodo, más el `FIN`.
+///
+/// Si `instancia` es `""`, se buscan **todas las instancias** de esa posición: es
+/// lo que hace falta para la reconvergencia, porque no se sabe con qué instancia
+/// escribió el otro nodo.
+pub fn mensajes_de_serie<H: Host>(
+    host: &H,
+    nodo: &str,
+    serie: &str,
+    instancia: &str,
+) -> Vec<DdpMessage> {
+    let hechos = if instancia.is_empty() {
+        // TODAS las instancias: la reconvergencia no sabe con cual escribio el
+        // otro nodo. `leer_serie` no vale: usa contar_serie, que mira la rama
+        // principal (instancia "") y devuelve vacio para hechos de barco.
+        hechos_store::leer_todas_las_ramas(host, nodo, serie)
+    } else {
+        hechos_store::leer_serie_de_rama(host, nodo, serie, instancia)
+    };
+    let mut out: Vec<DdpMessage> = hechos.iter().map(mensaje_de_hecho).collect();
+    out.push(DdpMessage::new(msg_type::DATA, 0, 0, 0, b"FIN".to_vec()));
+    out
+}
+
 // ── Prueba de inclusión por el cable ────────────────────────────────────────
 //
 // ## Por qué un prefijo y no un tipo DDP nuevo

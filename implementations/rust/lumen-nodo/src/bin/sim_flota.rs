@@ -44,6 +44,12 @@ fn main() {
     match a[1].as_str() {
         "hub" => hub(&a),
         "barco" => barco(&a),
+        // Trae los hechos de otro nodo y los funde en el store local.
+        // Es el paso de RECONVERGENCIA tras una particion.
+        "reunir" => reunir(&a),
+        // Lee el store en disco y dice qué hay: catálogo + hechos por serie.
+        // Sirve para VERIFICAR el resultado de una reconvergencia sin abrir hub.
+        "estado" => estado(&a),
         // Genera una raiz de armador nueva e imprime su clave privada en hex.
         // El orquestador la usa para hub y barcos.
         "raiz" => {
@@ -105,10 +111,20 @@ fn hub(a: &[String]) {
     let mut barcos = 0usize;
 
     // Un canal por conexion, guardado junto a su hilo.
-    let mut pendientes: Vec<(std::thread::JoinHandle<(usize, Option<String>, Option<String>)>,
-                             std::sync::mpsc::Receiver<Vec<lumen_znet::DdpMessage>>)> = Vec::new();
+    // `Option` para poder extraer una conexion ya recogida SIN desplazar el
+    // vector: los indices de `contabilidad` y `certificados` dependen de que
+    // cada posicion siga significando la misma conexion.
+    type Pendiente = Option<(
+        std::thread::JoinHandle<(usize, Option<String>, Option<String>)>,
+        std::sync::mpsc::Receiver<Vec<lumen_znet::DdpMessage>>,
+    )>;
+    let mut pendientes: Vec<Pendiente> = Vec::new();
 
-    while barcos < esperados {
+    // Se aceptan  barcos MAS conexiones de reconvergencia: el hub no
+    // puede cerrar al recibir el ultimo barco o no aceptaria la reunion.
+    let margen_extra: usize = std::env::var("LUMEN_MARGEN_CONEXIONES")
+        .ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    while barcos < esperados + margen_extra {
         // aceptar_conexion() vuelve en cuanto termina el handshake, SIN esperar
         // al primer stream. Con accept() el hub se quedaba clavado esperando
         // datos de un barco mientras los demas recibian ConnectionRefused.
@@ -123,6 +139,18 @@ fn hub(a: &[String]) {
 
         let (tx, rx) = std::sync::mpsc::channel::<Vec<lumen_znet::DdpMessage>>();
         let mut t = conexion;
+        // Lector para atender pedidos de reconvergencia (CATALOGO y SERIE).
+        //
+        // CLAVE: es un CLON del host, no una reapertura. `heed` registra los
+        // entornos abiertos por proceso y `EnvOpenOptions::open()` NO reutiliza
+        // el existente: reabrir falla con "environment already open in this
+        // program" aunque las opciones sean identicas. `LmdbStore: Clone`
+        // comparte el `Env` (Arc interno), asi que un clon lee sin reabrir y ve
+        // lo que el principal escriba DESPUES del clon.
+        //
+        // Medido en tests/lmdb_multihilo.rs: lectura por clon OK, y ve las
+        // escrituras posteriores (12 de 12).
+        let host_lector = host.clone();
         let hilo = std::thread::spawn(move || -> (usize, Option<String>, Option<String>) {
             let mut znet = Znet::new();
             znet.init();
@@ -180,7 +208,51 @@ fn hub(a: &[String]) {
                     }
                     lote.push(m);
                 }
-                // Volcar al hilo principal y vaciar: la RAM del hilo no crece.
+                // ── Servicio de reconvergencia ────────────────────────────────
+                //
+                // Un nodo partido pide (a) el catalogo de lo que tenemos y (b)
+                // series concretas. Se atiende con `host_lector`, el clon que
+                // comparte el Env con el principal: no reabre LMDB.
+                //
+                // Se atiende ANTES que los hechos porque estos mensajes no son
+                // hechos y no deben contarse en el ACK (desalinearian la
+                // ventana, igual que el certificado).
+                let pide_catalogo = lote.iter().any(hechos_wire::es_peticion_catalogo);
+                let pedidos: Vec<(String, String)> = lote
+                    .iter()
+                    .filter_map(|m| hechos_wire::peticion_de_serie(m))
+                    .collect();
+
+                if pide_catalogo || !pedidos.is_empty() {
+                    if pide_catalogo {
+                        let msgs = hechos_wire::mensajes_de_catalogo(&host_lector);
+                        println!("SERVICIO catalogo -> {} series", msgs.len().saturating_sub(1));
+                        for r in msgs {
+                            let _ = znet.reply(0u16, lumen_znet::ZnetReply::Data(r.body));
+                        }
+                    }
+                    for (nodo_pedido, serie) in &pedidos {
+                        let msgs = hechos_wire::mensajes_de_serie(&host_lector, nodo_pedido, serie, "");
+                        println!(
+                            "SERVICIO {nodo_pedido}:{serie} -> {} hechos",
+                            msgs.len().saturating_sub(1)
+                        );
+                        for r in msgs {
+                            let _ = znet.reply(0u16, lumen_znet::ZnetReply::Data(r.body));
+                        }
+                    }
+                    let _ = qz.flush(&mut znet);
+
+                    // Lo que no sea peticion de servicio se trata como hechos.
+                    lote.retain(|m| {
+                        !hechos_wire::es_peticion_catalogo(m)
+                            && hechos_wire::peticion_de_serie(m).is_none()
+                    });
+                    if lote.is_empty() {
+                        continue;
+                    }
+                }
+
                 if !lote.is_empty() {
                     if primer_nodo.is_none() {
                         if let Some(h) = lote.iter().find_map(|m| hechos_wire::hecho_de_mensaje(m)) {
@@ -223,104 +295,128 @@ fn hub(a: &[String]) {
         });
 
         // NO se espera aqui: esperar convertiria el bucle en secuencial.
-        pendientes.push((hilo, rx));
+        pendientes.push(Some((hilo, rx)));
 
     }
 
-    // Recoger: guardar lo que cada conexion mando, sin acumular todo en RAM.
-    for (n, (hilo, rx)) in pendientes.into_iter().enumerate() {
-        let (recibidos, error, nodo_detectado) = hilo.join().unwrap_or((0, Some("hilo murio".into()), None));
-        let mut aceptados = 0usize;
-        let mut rechazados = 0usize;
-        let mut conflictos = 0usize;
-        let mut cuarentena = 0usize;
-        let mut conflictos_persistidos = 0usize;
-        let mut motivo: Option<String> = None;
-        let mut detalle_real: Option<String> = None;
+    // Contabilidad por conexion, para poder drenar en cualquier orden sin
+    // perder los totales: cada lote suma en su casilla.
+    let mut contabilidad: Vec<Contabilidad> = (0..pendientes.len()).map(|_| Contabilidad::default()).collect();
+    // Certificado de flota de cada conexion (llega dentro de los mensajes).
+    let mut certificados: std::collections::HashMap<usize, lumen_nodo_lib::identidad::CertificadoFlota> =
+        std::collections::HashMap::new();
+    // Conexiones ya terminadas: (indice, recibidos, error, nodo detectado).
+    let mut recogidos: Vec<(usize, usize, Option<String>, Option<String>)> = Vec::new();
 
-        // Certificado del barco, si lo mando (el barco de simulacion aun no lo
-        // hace: sin certificado, el hub emite uno con su raiz y lo usa).
-        let mut cert_del_barco: Option<lumen_nodo_lib::identidad::CertificadoFlota> = None;
-
-        // ── 1. DRENAR primero: el certificado viene en los mensajes. ──
+    // ── BUCLE DE ESPERA: drenar y recoger hasta que no quede ninguna ─────────
+    //
+    // Antes se hacia `hilo.join()` de cada conexion ANTES de leer su canal. Con
+    // los barcos solos daba igual (el hub moria al final). Pero la reconvergencia
+    // llega MIENTRAS los barcos siguen escribiendo: el otro nodo pide el catalogo
+    // y el hub responde con lo que haya en LMDB. Si los hechos siguen en el canal
+    // sin persistir, el catalogo ve una foto intermedia y trae menos.
+    //
+    // Medido: el catalogo encontraba 1 serie de 2 y 9 hechos de 20.
+    //
+    // Arreglo de raiz: persistir segun llegan. Se drena el canal de cada
+    // conexion en cada vuelta; `join` cuando su hilo ya termino.
+    //
+    // OJO: se recorre TODAS las pendientes en cada vuelta, no solo la primera.
+    // Con un indice que avanzaba en orden estricto, si la conexion 0 tardaba,
+    // la 1 no se miraba nunca y sus hechos se quedaban en el canal.
+    loop {
+        // 1. Drenar TODO lo que haya en cada canal pendiente (sin bloquear).
         //
-        // OJO con el orden: antes se verificaba el certificado ANTES de drenar,
-        // asi que `cert_del_barco` siempre estaba vacio y TODO se rechazaba.
-        // El dato estaba en los mensajes que aun no se habian leido.
-        while let Ok(lote) = rx.recv() {
-            // Separar certificado de hechos: el certificado puede venir en el
-            // primer lote.
-            let (cert, hechos) = hechos_wire::separar_certificado(&lote);
-            if cert.is_some() {
-                cert_del_barco = cert;
-            }
-            if hechos.is_empty() {
-                continue;
-            }
-            // Recepcion CON COTA DE EPOCH: un hecho con epoch imposible no
-            // llega al store. Antes se usaba `recibir_hechos` sin cota, asi que
-            // la flota de simulacion no ejercitaba la defensa.
-            let r = hechos_wire::recibir_hechos_con_cota(
-                &mut host,
-                &hechos,
-                None,
-                false,
-                Some(lumen_nodo_lib::cota_epoch::Cota::default()),
-            );
-            aceptados += r.aceptados;
-            rechazados += r.rechazados;
-            conflictos += r.conflictos;
-            cuarentena += r.en_cuarentena;
-            if motivo.is_none() {
-                motivo = r.primer_motivo.clone();
-            }
-
-            // Los conflictos detectados se PERSISTEN como hechos firmados. Antes
-            // quedaban solo en el resumen (memoria) y se perdian al cerrar.
-            if !r.detalle_conflictos.is_empty() {
-                conflictos_persistidos += hechos_wire::persistir_conflictos(
+        // Cada canal pertenece a UNA conexion concreta, asi que se usa el indice
+        // de ESE canal (`j`), no uno exterior. Un indice equivocado no falla:
+        // da un valor plausible hasta que algo no cuadra.
+        for (j, pendiente) in pendientes.iter().enumerate() {
+            let Some((_, rx)) = pendiente else { continue };
+            while let Ok(lote) = rx.try_recv() {
+                let (cert, hechos) = hechos_wire::separar_certificado(&lote);
+                if let Some(c) = cert {
+                    certificados.insert(j, c);
+                }
+                if hechos.is_empty() {
+                    continue;
+                }
+                let r = hechos_wire::recibir_hechos_con_cota(
                     &mut host,
-                    &r,
-                    &format!("HUB-{}", n + 1),
-                    "hub",
-                    0,
-                    ahora() as u64,
+                    &hechos,
                     None,
+                    false,
+                    Some(lumen_nodo_lib::cota_epoch::Cota::default()),
                 );
-            }
-
-            // Y las ramas apartadas se anotan en la cuarentena persistida.
-            for (inst, motivo_c) in &r.cuarentena {
-                let _ = lumen_nodo_lib::cota_epoch::persistir_evento(
-                    &mut host,
-                    &format!("HUB-{}", n + 1),
-                    "hub",
-                    0,
-                    ahora() as u64,
-                    inst,
-                    lumen_nodo_lib::cota_epoch::AccionCuarentena::Apartar,
-                    motivo_c,
-                    None,
-                );
-            }
-            // El primer rechazo real, con su mensaje completo de LMDB.
-            if r.rechazados > 0 && detalle_real.is_none() {
-                detalle_real = r.primer_motivo.clone();
+                contabilidad[j].anotar(&mut host, &r, j, ahora() as u64);
             }
         }
-        total_aceptados += aceptados;
-        total_rechazados += rechazados;
-        total_conflictos += conflictos;
-        total_cuarentena += cuarentena;
-        total_conflictos_persistidos += conflictos_persistidos;
 
-        // ── 2. Ahora si: verificar el certificado. ──
-        // El barco DEBE mandarlo. Un hub real no puede inventarlo: solo el
-        // armador emite certificados, y el hub los verifica.
-        let Some(cert) = &cert_del_barco else {
+        // 2. Recoger TODAS las conexiones cuyo hilo ya termino.
+        //
+        // NO se hace `remove(i)`: desplazaria el vector y todos los indices
+        // posteriores cambiarian de significado, dejando `contabilidad` y
+        // `certificados` desalineados. Se extrae con `Option::take()`.
+        let mut queda_alguno = false;
+        for i in 0..pendientes.len() {
+            let terminado = match &pendientes[i] {
+                Some((hilo, _)) => hilo.is_finished(),
+                None => false,
+            };
+            if !terminado {
+                // Solo cuenta como pendiente si aun no se recogio.
+                if pendientes[i].is_some() {
+                    queda_alguno = true;
+                }
+                continue;
+            }
+
+            let (hilo, rx) = pendientes[i].take().expect("pendiente ya recogido");
+            let (recibidos, error, nodo_detectado) =
+                hilo.join().unwrap_or((0, Some("hilo murio".into()), None));
+
+            // Drenar lo que haya quedado en el canal antes de soltarlo.
+            while let Ok(lote) = rx.recv() {
+                let (cert, hechos) = hechos_wire::separar_certificado(&lote);
+                if let Some(c) = cert {
+                    certificados.insert(i, c);
+                }
+                if !hechos.is_empty() {
+                    let r = hechos_wire::recibir_hechos_con_cota(
+                        &mut host,
+                        &hechos,
+                        None,
+                        false,
+                        Some(lumen_nodo_lib::cota_epoch::Cota::default()),
+                    );
+                    contabilidad[i].anotar(&mut host, &r, i, ahora() as u64);
+                }
+            }
+
+            recogidos.push((i, recibidos, error, nodo_detectado));
+        }
+
+        if !queda_alguno {
+            break;
+        }
+
+        // 3. Nadie listo todavia: respirar 1 ms y volver a drenar.
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+
+    // ── VERIFICAR el certificado de cada conexion ya recogida ──────────────
+    for (i, recibidos, error, nodo_detectado) in recogidos.into_iter() {
+        let n = i + 1;
+        let c = contabilidad[i].clone();
+        total_aceptados += c.aceptados;
+        total_rechazados += c.rechazados;
+        total_conflictos += c.conflictos;
+        total_cuarentena += c.cuarentena;
+        total_conflictos_persistidos += c.conflictos_persistidos;
+
+        let Some(cert) = certificados.get(&i) else {
             println!(
                 "BARCO {} RECHAZADO: sin certificado de flota ({} hechos descartados)",
-                n + 1, recibidos
+                n, recibidos
             );
             total_rechazados += recibidos;
             continue;
@@ -328,7 +424,7 @@ fn hub(a: &[String]) {
         if let Err(e) = cert.verificar_con_raiz(&raiz_pub) {
             println!(
                 "BARCO {} RECHAZADO: certificado no valido contra la raiz: {e:?}",
-                n + 1
+                n
             );
             total_rechazados += recibidos;
             continue;
@@ -338,7 +434,7 @@ fn hub(a: &[String]) {
             if &cert.barco != nodo {
                 println!(
                     "BARCO {} RECHAZADO: certificado de '{}' pero los hechos son de '{}'",
-                    n + 1, cert.barco, nodo
+                    n, cert.barco, nodo
                 );
                 total_rechazados += recibidos;
                 continue;
@@ -347,8 +443,8 @@ fn hub(a: &[String]) {
 
         println!(
             "BARCO {} recibidos={} aceptados={} rechazados={} conflictos={}{}",
-            n + 1, recibidos, aceptados, rechazados, conflictos,
-            match (error, detalle_real, motivo) {
+            n, recibidos, c.aceptados, c.rechazados, c.conflictos,
+            match (error, c.detalle_real, c.motivo) {
                 (Some(e), _, _) => format!(" error={e}"),
                 (None, Some(d), _) => format!(" motivo={d}"),
                 (None, None, Some(m)) => format!(" motivo={m}"),
@@ -363,6 +459,320 @@ fn hub(a: &[String]) {
         "FIN barcos={} aceptados={} rechazados={} conflictos={} cuarentena={} conflictos_persistidos={} serie_principal={} ms={}",
         barcos, total_aceptados, total_rechazados, total_conflictos,
         total_cuarentena, total_conflictos_persistidos, series, ms
+    );
+}
+
+
+/// Totales de una conexion. Se acumulan de lote en lote para que el hub pueda
+/// drenar en cualquier orden (y mientras los hilos siguen vivos) sin perder
+/// contabilidad.
+#[derive(Default, Clone)]
+struct Contabilidad {
+    aceptados: usize,
+    rechazados: usize,
+    conflictos: usize,
+    cuarentena: usize,
+    conflictos_persistidos: usize,
+    motivo: Option<String>,
+    detalle_real: Option<String>,
+}
+
+impl Contabilidad {
+    /// Suma el resultado de un lote y persiste lo que deba persistirse.
+    ///
+    /// Se persiste AQUI, no al final: el hub tiene que poder servir el catalogo
+    /// a otro nodo mientras los barcos siguen mandando hechos.
+    fn anotar(
+        &mut self,
+        host: &mut lumen_mlight::MemoryHost,
+        r: &hechos_wire::ResumenRecepcion,
+        i: usize,
+        ts: u64,
+    ) {
+        self.aceptados += r.aceptados;
+        self.rechazados += r.rechazados;
+        self.conflictos += r.conflictos;
+        self.cuarentena += r.en_cuarentena;
+        if self.motivo.is_none() {
+            self.motivo = r.primer_motivo.clone();
+        }
+        if r.rechazados > 0 && self.detalle_real.is_none() {
+            self.detalle_real = r.primer_motivo.clone();
+        }
+
+        // Los conflictos se persisten como hechos firmados.
+        if !r.detalle_conflictos.is_empty() {
+            self.conflictos_persistidos += hechos_wire::persistir_conflictos(
+                host,
+                r,
+                &format!("HUB-{}", i + 1),
+                "hub",
+                0,
+                ts,
+                None,
+            );
+        }
+
+        // Las ramas apartadas se anotan en la cuarentena persistida.
+        for (inst, motivo_c) in &r.cuarentena {
+            let _ = lumen_nodo_lib::cota_epoch::persistir_evento(
+                host,
+                &format!("HUB-{}", i + 1),
+                "hub",
+                0,
+                ts,
+                inst,
+                lumen_nodo_lib::cota_epoch::AccionCuarentena::Apartar,
+                motivo_c,
+                None,
+            );
+        }
+    }
+}
+
+/// Recibe mensajes hasta ver `FIN`. Devuelve todo lo anterior al `FIN`.
+/// Se drena la cola entera antes de mirar la bandera: si se corta al ver `FIN`,
+/// los mensajes del mismo lote que vienen detrás se pierden en silencio (misma
+/// lección que en el hub).
+fn recibir_hasta_fin<S: lumen::transport::Transport>(
+    qz: &mut QuicZnet<S>,
+    znet: &mut Znet,
+) -> Vec<lumen_znet::DdpMessage> {
+    let mut lote: Vec<lumen_znet::DdpMessage> = Vec::new();
+    let mut vueltas = 0u32;
+    loop {
+        vueltas += 1;
+        // Tope de seguridad: 60 s a 2 ms por vuelta.
+        if vueltas > 30_000 {
+            eprintln!("recibir_hasta_fin: tope de vueltas sin FIN");
+            break;
+        }
+        match qz.poll_estado(znet) {
+            Ok(lumen_znet::Lectura::Cerrado) => break,
+            Ok(lumen_znet::Lectura::Vacio) => {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                continue;
+            }
+            Ok(lumen_znet::Lectura::Datos(_)) => {}
+            Err(_) => break,
+        }
+        let mut fin = false;
+        while let Some(msg) = znet.recv() {
+            if msg.body.as_slice() == b"FIN" {
+                fin = true;
+                continue;
+            }
+            lote.push(msg);
+        }
+        if fin {
+            break;
+        }
+    }
+    lote
+}
+
+/// Lee un store en disco y dice qué contiene. Sin abrir hub, sin red.
+///
+/// ```text
+/// sim-flota estado <dir>
+/// ```
+///
+/// Salida:
+/// ```text
+/// SERIES n
+/// <nodo>:<serie> <hechos>
+/// ...
+/// TOTAL <hechos>
+/// ```
+///
+/// Existe para verificar una reconvergencia contra el DISCO, no contra el
+/// informe que da la herramienta que la hizo.
+fn estado(a: &[String]) {
+    if a.len() < 3 {
+        eprintln!("uso: {} estado <dir>", a[0]);
+        std::process::exit(2);
+    }
+    let dir = &a[2];
+    if !std::path::Path::new(dir).exists() {
+        println!("SERIES 0");
+        println!("TOTAL 0");
+        return;
+    }
+    let host = match lumen_mlight::MemoryHost::from_lmdb_con_durabilidad(dir, true) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("no se pudo abrir {dir}: {e}");
+            std::process::exit(3);
+        }
+    };
+    let cat = hechos_store::catalogo(&host);
+    println!("SERIES {}", cat.len());
+    let mut total = 0usize;
+    for (nodo, serie) in &cat {
+        let n = hechos_store::leer_todas_las_ramas(&host, nodo, serie).len();
+        total += n;
+        println!("{nodo}:{serie} {n}");
+    }
+    println!("TOTAL {total}");
+}
+
+/// **Reconvergencia**: trae los hechos de otro nodo y los funde en el local.
+///
+/// ## Qué simula
+///
+/// Dos hubs que estuvieron partidos. Cada uno tiene hechos que el otro no vio.
+/// Al restablecerse el enlace, uno pide al otro lo que tiene y lo fusiona.
+///
+/// ## Qué hace con los conflictos
+///
+/// **No elige ganador.** Los hechos de las dos ramas se guardan (la clave lleva la
+/// instancia, así que coexisten) y el conflicto se registra como hecho firmado.
+/// Después, un operador decide.
+///
+/// Eso es lo que dijo Smith: *"no resuelvas implícitamente por max"*.
+///
+/// ## Uso
+///
+/// ```text
+/// sim-flota reunir <addr-otro> <huella> <dir> <nodo> <raiz-priv>
+/// ```
+fn reunir(a: &[String]) {
+    if a.len() < 6 {
+        eprintln!("uso: {} reunir <addr> <huella> <dir> <nodo> <raiz-priv>", a[0]);
+        std::process::exit(2);
+    }
+    let addr = &a[2];
+    let huella = &a[3];
+    let dir = &a[4];
+    let nodo = &a[5];
+    let raiz_priv = &a[6];
+
+    let armador = Identidad::desde_hex(raiz_priv).expect("raiz");
+    let raiz_pub = armador.clave_publica_hex();
+
+    let mut host = lumen_mlight::MemoryHost::from_lmdb_con_durabilidad(dir, true)
+        .expect("lmdb");
+    let perfil = PerfilReplicacion::barco();
+    perfil.aplicar_al_entorno();
+
+    // Conectar al otro nodo, igual que hace un barco.
+    let cfg = lumen::quic::pinned_client_config(huella).expect("pin");
+    let mut ep = lumen::quic::QuicEndpoint::client_with_config(Some(cfg)).expect("cliente");
+    let t = match ep.connect(addr) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("NO CONECTA: {e:?}");
+            std::process::exit(3);
+        }
+    };
+    let mut znet = Znet::new();
+    znet.init();
+    let _c = znet.connect("par").expect("circuito");
+    let mut qz = QuicZnet::new(t);
+
+    // Pedir TODAS las series conocidas del otro.
+    // El otro responde con sus hechos; aqui se piden las series una a una.
+    println!("REUNIENDO desde {addr}");
+    let mut traidos = 0usize;
+    let mut aceptados = 0usize;
+    let mut rechazados = 0usize;
+    let mut conflictos = 0usize;
+
+    // ── 1. DESCUBRIR qué tiene el otro ──────────────────────────────────────
+    //
+    // Antes había que decirle a mano cada serie por `LUMEN_SERIES`. En cuanto la
+    // flota cambia, esa lista se queda vieja y la reconvergencia trae CERO
+    // hechos sin avisar. Ahora se pregunta: el otro responde con su catálogo.
+    //
+    // `LUMEN_SERIES` se mantiene como atajo manual (útil para depurar), pero ya
+    // no es necesario: si no está, se descubre.
+    let pedidas_a_mano: Option<Vec<(String, String)>> = std::env::var("LUMEN_SERIES")
+        .ok()
+        .map(|s| {
+            s.split(',')
+                .filter_map(|e| {
+                    let (n, se) = e.split_once(':').unwrap_or(("-", e));
+                    if n == "-" {
+                        None
+                    } else {
+                        Some((n.to_string(), se.to_string()))
+                    }
+                })
+                .collect()
+        });
+
+    let series: Vec<(String, String)> = match pedidas_a_mano {
+        Some(v) if !v.is_empty() => {
+            println!("series: {} (de LUMEN_SERIES)", v.len());
+            v
+        }
+        _ => {
+            // Pedir el catálogo.
+            let m = hechos_wire::mensaje_peticion_catalogo();
+            let _ = znet.reply(0u16, lumen_znet::ZnetReply::Data(m.body));
+            if qz.flush(&mut znet).is_err() {
+                eprintln!("NO SE PUDO PEDIR EL CATALOGO");
+                std::process::exit(4);
+            }
+            let lote = recibir_hasta_fin(&mut qz, &mut znet);
+
+            let mut descubiertas: Vec<(String, String)> = Vec::new();
+            for msg in &lote {
+                if let Some(par) = hechos_wire::entrada_de_catalogo(msg) {
+                    if !descubiertas.contains(&par) {
+                        descubiertas.push(par);
+                    }
+                }
+            }
+            println!("catalogo del otro: {} series", descubiertas.len());
+            for (n, s) in &descubiertas {
+                println!("  - {n}:{s}");
+            }
+            descubiertas
+        }
+    };
+
+    if series.is_empty() {
+        println!("FIN REUNION: el otro no tiene nada que traer");
+        return;
+    }
+
+    for (nodo_pedido, serie) in &series {
+        let m = hechos_wire::mensaje_peticion_serie(nodo_pedido, serie);
+        let _ = znet.reply(0u16, lumen_znet::ZnetReply::Data(m.body));
+        if qz.flush(&mut znet).is_err() {
+            break;
+        }
+
+        let lote = recibir_hasta_fin(&mut qz, &mut znet);
+
+        traidos += lote.len();
+        println!("  {nodo_pedido}:{serie} -> {} hechos", lote.len());
+        if !lote.is_empty() {
+            // Fusionar CON COTA y persistiendo conflictos.
+            // Los hechos traen su propio nodo dentro, asi que se fusionan tal cual.
+            let r = hechos_wire::recibir_hechos_con_cota(
+                &mut host, &lote, None, false,
+                Some(lumen_nodo_lib::cota_epoch::Cota::default()),
+            );
+            aceptados += r.aceptados;
+            rechazados += r.rechazados;
+            conflictos += r.conflictos;
+
+            if !r.detalle_conflictos.is_empty() {
+                let n_conf = hechos_wire::persistir_conflictos(
+                    &mut host, &r, nodo, "hub", 0, ahora() as u64, None,
+                );
+                println!("  conflictos persistidos: {n_conf}");
+            }
+        }
+    }
+
+    // Digest del estado resultante.
+    let (digest, claves) = hechos_wire::digest_de_rama(&host, nodo, "gps", "hub");
+    println!(
+        "FIN REUNION traidos={} aceptados={} rechazados={} conflictos={} claves={} digest={}",
+        traidos, aceptados, rechazados, conflictos, claves, &digest[..16]
     );
 }
 

@@ -1,115 +1,138 @@
-# Partición: diagnóstico y estado
+# Partición y reconvergencia: estado real
 
-> 2026-11-26. **La prueba de partición no está terminada.** Este documento existe
-> para que la próxima vez se empiece por donde toca, no por adivinar.
+> 2026-11-27. **El escenario del paper está cerrado y verificado contra el disco.**
+> Este documento corrige el anterior, que tenía tres cosas mal.
 
 ---
 
-## 1 · Qué se quería probar
-
-El escenario del paper del enjambre:
+## 1 · El escenario, probado de punta a punta
 
 ```
-1. Dos hubs, cada uno con su mitad de la flota    ✅ funciona
-2. Cada mitad escribe en su hub (partición)       ✅ funciona
-3. Se restablece el enlace: convergen             ❌ NO funciona
+1. Dos hubs, cada uno con su mitad de la flota    ✅
+2. Cada mitad escribe en su hub (partición)       ✅
+3. Se restablece el enlace: convergen             ✅
 ```
 
-## 2 · Lo que sí funciona
-
-**Los dos hubs, con sus mitades, replicando sin pérdidas.** Eso está probado:
+**Medido en disco** (`sim-flota estado <dir>`), tras la reconvergencia:
 
 ```
-H1: FIN barcos=2 aceptados=100 rechazados=0
-H2: FIN barcos=2 aceptados=100 rechazados=0
+H1: SERIES 2 · BARCO-A:gps 20 · BARCO-B:gps 20 · TOTAL 40
+H2: SERIES 2 · BARCO-A:gps 20 · BARCO-B:gps 20 · TOTAL 40
 ```
 
-## 3 · La causa exacta del fallo, ya encontrada
+Los dos hubs partidos acaban en el mismo estado. **Cero hechos perdidos.**
 
-Se diagnosticó con trazas en los dos lados:
+---
 
-```
-TRAZA hub: 1 pedido(s) de serie
-TRAZA hub: no abre LMDB .../H: LMDB open(...)
-```
+## 2 · Las tres correcciones al diagnóstico anterior
 
-**El hub SÍ recibe la petición de serie.** Lo que falla es que el **hilo de la
-conexión intenta abrir el LMDB que el hilo principal ya tiene abierto**.
+### 2.1 · «El modo `reunir` se perdió en un git stash» — **falso**
 
-**LMDB no admite dos aperturas del mismo entorno en el mismo proceso** con
-configuración distinta. El hilo no puede tener su propio host sobre el mismo
-directorio.
+Estaba entero en `stash@{0}`, con su función, su dispatch y las funciones de
+`hechos_wire`. Recuperado con `git stash apply` (previo `checkout` del fichero:
+el working copy tenía cambios y el apply abortaba sin decirlo).
 
-## 4 · La solución correcta
+### 2.2 · «LMDB no admite dos aperturas; hacen falta dos canales mpsc» — **la solución era otra**
 
-**El hilo tiene el socket; el principal tiene el host.** Hay que pasarse los datos:
+El fallo era real, pero el diagnóstico se quedó corto. Medido con
+`tests/lmdb_multihilo.rs`:
 
-```
-hilo  --(pedido: nodo, serie)-->  principal
-hilo  <--(respuesta: mensajes)--  principal
-```
-
-Con dos canales `mpsc`:
-
-- `tx_pedido` / `rx_pedido` — el hilo pide, el principal escucha
-- `tx_respuesta` / `rx_respuesta` — el principal responde, el hilo recibe
-
-El principal, mientras espera el `join()` de sus hilos, atiende los pedidos:
-
-```rust
-for (hilo, rx, rx_pedido, tx_respuesta) in pendientes {
-    // Atender pedidos de serie mientras el hilo vive.
-    while let Ok((nodo_pedido, serie)) = rx_pedido.try_recv() {
-        let msgs = hechos_wire::mensajes_de_serie(&host, &nodo_pedido, &serie, "");
-        let _ = tx_respuesta.send(msgs.iter().map(|m| m.body.clone()).collect());
-    }
-    let (recibidos, error, nodo_detectado) = hilo.join()...;
-}
-```
-
-**Lo que NO hay que hacer** (ya se intentó y falló):
-- Abrir un segundo `MemoryHost` desde el hilo → *"LMDB open"* falla.
-- Leer el LMDB desde el hilo con una ruta propia → mismo problema.
-
-## 5 · Otros fallos encontrados por el camino
-
-| # | Qué | Estado |
-|---|---|---|
-| 1 | El hub cerraba al recibir el último barco y no aceptaba la reunión | ✅ `LUMEN_MARGEN_CONEXIONES` |
-| 2 | La petición de serie no decía de qué nodo | ✅ `SERIE\|<nodo>\|<serie>` |
-| 3 | `contar_serie`/`leer_serie` devolvían 0 para hechos de instancia | ✅ **arreglado de raíz** |
-| 4 | El hub no puede abrir LMDB desde el hilo | ⬜ **este documento** |
-
-## 6 · Estado del código
-
-**El modo `reunir` de `sim_flota` se perdió** al hacer `git stash` (el `pop` no lo
-restauró). Hay que reescribirlo, pero ahora **con el canal en el diseño**, no
-descubriéndolo por el camino.
-
-Lo que hay que rehacer:
-1. Subcomando `reunir` en `sim_flota`
-2. `mensaje_peticion_serie(nodo, serie)` y `peticion_de_serie()` en `hechos_wire`
-3. `mensajes_de_serie(host, nodo, serie, "")` con `leer_todas_las_ramas`
-4. Los dos canales en el hub
-
-**Nada de eso está commiteado.** Se perdió.
-
-## 7 · Lo que sí está commiteado y sirve
-
-| Commit | Qué |
+| Vía | Resultado |
 |---|---|
-| `a2f4e3c2` | Arreglo de raíz de `contar_serie`/`leer_serie` (295 tests) |
-| `858199da` | Flota con defensas: cota de epoch probada con 40 barcos |
-| `4ba720e5` | Cuarentena persistida y digest en uso |
-| `4a92ae07` | Cableado de las cuatro piezas |
+| Reabrir con `from_lmdb` desde el hilo | ❌ `environment already open in this program` |
+| Reabrir con las MISMAS opciones | ❌ **falla igual** |
+| **Clonar el host** | ✅ **funciona** |
 
-## 8 · La lección de esta sesión
+`heed` registra los entornos abiertos por proceso y `EnvOpenOptions::open()` no
+reutiliza el existente. Pero **`LmdbStore: Clone` comparte el `Env`** (es un
+`Arc` interno), así que un clon lee sin reabrir — y ve lo que el principal
+escriba **después** del clon (medido: 12 de 12).
+
+**Los dos canales mpsc eran innecesarios.** Un `.clone()` hace el trabajo, sin
+sincronía manual y sin riesgo de bloqueo.
+
+### 2.3 · «El hilo no puede abrir el LMDB que el principal tiene abierto» — **cierto, pero no era el bloqueante**
+
+El `reunir` abre su **propio** LMDB en su **propio proceso**. Eso nunca falló.
+El problema intra-proceso solo afectaba al hub en caliente, y se resuelve con el
+clon.
+
+---
+
+## 3 · Los bugs reales que aparecieron (y que nadie había visto)
+
+Todos son la misma familia: **un índice o una estructura desalineada que
+devuelve un valor plausible (0) en vez de fallar.**
+
+| # | Bug | Cómo se vio | Arreglo |
+|---|---|---|---|
+| 1 | El hub hacía `join()` antes de leer el canal | el catálogo veía 1 serie de 2 y 9 hechos de 20 | persistir según llegan |
+| 2 | `contabilidad[i]` con el índice del bucle exterior, no del canal | `certificado de 'BARCO-B' pero los hechos son de 'BARCO-A'` | `enumerate()` y usar `j` |
+| 3 | `pendientes.remove(i)` desplazaba el vector | contabilidad desalineada | `Option::take()`, índices estables |
+| 4 | El bucle de espera avanzaba en orden estricto | si la conexión 0 tardaba, la 1 no se miraba nunca | recorrer TODAS en cada vuelta |
+
+Y uno que **no era un bug**: `aceptados=0` cuando el `reunir` apunta al mismo
+directorio que el hub. Son duplicados, y la idempotencia funciona (probado en
+`reconverger_dos_veces_no_duplica_hechos`).
+
+---
+
+## 4 · Cómo se descubre qué pedir (el catálogo)
+
+Antes había que decirle a mano cada serie por `LUMEN_SERIES`. En cuanto la flota
+cambia, la lista se queda vieja y la reconvergencia trae **cero hechos en
+silencio**.
+
+Ahora el nodo pregunta:
+
+```
+CATALOGO                    -> petición
+CATALOGOR|<nodo>|<serie>    -> una entrada por mensaje
+FIN                         -> fin de la lista
+```
+
+Y luego pide cada serie con `SERIE|<nodo>|<serie>`.
+
+`LUMEN_SERIES` sigue existiendo como atajo manual para depurar, pero ya no hace
+falta.
+
+---
+
+## 5 · Estado del código
+
+| Pieza | Dónde | Probado |
+|---|---|---|
+| `hechos_store::catalogo()` | recorre HECHOS→nodo→serie | `reconvergencia.rs` |
+| Mensajes `CATALOGO`/`CATALOGOR` | `hechos_wire.rs` | `reconvergencia.rs` |
+| Servicio en el hub (por clon) | `sim_flota.rs` | escenario E2E |
+| `reunir` con descubrimiento | `sim_flota.rs` | escenario E2E |
+| Persistir según llegan | `sim_flota.rs` | escenario E2E |
+| `estado <dir>` (verificación) | `sim_flota.rs` | manual |
+| Lectura multihilo por clon | `lmdb_multihilo.rs` | 3 tests |
+
+**304 tests verdes, 0 fallos.**
+
+---
+
+## 6 · Lo que NO está hecho
+
+- **Fusión automática de dos ramas.** Hoy se detecta, se registra el conflicto
+  firmado y se guardan las dos ramas. No se elige ganador. Eso es deliberado
+  (Smith: *"no resuelvas implícitamente por max"*), pero significa que un
+  conflicto real necesita un operador.
+- **Escrow de propiedad.** Meses.
+- **Revocación y caducidad de certificados.**
+- **Réplica parcial a escala.**
+- **El paper dice «sin conflictos» y «orden total».** El sistema registra
+  conflictos explícitos y usa `epoch + instancia`, no un reloj de pared. Hay que
+  corregir el paper para que diga lo que el sistema hace.
+
+---
+
+## 7 · La lección
 
 **Cuando un fallo deja de enseñarte algo, para.**
 
-Estuve varias vueltas tocando código sin capturar la salida del hub. En cuanto la
-capturé (redirigiendo stdout **y** stderr a un fichero, en vez de leer de un
-PIPE), la causa apareció en **una línea**.
-
-El tiempo perdido no fue por el problema técnico: fue por **no ver lo que el
-programa decía**.
+Y la segunda: **verifica contra el artefacto, no contra el informe.** Tres veces
+en esta sesión el informe (mío o del documento) decía una cosa y el disco decía
+otra. `sim-flota estado <dir>` existe para eso.

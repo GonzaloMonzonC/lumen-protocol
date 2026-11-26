@@ -342,6 +342,78 @@ pub fn leer_serie(host: &impl Host, nodo: &str, serie: &str) -> Vec<Hecho> {
 /// Esta función recorre las instancias reales y concatena sus hechos en orden de
 /// `(seq, instancia)`, para que la reconvergencia pueda pedir "todo lo que tienes
 /// de este nodo" sin saber con qué instancia escribió.
+/// **Catálogo del store**: qué `(nodo, serie)` tiene hechos guardados.
+///
+/// La reconvergencia necesita saber qué pedirle al otro nodo. Sin esto, hay que
+/// decirle a mano cada serie (`LUMEN_SERIES`), y en cuanto la flota cambia el
+/// operador se queda con una lista vieja.
+///
+/// Recorre el primer nivel de `HECHOS` (los nodos) y, bajo cada uno, el segundo
+/// (las series). **No** recorre secuencias ni instancias: solo interesa la
+/// pareja `(nodo, serie)`.
+///
+/// Devuelve pares ordenados y sin duplicados.
+pub fn catalogo<H: Host>(host: &H) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+
+    // Nivel 1: nodos. Se avanza con `order` desde la raíz.
+    let mut nodo_actual: Option<Subscript> = None;
+    loop {
+        let nodo = match host.order(NS_HECHOS, &[], nodo_actual.as_ref(), 1) {
+            Ok(Some(s)) => s,
+            _ => break,
+        };
+        let Some(nodo_txt) = nombre_de(&nodo) else {
+            nodo_actual = Some(nodo);
+            continue;
+        };
+
+        // Nivel 2: series bajo ese nodo.
+        let padre_nodo = vec![nodo.clone()];
+        let mut serie_actual: Option<Subscript> = None;
+        loop {
+            let serie = match host.order(NS_HECHOS, &padre_nodo, serie_actual.as_ref(), 1) {
+                Ok(Some(s)) => s,
+                _ => break,
+            };
+            if let Some(serie_txt) = nombre_de(&serie) {
+                // Solo si la serie tiene algún hecho de verdad (no un nodo vacío
+                // que quedó de un borrado).
+                if !instancias_en_posicion(host, &nodo_txt, &serie_txt, 0).is_empty()
+                    || tiene_hechos(host, &nodo_txt, &serie_txt)
+                {
+                    if !out.contains(&(nodo_txt.clone(), serie_txt.clone())) {
+                        out.push((nodo_txt.clone(), serie_txt.clone()));
+                    }
+                }
+            }
+            serie_actual = Some(serie);
+        }
+
+        nodo_actual = Some(nodo);
+    }
+    out.sort();
+    out
+}
+
+/// ¿La serie tiene al menos un hecho en cualquier posición?
+fn tiene_hechos<H: Host>(host: &H, nodo: &str, serie: &str) -> bool {
+    let padre = vec![
+        Subscript::String(nodo.to_string()),
+        Subscript::String(serie.to_string()),
+    ];
+    matches!(host.order(NS_HECHOS, &padre, None, 1), Ok(Some(_)))
+}
+
+/// Nombre textual de un subíndice, si lo tiene.
+fn nombre_de(s: &Subscript) -> Option<String> {
+    match s {
+        Subscript::String(t) => Some(t.clone()),
+        Subscript::Number(n) => Some(format!("{n}")),
+    }
+}
+
+/// **Hechos de una serie, de todas las ramas**: lo que pide la reconvergencia.
 pub fn leer_todas_las_ramas<H: Host>(host: &H, nodo: &str, serie: &str) -> Vec<Hecho> {
     // Instancias presentes en la serie, recorriendo las posiciones.
     let mut instancias: Vec<String> = Vec::new();
