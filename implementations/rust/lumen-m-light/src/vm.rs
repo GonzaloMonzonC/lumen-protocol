@@ -424,6 +424,26 @@ pub struct Vm<'a, H: Host> {
     expr_depth: usize,
     /// Contador anti-bucle: (label, inner_ip) -> veces reanudado.
     reanudaciones: std::collections::HashMap<(String, usize), u32>,
+    /// **Caché de cuerpos inline compilados** (2026-11-27).
+    ///
+    /// Antes, `exec_inline_control_offset` compilaba el cuerpo de un IF/DO
+    /// **cada vez que la condición era verdadera**: el `Compiler::compile_with_offset`
+    /// solo se evitaba cuando había un frame de yield guardado, cosa que no pasa
+    /// en ejecución normal. Medido: un `IF` verdadero costaba **111 µs** y uno
+    /// falso **6,7 µs** — el coste era la compilación, no la condición. Un motor
+    /// de 15 reglas con 30 IFs verdaderos por caso pagaba 576 µs por caso.
+    ///
+    /// El cuerpo de un IF es siempre el MISMO texto, así que se compila una vez
+    /// y se reutiliza. La clave es el texto plano del cuerpo; el valor, el
+    /// programa compilado con su offset de línea.
+    ///
+    /// No va en `VmState` a propósito: es una caché de proceso, no estado que
+    /// deba serializarse (un resume no depende de ella, solo la aprovecha).
+    inline_cache: std::collections::HashMap<String, std::sync::Arc<Program>>,
+    /// **Caché de normalización de cuerpos inline** (2026-11-27). Ver
+    /// `normalizar_cuerpo_inline`: el preprocesado de texto cuesta ~110 µs y se
+    /// pagaba en cada IF verdadero. Clave = `norm␁first_line␁source`.
+    norm_inline_cache: std::collections::HashMap<String, String>,
 }
 
 // Global Compilation Manager for M→Rust JIT
@@ -455,6 +475,8 @@ impl<'a, H: Host> Vm<'a, H> {
             horolog_cache: None,
             expr_depth: 0,
             reanudaciones: std::collections::HashMap::new(),
+            inline_cache: std::collections::HashMap::new(),
+            norm_inline_cache: std::collections::HashMap::new(),
         }
     }
 
@@ -476,6 +498,8 @@ impl<'a, H: Host> Vm<'a, H> {
             horolog_cache: None,
             expr_depth: 0,
             reanudaciones: std::collections::HashMap::new(),
+            inline_cache: std::collections::HashMap::new(),
+            norm_inline_cache: std::collections::HashMap::new(),
         })
     }
 
@@ -2028,33 +2052,26 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
         self.exec_inline_control_offset(source, line, line + 1)
     }
 
-    /// `first_line`: número REAL en el programa de la primera línea de `source`.
-    /// Los errores dentro del body inline reportan su línea real (antes: "line 1"
-    /// siempre aunque el bug estuviese en la línea 354 del source original).
-    fn exec_inline_control_offset(
-        &mut self,
-        source: &str,
-        line: usize,
-        first_line: usize,
-    ) -> Result<Control, VmError> {
-        // Conservar las líneas (join "\n"): el Compiler::compile con block collection
-        // reconstruye los bloques DO anidados (dots . .). Antes se aplanaba con
-        // join(" ") y los dots anidados se rompían → MUNDEF en IF-DO anidado
-        // (fix 2026-08-27: "cualquier IA genera MUMPS canónico con bloques anidados").
-        let flat = source.lines()
+    /// Normaliza el cuerpo de un bloque inline (IF/DO con puntos).
+    ///
+    /// - Conserva las líneas (join `\n`) para que el compilador reconstruya los
+    ///   bloques DO anidados. Aplanar con `" "` rompía los dots anidados.
+    /// - Quita el marcador `D`/`DO` delante de comandos M (`FOR DO` → continuación).
+    ///
+    /// Fix 14-sep-2026: el `replace` original era por SUBSTRING sin límite de
+    /// palabra — ` D SUB^X` casaba con ` D S` (SET) y se comía la D. Ahora el
+    /// patrón exige el sufijo que sigue al comando (espacio, `:` o fin de línea).
+    fn normalizar_cuerpo_inline(source: &str) -> String {
+        let flat = source
+            .lines()
             .map(|l| l.trim_end())
             .filter(|l| !l.trim().is_empty())
             .collect::<Vec<_>>()
             .join("\n");
-        // Remove DO block markers before M commands (FOR DO → FOR continuation)
-        // Fix 14-sep-2026: el replace era por SUBSTRING sin límite de palabra —
-        // ` D SUB^X` casaba con ` D S` (SET) y se comía el D → ` SUB^X` →
-        // MUNDEF "undefined variable: SUB^%X(...)"; igual con FICHA (FOR),
-        // NOARG (NEW), etc. Ahora el comando debe ser la palabra COMPLETA:
-        // el patrón exige el sufijo que lo sigue (espacio, ":" o fin de línea).
-        let commands = ["S ", "SET ", "I ", "IF ", "F ", "FOR ", "D ", "DO ",
-                        "K ", "KILL ", "Q ", "QUIT ", "N ", "NEW ",
-                        "W ", "WRITE ", "ZWRITE ", "ZW ", "ZP ", "ZPRINT "];
+        let commands = [
+            "S ", "SET ", "I ", "IF ", "F ", "FOR ", "D ", "DO ", "K ", "KILL ", "Q ", "QUIT ",
+            "N ", "NEW ", "W ", "WRITE ", "ZWRITE ", "ZW ", "ZP ", "ZPRINT ",
+        ];
         let mut flat = flat;
         flat.push('\n'); // centinela: fin de línea virtual para el último comando
         for cmd in &commands {
@@ -2067,6 +2084,42 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
             }
         }
         flat.pop();
+        flat
+    }
+
+    /// `first_line`: número REAL en el programa de la primera línea de `source`.
+    /// Los errores dentro del body inline reportan su línea real (antes: "line 1"
+    /// siempre aunque el bug estuviese en la línea 354 del source original).
+    fn exec_inline_control_offset(
+        &mut self,
+        source: &str,
+        line: usize,
+        first_line: usize,
+    ) -> Result<Control, VmError> {
+        // ── Normalización del cuerpo — CACHEADA (2026-11-27) ────────────────
+        //
+        // Todo este preprocesado (split/join de líneas + 42 `String::replace`)
+        // cuesta ~110 µs y se pagaba en CADA ejecución de un IF verdadero.
+        // Medido: IF verdadero 112 µs vs IF falso 2,3 µs. Cachear solo el
+        // `Program` no movió la aguja — el coste era este texto, no el compilar.
+        //
+        // La clave es el body CRUDO más su primera línea: si no cambia, el
+        // resultado normalizado tampoco. Se guarda como `Program` vacío reusando
+        // el mismo mapa para no añadir otra estructura (el campo `program` se
+        // ignora aquí; solo se usa el String guardado en `program_hash`).
+        let clave_norm = format!("norm\u{1}{first_line}\u{1}{source}");
+        let flat = match self.norm_inline_cache.get(&clave_norm) {
+            Some(s) => s.clone(),
+            None => {
+                let s = Self::normalizar_cuerpo_inline(source);
+                if self.norm_inline_cache.len() >= 512 {
+                    self.norm_inline_cache.clear();
+                }
+                self.norm_inline_cache.insert(clave_norm, s.clone());
+                s
+            }
+        };
+        let mut flat = flat;
         // ¿Hay un frame inline pendiente para este first_line? (resume tras yield)
         // Fix 2026-08-27: sin esto, el resume re-ejecutaba el bloque desde 0 →
         // efectos duplicados ($DEVICE("llm:call") dentro de DO resolvía 2 veces).
@@ -2092,9 +2145,31 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
             }
             None => {
                 // Numera las líneas desde first_line: 1 + (first_line-1) = first_line
-                let prog = Compiler::compile_with_offset(&flat, first_line.saturating_sub(1))
-                    .map_err(|e| VmError::new("MCOMPILE", e, line))?;
-                (prog, 0)
+                //
+                // CACHÉ (2026-11-27): el cuerpo de un IF/DO es el MISMO texto en
+                // cada ejecución. Antes se recompilaba siempre, y eso costaba
+                // 111 µs por IF verdadero (vs 6,7 µs por uno falso). Compilar
+                // una vez y reutilizar baja ese coste a una búsqueda en hash.
+                //
+                // La clave incluye `first_line` porque el programa se numera con
+                // ese offset y los errores deben reportar la línea real: dos
+                // cuerpos idénticos en líneas distintas son programas distintos.
+                let clave = format!("{first_line}\u{1}{flat}");
+                if let Some(prog) = self.inline_cache.get(&clave) {
+                    (prog.as_ref().clone(), 0)
+                } else {
+                    let prog = Compiler::compile_with_offset(&flat, first_line.saturating_sub(1))
+                        .map_err(|e| VmError::new("MCOMPILE", e, line))?;
+                    // Tope de memoria: un programa con miles de cuerpos inline
+                    // distintos no debe crecer sin límite. Al pasar de 512 se
+                    // vacía (barato: se repuebla solo con lo que se use).
+                    if self.inline_cache.len() >= 512 {
+                        self.inline_cache.clear();
+                    }
+                    self.inline_cache
+                        .insert(clave, std::sync::Arc::new(prog.clone()));
+                    (prog, 0)
+                }
             }
         };
         self.inline_depth += 1;

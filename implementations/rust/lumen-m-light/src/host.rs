@@ -2185,18 +2185,22 @@ fn rag_stats(host: &MemoryHost, args: &[Value]) -> String {
 /// seria inviable. Los vectores se calculan FUERA (Python, offline) y se
 /// cargan como DATOS en la misma global que los textos:
 ///
-///     ^RAG("doc",id,"texto")     el trozo, como siempre
-///     ^RAG("doc",id,"vec")       el vector, coma-separado y normalizado L2
-///     ^RAG("qvec",sha1(pregunta)) el vector de la pregunta, precargado
+/// ```text
+/// ^RAG("doc",id,"texto")     el trozo, como siempre
+/// ^RAG("doc",id,"vec")       el vector, coma-separado y normalizado L2
+/// ^RAG("qvec",sha1(pregunta)) el vector de la pregunta, precargado
+/// ```
 ///
 /// El motor solo hace un producto escalar. Es lo que ya sabe hacer bien.
 ///
 /// La pregunta llega por `sha1` porque el motor no puede calcular embeddings:
 /// el proxy calcula el vector de la pregunta, lo guarda en ^RAG("qvec",hash) y
-/// pide la busqueda por hash. Asi el motor sigue siendo autonomo y determinista.
+/// pide la busqueda por hash. Asi el motor sigue siendo autonomo y determinista:
 ///
-///     $DEVICE("rag:embed","<sha1>",[ns],[k],[filtro]) → "— [id] (s=0.83) texto…"
-///     $DEVICE("rag:embed:stats",[ns])                 → "vecs=N;dim=D"
+/// ```text
+/// $DEVICE("rag:embed","<sha1>",[ns],[k],[filtro])  ->  "[id] (s=0.83) texto..."
+/// $DEVICE("rag:embed:stats",[ns])                  ->  "vecs=N;dim=D"
+/// ```
 fn rag_vec_de(host: &MemoryHost, ns: &str, id: &str) -> Vec<f64> {
     let sub = [
         Subscript::String("doc".to_string()),
