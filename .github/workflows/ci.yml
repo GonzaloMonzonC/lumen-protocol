@@ -77,7 +77,17 @@ jobs:
       - run: npm run build
 
   # ═══════════════════════════════════════════════════════════════════
-  # Rust — cargo test (stream, mux, macaroon, crypto, frame, dict…)
+  # Rust — los crates son INDEPENDIENTES (no hay workspace en la raiz),
+  # asi que `cargo test` desde implementations/rust solo prueba el crate
+  # `lumen` (protocolo). El resto se quedaba sin CI:
+  #
+  #   lumen-nodo     312 tests  <- reconvergencia, ledger, Merkle, epoch
+  #   lumen-m-light  131 tests  <- MVM / evaluador M
+  #   lumen-znet      44 tests  <- codec + backend DDP
+  #   lumen-pdb       13 tests
+  #   lumen-mvm       25 tests  <- procesos M autonomos
+  #
+  # 525 tests de 693 no corrian nunca. Este job los cubre.
   # ═══════════════════════════════════════════════════════════════════
   rust:
     runs-on: ubuntu-latest
@@ -90,4 +100,53 @@ jobs:
         with:
           toolchain: stable
       - run: cargo check  # catch compilation first
-      - run: cargo test   # run all tests
+      - run: cargo test   # crate `lumen` — protocolo y transportes
+
+  # Cada crate por separado. `--no-fail-fast` para ver TODOS los fallos de una
+  # pasada en vez de parar en el primero.
+  rust-crates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate:
+          - lumen-znet
+          - lumen-pdb
+          - lumen-m-light
+          - lumen-mvm
+          - lumen-nodo
+    defaults:
+      run:
+        working-directory: implementations/rust/${{ matrix.crate }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+      # libsqlite3 + lmdb para los crates que tocan persistencia.
+      - name: Dependencias de sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev liblmdb-dev pkg-config
+      - name: Tests del crate
+        run: cargo test --no-fail-fast
+
+  # `lumen-nodo` con el motor LMDB, que es como corre en produccion. La feature
+  # `motor-lmdb` no esta en default: sin esta pasada, el camino real del nodo
+  # (LMDB en vez de SQLite) no se probaria nunca en CI.
+  rust-nodo-lmdb:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: implementations/rust/lumen-nodo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Dependencias de sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev liblmdb-dev pkg-config
+      - name: Tests con LMDB (camino de produccion)
+        run: cargo test --features motor-lmdb --no-fail-fast
