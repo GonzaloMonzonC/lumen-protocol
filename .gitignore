@@ -151,3 +151,6 @@ implementations/rust/lumen-m-light/pkg/
 # Build logs y scripts obsoletos (no son codigo, no van al repo)
 *.obsoleto
 *.log
+
+# Target de cargo creado por error dentro del repo (los builds van a C:/cargo-target)
+cargo-target/

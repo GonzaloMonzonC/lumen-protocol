@@ -1,27 +1,83 @@
 <p align="center">
   <br>
   <h1 align="center">◆ LUMEN Protocol</h1>
-  <p align="center"><strong>The open binary transport for AI agent societies</strong></p>
-  <p align="center"><em>Zero-copy · hierarchical · edge — MIT licensed</em></p>
+  <p align="center"><strong>The open substrate for AI agents that must prove what they did</strong></p>
+  <p align="center"><em>Verifiable facts · partition-tolerant · binary · zero-copy — MIT licensed</em></p>
   <p align="center">
-    The rest of the world is running societies of AI agents on 2010s web architecture.
+    Every agent stack today can tell you <em>what it logged</em>.
     <br>
-    LUMEN runs them on <strong>binary, hierarchical, zero-copy memory at the edge</strong>.
+    LUMEN is built so another node can prove it <strong>without trusting the one that wrote it</strong>.
   </p>
   <br>
 </p>
 
 <p align="center">
-  <strong>Open metal:</strong> binary protocol, zero-copy transport, PDB/MVM cognitive state, M-Light evaluator, Poli + Smith agents, 129 MCP tools.
+  <strong>Open metal:</strong> signed fact ledger, partition reconvergence, Merkle inclusion proofs, fleet identity, PDB/MVM cognitive state, binary transports, 129 MCP tools.
   <br>
-  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Empezar aquí</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
+  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Empezar aquí</strong></a> · <a href="docs/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
   <a href="INSTALL.md"><strong>🚀 Install in Hermes Agent</strong></a> &nbsp;|&nbsp;
-  <a href="docs/COGNITIVE_OS.md"><strong>🧠 Cognitive OS docs</strong></a> &nbsp;|&nbsp;
-  <strong>✅ Level 2 SHM zero-copy · up to 58% wire savings · 4 MCP servers · works with Hermes</strong>
+  <a href="docs/COGNITIVE_OS.md"><strong>🧠 Cognitive OS docs</strong></a>
+  <br>
+  <strong>✅ 312 ledger tests green · two partitioned hubs reconverge, zero facts lost · 975-byte inclusion proof · works with Hermes</strong>
   <br>
   <a href="https://colab.research.google.com/github/GonzaloMonzonC/lumen-protocol/blob/main/examples/colab/lumen_demo.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a>
   <strong>Try the full stack (MVM + PDB + M-Light + Astrid) in your browser — GPU optional</strong>
 </p>
+
+---
+
+## If you are evaluating this for an architecture decision
+
+Three questions decide it. Short answers, with the evidence:
+
+| Question | Answer | Proof |
+|---|---|---|
+| **"Can a fact written by one node be proven by another, without trusting it?"** | Yes. Ed25519-signed facts, chained by hash, sealed every 100 samples, verifiable against a **fleet root** the writer cannot forge. | [312 tests](implementations/rust/lumen-nodo/) · [`docs/LEDGER.md`](docs/LEDGER.md) |
+| **"What happens when the network splits?"** | Both halves keep working. When the link returns they reconverge to the same state — and if they genuinely disagree, that becomes a **signed conflict fact**, not a silent overwrite. | Measured on disk: two partitioned hubs, **40 facts each, zero lost** |
+| **"Do I have to hand over my whole history to prove one record?"** | No. A **975-byte inclusion proof** proves one fact out of a 1.38 MB series. | `merkle.rs` · [`merkle_hechos.rs`](implementations/rust/lumen-nodo/tests/merkle_hechos.rs) |
+
+Everything below is the detail. **If the answer to those three questions is not what you need, LUMEN
+is probably not your project — and that is worth knowing in the first 30 seconds.**
+
+---
+
+## ⚖️ What makes this different from a database
+
+LUMEN ships **PDB** (hierarchical KV, MUMPS heritage) and **LMDB** as storage engines. That is what
+makes the rest possible — **it is not what the project is.** On top of those engines there is a
+layer that is easy to miss and hard to find anywhere else:
+
+| If this were "a database" | What is actually here |
+|---|---|
+| Stores rows | Stores **Ed25519-signed facts**, each carrying its fleet certificate |
+| Cannot tell if data was altered | **Hash chain + block seals** prove nothing is missing and nothing changed |
+| Cannot prove something exists without dumping it | **Merkle inclusion proof: 975 bytes** for one fact in a 1.38 MB series |
+| One file, one process | **Two partitioned hubs reconverge** to the same state, zero facts lost |
+| Trusts whoever writes | **Verifies the signature** against the fleet owner's root, on receipt |
+| No conflict policy (last write wins, silently) | **Explicit conflict facts**: both branches preserved, conflict persisted and signed |
+| No defence against a compromised node | **Epoch bound + custody chain**: a node cannot declare `epoch = 999999` and win |
+| Is the engine | **Is one of two engines** — the node picks SQLite or LMDB by profile |
+
+**The one-sentence version:** a fact signed by one node can be verified by another **without
+trusting it**, and two nodes that were disconnected come back saying the same thing **without
+losing anything**.
+
+Everything else — the binary protocol, MUMPS globals, the M virtual machine — exists to make that
+true cheaply.
+
+> Where the ledger lives: [`lumen-nodo`](implementations/rust/lumen-nodo/) — **312 tests**, all
+> green. Full picture: [`docs/LEDGER.md`](docs/LEDGER.md).
+
+### Honest limits
+
+A document that only lists strengths is a brochure.
+
+| Not built | Reality |
+|---|---|
+| Automatic merge of two valid branches | Conflicts are detected, signed and preserved. Reconciliation is an operator decision, by design. |
+| Certificate revocation / expiry | Certificates are issued and verified; they are not yet revocable. |
+| Partial replication at scale | The unit is the series. Range sharding is not built. |
+| Sub-millisecond durable writes | Signed **and** durable is ~553 µs p50 (Windows PC, measured 2026-11-27). **This is not an HFT engine and does not claim to be.** |
 
 ---
 
@@ -139,38 +195,6 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 | **Aggregate (21 payloads)** | 21.6 KB | 12.0 KB | **44%** |
 
 > **Benchmarked**: 129 tools across 4 servers, 0 errors. **~44% avg wire compression (up to 58%)** across 21 MCP payloads — reproducible with `python tests/benchmarks/tools_benchmark.py`. See [raw speed benchmarks](docs/BENCHMARKS.md).
-
----
-
-## ⚖️ What makes this different from a database
-
-This is the section people read after `git clone` and then assume the wrong thing, so it goes
-before the numbers.
-
-LUMEN ships **PDB** (hierarchical KV, MUMPS heritage) and **LMDB** as storage engines. That is
-what makes the rest possible — **it is not what the project is.** On top of those engines there is
-a layer that is easy to miss and hard to find anywhere else:
-
-| If this were "a database" | What is actually here |
-|---|---|
-| Stores rows | Stores **Ed25519-signed facts**, each carrying its fleet certificate |
-| Cannot tell if data was altered | **Hash chain + block seals** prove nothing is missing and nothing changed |
-| Cannot prove something exists without dumping it | **Merkle inclusion proof: 975 bytes** to prove one fact in a 1.38 MB series |
-| One file, one process | **Two partitioned hubs reconverge** to the same state, zero facts lost |
-| Trusts whoever writes | **Verifies the signature** against the fleet owner's root, on receipt |
-| No conflict policy (last write wins, silently) | **Explicit conflict facts**: both branches preserved, conflict persisted and signed |
-| No defence against a compromised node | **Epoch bound + custody chain**: a node cannot declare `epoch = 999999` and win |
-| Is the engine | **Is one of two engines** — the node picks SQLite or LMDB by profile |
-
-**The one-sentence version:** a fact signed by one node can be verified by another **without
-trusting it**, and two nodes that were disconnected come back saying the same thing **without
-losing anything**.
-
-Everything else — the binary protocol, MUMPS globals, the M virtual machine — exists to make that
-true cheaply.
-
-> Where the ledger lives: [`lumen-nodo`](implementations/rust/lumen-nodo/) — **312 tests**, all
-> green. Read [`docs/LEDGER.md`](docs/LEDGER.md) for the full picture.
 
 ---
 
