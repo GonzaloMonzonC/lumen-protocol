@@ -48,6 +48,37 @@ Tres apuestas. Tres muros con los que la industria va a chocar:
 
 ---
 
+## ⚖️ En qué se diferencia de una base de datos
+
+Esta sección va antes que los números porque es la que se salta la gente al hacer `git clone`, y
+de ahí sale la impresión equivocada.
+
+LUMEN trae **PDB** (KV jerárquica, herencia MUMPS) y **LMDB** como motores de almacenamiento. Eso
+es lo que hace posible el resto — **no es lo que el proyecto es.** Encima de esos motores hay una
+capa fácil de no ver y difícil de encontrar en otro sitio:
+
+| Si esto fuera «una base de datos» | Lo que hay de verdad |
+|---|---|
+| Guarda filas | Guarda **hechos firmados con Ed25519**, cada uno con su certificado de flota |
+| No detecta si alguien cambió algo | **Cadena de hashes + sellos de bloque**: prueba que no falta nada y que nada se tocó |
+| No puede probar que un dato existe sin volcarlo todo | **Prueba de inclusión Merkle: 975 bytes** para probar un hecho en una serie de 1,38 MB |
+| Un fichero, un proceso | **Dos hubs partidos reconvergen** al mismo estado, sin perder un solo hecho |
+| Se fía de quien escribe | **Verifica la firma** contra la raíz del armador, al recibir |
+| Sin política de conflicto (gana el último, en silencio) | **Hechos de conflicto explícitos**: las dos ramas se conservan y el conflicto queda firmado |
+| Sin defensa ante un nodo comprometido | **Cota de epoch + cadena de custodia**: un nodo no puede declarar `epoch = 999999` y ganar |
+| Es el motor | **Es uno de los dos motores** — el nodo elige SQLite o LMDB por perfil |
+
+**En una frase:** un hecho firmado por un nodo puede ser verificado por otro **sin fiarse de él**, y
+dos nodos que estuvieron desconectados vuelven diciendo lo mismo **sin haber perdido nada**.
+
+Todo lo demás — el protocolo binario, los globals MUMPS, la máquina virtual M — existe para que
+eso sea barato.
+
+> Dónde vive el ledger: [`lumen-nodo`](implementations/rust/lumen-nodo/) — **312 tests**, todos en
+> verde. El detalle completo está en [`docs/LEDGER.md`](docs/LEDGER.md).
+
+---
+
 ## ¿Por qué? (resumen técnico)
 
 JSON-RPC sobre stdio es el estándar MCP. Funciona. Pero a escala, duele — y la tabla completa está en el [README principal (EN)](README.md). En una línea: **el wire JSON pierde contra el binario en tamaño, copias de kernel, streaming, seguridad y fiabilidad en Windows**; LUMEN gana en los cinco frentes con implementaciones en Rust, TypeScript, Python, PHP, C# y WASM.

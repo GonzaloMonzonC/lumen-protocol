@@ -43,6 +43,7 @@ Three bets. Three walls the industry will hit:
 |-------|-----------|-----------|
 | LUMEN protocol + transports | Binary wire (Hyb128), SHM zero-copy, datagram, QUIC, ChaCha20-Poly1305, macaroons | ✅ **This repo (MIT)** |
 | PDB + M-Light + MVM | Hierarchical cognitive state, M evaluator, autonomous M processes | ✅ **This repo** |
+| **`lumen-nodo` — the verifiable ledger** | **Signed facts, hash chain + block seals, Merkle inclusion proofs, fleet identity (Ed25519 certificates), partition reconvergence, explicit conflict facts, epoch bound + quarantine, peer discovery** | ✅ **This repo — [312 tests](implementations/rust/lumen-nodo/)** |
 | Poli + Smith | The open agent of LUMEN (memory, personalities, M logic) and its multi-personality orchestrator | ✅ **This repo** |
 | MCP servers (129 tools) | Filesystem, web, thinking, PDB — ready for Hermes Agent | ✅ **This repo** |
 | **The tríada A·I·E** — [Astrid](https://github.com/GonzaloMonzonC/astrid) · [Iris](https://github.com/GonzaloMonzonC/iris) · [Elena](https://github.com/GonzaloMonzonC/elena) | Three MIT agents, one protocol: Astrid audits & anchors (*is it true?*) · Iris proposes falsifiable hypotheses (*what if…?*) · Elena signs decision cards (*what do we do — now?*). Clone the three: a working research society | ✅ Own repos (MIT) |
@@ -141,7 +142,42 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 
 ---
 
+## ⚖️ What makes this different from a database
+
+This is the section people read after `git clone` and then assume the wrong thing, so it goes
+before the numbers.
+
+LUMEN ships **PDB** (hierarchical KV, MUMPS heritage) and **LMDB** as storage engines. That is
+what makes the rest possible — **it is not what the project is.** On top of those engines there is
+a layer that is easy to miss and hard to find anywhere else:
+
+| If this were "a database" | What is actually here |
+|---|---|
+| Stores rows | Stores **Ed25519-signed facts**, each carrying its fleet certificate |
+| Cannot tell if data was altered | **Hash chain + block seals** prove nothing is missing and nothing changed |
+| Cannot prove something exists without dumping it | **Merkle inclusion proof: 975 bytes** to prove one fact in a 1.38 MB series |
+| One file, one process | **Two partitioned hubs reconverge** to the same state, zero facts lost |
+| Trusts whoever writes | **Verifies the signature** against the fleet owner's root, on receipt |
+| No conflict policy (last write wins, silently) | **Explicit conflict facts**: both branches preserved, conflict persisted and signed |
+| No defence against a compromised node | **Epoch bound + custody chain**: a node cannot declare `epoch = 999999` and win |
+| Is the engine | **Is one of two engines** — the node picks SQLite or LMDB by profile |
+
+**The one-sentence version:** a fact signed by one node can be verified by another **without
+trusting it**, and two nodes that were disconnected come back saying the same thing **without
+losing anything**.
+
+Everything else — the binary protocol, MUMPS globals, the M virtual machine — exists to make that
+true cheaply.
+
+> Where the ledger lives: [`lumen-nodo`](implementations/rust/lumen-nodo/) — **312 tests**, all
+> green. Read [`docs/LEDGER.md`](docs/LEDGER.md) for the full picture.
+
+---
+
 ## Key metrics
+
+> **Every figure below has a date, a machine and a unit.** If a number in this repo does not say
+> what it measured and where, treat it as a bug in the documentation and open an issue.
 
 | Benchmark | JSON-RPC | LUMEN | Reduction |
 |-----------|----------|-------|-----------|
@@ -150,6 +186,9 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 | LLM token stream (10K) | 1009.6 KB | 543.7 KB | **46%** |
 | Multi-agent (10×100 reqs) | 193.8 KB | 111.1 KB | **43%** |
 | File context (50×100 KB) | 5.07 MB | 4.89 MB | **4%** |
+
+*Wire size, measured with `python examples/cost-calculator/cost_calculator.py`. Bytes on the wire,
+not latency.*
 
 > Run it yourself: `python examples/cost-calculator/cost_calculator.py`
 
