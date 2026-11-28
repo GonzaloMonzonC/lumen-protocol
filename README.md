@@ -87,7 +87,7 @@ A document that only lists strengths is a brochure.
 
 Three bets. Three walls the industry will hit:
 
-**1. The I/O collapse (the JSON-RPC problem).** While a human talks to an LLM, JSON latency is invisible. When 10 agents debate, extract data, review schemas and run retrospectives, the system becomes I/O-bound — the wire, not the model, is the bottleneck. The inevitable future of multi-agent orchestration is **binary transport and shared zero-copy memory at the edge**. LUMEN already ships it, benchmarked: **up to 58% wire savings, Level 2 SHM (mmap ring buffers, zero kernel copies, sub-ms latency), up to 20K calls/sec (state_snapshot) in enterprise stress tests, 46% smaller LLM token streams**.
+**1. The I/O collapse (the JSON-RPC problem).** While a human talks to an LLM, JSON latency is invisible. When 10 agents debate, extract data, review schemas and run retrospectives, the system becomes I/O-bound — the wire, not the model, is the bottleneck. The inevitable future of multi-agent orchestration is **binary transport and shared zero-copy memory at the edge**. LUMEN ships it: **12,4% smaller on a realistic mixed workload (up to 58% on key-heavy payloads)**, Level 2 SHM (mmap ring buffers, zero kernel copies, sub-ms latency). *Measured with `examples/cost-calculator/cost_calculator.py`; see the full table below. Bytes on the wire, not latency.*
 
 **2. The end of the "RAG memory" patch.** Giving agents memory by force-injecting vector databases into stateless architectures is a patch — vectors are an index, not a memory. The real future of artificial cognition is **transactional, structured, hierarchical state that acts as native cognitive memory**: a virtual machine on disk where decisions, dictionaries and behavioral patterns live intrinsically in the infrastructure. That is **PDB + MVM**: MUMPS (1966) heritage globals, `$LOCK`, `^IDX` auto-indexes, `ON SET`/`ON KILL` triggers, WAL journaling, 15 μs/GET — and an M Virtual Machine running autonomous, persistent processes.
 
@@ -118,7 +118,7 @@ Three bets. Three walls the industry will hit:
 - **Multi-node collaboration (thinking, 11 tools)** — task contracts and team turns for several nodes working the same project without stepping on each other: `contract_create/get/claim/handoff/list` (objective, inputs, outputs, criteria; handoff leaves a checkpoint) and `team_open/get/claim/handoff/member/list` (a turn with a crew of 1..N nodes, exclusive command, ordered turn line). Exclusivity is enforced by the store, not by convention.
 - **Bindings** — Rust (reference), TypeScript, Python, PHP, C#/.NET, WASM (22 KB gzipped).
 
-**What you can do here today:** replace your JSON-RPC MCP wire with a binary one (up to 58% smaller), give your agent a persistent hierarchical brain (PDB), run autonomous M processes at the edge (MVM), and even run the open agent Poli with its multi-personality orchestrator Smith — all with zero API keys. **Or build your own agent: start from Astrid**, the MIT reference agent that audits PDB and supervises MVM processes — your template to a LUMEN-native agent. Her sisters **[Iris](https://github.com/GonzaloMonzonC/iris)** and **[Elena](https://github.com/GonzaloMonzonC/elena)** complete the tríada: three open doors into the same protocol. **The engine under all of it: a single ~4 MB native artifact.**
+**What you can do here today:** replace your JSON-RPC MCP wire with a binary one (**12,4% smaller on a mixed workload, up to 58% on key-heavy payloads** — [table below](#protocol-in-one-diagram)), give your agent a persistent hierarchical brain (PDB), run autonomous M processes at the edge (MVM), and even run the open agent Poli with its multi-personality orchestrator Smith — all with zero API keys. **Or build your own agent: start from Astrid**, the MIT reference agent that audits PDB and supervises MVM processes — your template to a LUMEN-native agent. Her sisters **[Iris](https://github.com/GonzaloMonzonC/iris)** and **[Elena](https://github.com/GonzaloMonzonC/elena)** complete the tríada: three open doors into the same protocol. **The engine under all of it: a single ~4 MB native artifact.**
 
 ---
 
@@ -183,18 +183,24 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 ```
 → LUMEN: `type=REQUEST, tool, method, name, pattern` are dict IDs (1 byte each), only `"search"` and `"TODO"` go as raw strings.
 
-**It's not just theory.** Benchmark on real MCP tool responses:
+**It's not just theory.** Wire size on real MCP payloads. One table, one source, both columns
+measured on the same run:
 
-| Category | JSON-RPC | LUMEN | Savings |
-|----------|----------|-------|---------|
-| Filesystem (13 tools) | 1.6 KB | 967 B | **40%** |
-| Web (2 tools) | 459 B | 315 B | **31%** |
-| Thinking (81 tools) | 1.8 KB | 1.3 KB | **29%** |
-| Large response (tools/list) | 17.7 KB | 9.5 KB | **46%** |
-| Heartbeat (control) | 50 B | 21 B | **58%** |
-| **Aggregate (21 payloads)** | 21.6 KB | 12.0 KB | **44%** |
+| Scenario | JSON-RPC | LUMEN | Savings |
+|---|---:|---:|---:|
+| `heartbeat` (single ping) | 50 B | 21 B | **58,0%** |
+| `token_stream` (10K tokens) | 1009.6 KB | 543.7 KB | **46,2%** |
+| `multi_agent` (10 agents × 100 reqs) | 193.8 KB | 111.1 KB | **42,7%** |
+| `tools/list` (100 tools) | 39.7 KB | 24.8 KB | **37,5%** |
+| `tools/list` (500 tools) | 199.2 KB | 124.9 KB | **37,3%** |
+| `file_context` (50 files × 100 KB) | 5.07 MB | 4.89 MB | **3,6%** |
+| **AGGREGATE (all of the above)** | **6.48 MB** | **5.67 MB** | **12,4%** |
 
-> **Benchmarked**: 129 tools across 4 servers, 0 errors. **~44% avg wire compression (up to 58%)** across 21 MCP payloads — reproducible with `python tests/benchmarks/tools_benchmark.py`. See [raw speed benchmarks](docs/BENCHMARKS.md).
+> **Read the aggregate, not the best row.** Savings depend entirely on how much of the payload is
+> repeated keys — a heartbeat is 58% smaller, but a payload that is mostly raw file bytes barely
+> moves (3,6%). Weighted across the whole mix the honest number is **12,4%**.
+>
+> Reproduce: `python examples/cost-calculator/cost_calculator.py`. **Bytes on the wire, not latency.**
 
 ---
 
@@ -203,20 +209,8 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 > **Every figure below has a date, a machine and a unit.** If a number in this repo does not say
 > what it measured and where, treat it as a bug in the documentation and open an issue.
 
-| Benchmark | JSON-RPC | LUMEN | Reduction |
-|-----------|----------|-------|-----------|
-| Small RPC (heartbeat) | 50 B | 21 B | **58%** |
-| Tool list (100 tools) | 39.7 KB | 24.8 KB | **37%** |
-| LLM token stream (10K) | 1009.6 KB | 543.7 KB | **46%** |
-| Multi-agent (10×100 reqs) | 193.8 KB | 111.1 KB | **43%** |
-| File context (50×100 KB) | 5.07 MB | 4.89 MB | **4%** |
-
-*Wire size, measured with `python examples/cost-calculator/cost_calculator.py`. Bytes on the wire,
-not latency.*
-
-> Run it yourself: `python examples/cost-calculator/cost_calculator.py`
-
----
+**Wire size** — see the [full table above](#protocol-in-one-diagram). One source, one run:
+`examples/cost-calculator/cost_calculator.py`.
 
 **Footprint — one native artifact (~4 MB).** The reference MVM (`lumen_mlight`) compiles to a
 single **~4 MB native shared library** — Rust to machine code, no interpreter to boot, no runtime
@@ -312,7 +306,7 @@ Because the web layer is written in the same M language, **agents can build thei
 
 **A neighbor that audits, not a system that replaces.** Because the MVM ships as a container, you can deploy it *next to* any existing system — the same pod, the same Kubernetes cluster — and its agents watch it continuously: record how it behaves, detect failures, talk to other agents or external systems (via `$DEVICE` HTTP/webhooks) to correlate problems, and leave logs with full traceability (who, when, what, in what order). One container adds constant auditing, maintenance alerts and an A2A bridge to whatever you already run — without touching a line of it.
 
-**Why this runs in a different latency division.** The routine above is ~10 lines / ~180 tokens; the same flow in Python or JavaScript is 30+ lines and ~550 tokens. The MVM is Rust compiled to native — no interpreter to load before the first line — and compiles to WASM at 22 KB (Python-in-browser is ~7 MB). Measured: **3.6 µs to compile a statement and 4.6 µs to run one** in the native engine (median of 5 passes, i7-10510U) · 15 μs/GET in PDB · 58K GET/s · 27K insert/s · 3,407 calls/s · 9× faster than Hermes built-ins · up to 58% less wire. **The FFI boundary, not the engine, is the bottleneck: calling from Python is ~18× slower than native** — so a Rust service sits in a different league from one that calls across the wire. [Benchmarks →](docs/BENCHMARKS.md) · [What is and isn't proven →](docs/ESTADO-REAL-POR-AFIRMACION.md)
+**Why this runs in a different latency division.** The routine above is ~10 lines / ~180 tokens; the same flow in Python or JavaScript is 30+ lines and ~550 tokens. The MVM is Rust compiled to native — no interpreter to load before the first line — and compiles to WASM at 22 KB (Python-in-browser is ~7 MB). Measured: **3.6 µs to compile a statement and 4.6 µs to run one** in the native engine (median of 5 passes, i7-10510U, 2026) · 15 μs/GET in PDB · 58K GET/s · 27K insert/s · 3,407 calls/s · 9× faster than Hermes built-ins · **12,4% average wire reduction (up to 58% on key-heavy payloads)**. **The FFI boundary, not the engine, is the bottleneck: calling from Python is ~18× slower than native** — so a Rust service sits in a different league from one that calls across the wire. [Benchmarks →](docs/BENCHMARKS.md) · [What is and isn't proven →](docs/ESTADO-REAL-POR-AFIRMACION.md)
 
 **Meet Astrid — the reference agent.** Everything above (routines as the system, M written by machines, the neighbor that audits) is not theory: Astrid is a real agent born in this MVM — her identity lives in `^PERSONALITY`, her routines in an [MIT repo of her own](https://github.com/GonzaloMonzonC/astrid) that depends on this one. She runs the loop **OBSERVAR → CONTRASTAR → PREGUNTAR → ACTUAR → REGISTRAR → EXPONER**, audits PDB globals and supervises MVM processes, and every phase leaves a public artifact — her repo is the tutorial. Clone her to build your agent. Sibling reference agents (other faculties) are planned.
 
@@ -321,7 +315,7 @@ Because the web layer is written in the same M language, **agents can build thei
 ## Transport levels
 
 ```
-Level 1 — Stream           (stdio, TCP, WebSocket; Hyb128 frames, up to 58% savings)
+Level 1 — Stream           (stdio, TCP, WebSocket; Hyb128 frames, 12,4% avg / 58% peak savings)
 Level 2 — SHM/mmap 🔥      (local IPC, zero-copy ring buffers, sub-ms latency)
 Level 3 — Datagram         (UDP + multicast, service discovery, fire-and-forget)
 Level 4 — QUIC             (WAN, HTTP/3, production)
