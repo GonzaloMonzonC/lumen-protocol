@@ -341,6 +341,15 @@ pub struct ResumenRecepcion {
     pub duplicados: usize,
     /// Detalle de cada conflicto, con evidencia para el operador.
     pub detalle_conflictos: Vec<Conflicto>,
+    /// Conflictos que una política declarada **sí** resolvió sola.
+    ///
+    /// El hecho perdedor se conserva igual: aquí solo se cuenta cuántos
+    /// conflictos dejaron de necesitar a un operador. Si es > 0 y
+    /// `conflictos` == `fusionados`, el enjambre siguió volando solo.
+    pub fusionados: usize,
+    /// `(serie, motivo)` de cada conflicto que quedó en cuarentena por no ser
+    /// fusionable (o por no estar la serie declarada). Vacío = todo resuelto.
+    pub no_fusionados: Vec<String>,
     /// Hechos apartados por la cota de epoch (no se guardan, no se descartan en
     /// silencio: la rama va a cuarentena).
     pub en_cuarentena: usize,
@@ -830,12 +839,105 @@ pub fn recibir_hechos_con<H: Host>(
 /// **No se rechaza del todo**: se aparta su rama en la cuarentena y el hecho no
 /// se guarda. El nodo sigue operando con las ramas buenas. Es la diferencia entre
 /// "esto es falso" (rechazo) y "esto no lo puedo evaluar" (cuarentena).
+/// Intenta resolver un conflicto con la política declarada.
+///
+/// Devuelve `true` si lo resolvió y dejó el hecho de resolución persistido en la
+/// serie `resoluciones`. Devuelve `false` si no se puede (motivo no fusionable,
+/// serie no declarada, o fallo al persistir): el llamante deja entonces el
+/// conflicto en `detalle_conflictos` y las dos ramas coexisten como antes.
+///
+/// **En ninguno de los dos caminos se borra un hecho.**
+fn intentar_fusion<H: Host>(
+    host: &mut H,
+    r: &mut ResumenRecepcion,
+    _c: &mut Conflicto,
+    existente: &crate::replicacion::Hecho,
+    nuevo: &crate::replicacion::Hecho,
+    politicas: &crate::fusion::PoliticaFusionPorSerie,
+) -> bool {
+    use crate::conflicto::{motivo_de, SERIE_CONFLICTOS};
+    use crate::fusion::{fusionar, hecho_de_resolucion, SERIE_RESOLUCIONES};
+
+    // Ni los hechos de conflicto ni los de resolución se fusionan entre sí.
+    if nuevo.serie == SERIE_CONFLICTOS || nuevo.serie == SERIE_RESOLUCIONES {
+        return false;
+    }
+
+    let motivo = motivo_de(_c, nuevo.tipo);
+    let Ok(f) = fusionar(existente, nuevo, motivo, politicas) else {
+        r.no_fusionados
+            .push(format!("{}:{}", nuevo.serie, motivo.etiqueta()));
+        return false;
+    };
+
+    // Secuencia y hash previo de la serie de resoluciones de ESTE nodo,
+    // contando todas sus ramas (un nodo puede tener varias instancias).
+    //
+    // La primera resolución va en `seq=0`: una serie empieza en 0, igual que
+    // cualquier otra. Antes se calculaba `len()+1`, que ponía la primera en
+    // `seq=1` y dejaba un hueco en 0 — y las lecturas que paran en el primer
+    // hueco no la veían.
+    let previos = hechos_store::leer_todas_las_ramas(host, &nuevo.nodo, SERIE_RESOLUCIONES);
+    let seq = previos.len() as u64;
+    let prev = previos.last().map(|h| h.hash()).unwrap_or_default();
+
+    let mut resolucion = hecho_de_resolucion(
+        &nuevo.nodo,
+        &nuevo.instance_id,
+        nuevo.epoch,
+        seq,
+        &nuevo.serie,
+        &f.ganador,
+        &f.perdedor,
+        &f.criterio,
+        &prev,
+    );
+    // `hash` es un método calculado, no un campo: no hay nada que rellenar.
+
+    match hechos_store::guardar(host, &resolucion) {
+        Ok(()) => {
+            r.fusionados += 1;
+            true
+        }
+        Err(e) => {
+            // Una fusión sin evidencia persistida no vale: vuelve a cuarentena.
+            r.primer_motivo
+                .get_or_insert_with(|| format!("resolucion: {e:?}"));
+            r.no_fusionados.push(format!("{}:sin-persistir", nuevo.serie));
+            false
+        }
+    }
+}
+
 pub fn recibir_hechos_con_cota<H: Host>(
     host: &mut H,
     mensajes: &[DdpMessage],
     clave_publica: Option<&[u8]>,
     perfil_firma_por_hecho: bool,
     cota: Option<crate::cota_epoch::Cota>,
+) -> ResumenRecepcion {
+    // Sin política declarada, nada se fusiona: el default es cuarentena.
+    recibir_hechos_con_cota_y_fusion(
+        host,
+        mensajes,
+        clave_publica,
+        perfil_firma_por_hecho,
+        cota,
+        &crate::fusion::PoliticaFusionPorSerie::default(),
+    )
+}
+
+/// Igual que `recibir_hechos_con_cota`, pero con una política de fusión.
+///
+/// Se separa para que el camino existente no cambie de comportamiento: quien no
+/// pase política obtiene exactamente lo de antes (todo a cuarentena).
+pub fn recibir_hechos_con_cota_y_fusion<H: Host>(
+    host: &mut H,
+    mensajes: &[DdpMessage],
+    clave_publica: Option<&[u8]>,
+    perfil_firma_por_hecho: bool,
+    cota: Option<crate::cota_epoch::Cota>,
+    politicas: &crate::fusion::PoliticaFusionPorSerie,
 ) -> ResumenRecepcion {
     let mut r = ResumenRecepcion::default();
 
@@ -928,7 +1030,7 @@ pub fn recibir_hechos_con_cota<H: Host>(
             // Misma clave, contenido distinto: no debería pasar (la clave lleva
             // la instancia), pero si pasa es un conflicto real y se registra.
             r.conflictos += 1;
-            r.detalle_conflictos.push(Conflicto {
+            let mut c = Conflicto {
                 nodo: h.nodo.clone(),
                 serie: h.serie.clone(),
                 seq: h.seq,
@@ -939,7 +1041,14 @@ pub fn recibir_hechos_con_cota<H: Host>(
                 hash_nuevo: h.hash(),
                 epoch_existente: existente.epoch,
                 epoch_nuevo: h.epoch,
-            });
+            };
+            // ¿Se puede resolver solo? `fusion::fusionar` decide con el criterio
+            // motivo x serie y devuelve Err si no. El caso seguro (no fusionar)
+            // es el default, así que aquí no se pierde nada.
+            if intentar_fusion(host, &mut r, &mut c, &existente, &h, politicas) {
+                continue;
+            }
+            r.detalle_conflictos.push(c);
             continue;
         }
 
@@ -948,9 +1057,10 @@ pub fn recibir_hechos_con_cota<H: Host>(
         let ocupadas = hechos_store::instancias_en_posicion(host, &h.nodo, &h.serie, h.seq);
         if !ocupadas.is_empty() {
             r.conflictos += 1;
+            let mut fusionado_alguno = false;
             for inst in &ocupadas {
                 if let Some(otro) = hechos_store::leer(host, &h.nodo, &h.serie, h.seq, inst) {
-                    r.detalle_conflictos.push(Conflicto {
+                    let mut c = Conflicto {
                         nodo: h.nodo.clone(),
                         serie: h.serie.clone(),
                         seq: h.seq,
@@ -961,8 +1071,23 @@ pub fn recibir_hechos_con_cota<H: Host>(
                         hash_nuevo: h.hash(),
                         epoch_existente: otro.epoch,
                         epoch_nuevo: h.epoch,
-                    });
+                    };
+                    if intentar_fusion(host, &mut r, &mut c, &otro, &h, politicas) {
+                        fusionado_alguno = true;
+                    } else {
+                        r.detalle_conflictos.push(c);
+                    }
                 }
+            }
+            // Si TODAS las ramas ocupantes se resolvieron por política, no hace
+            // falta guardar `h` como rama aparte: ya esta representado por la
+            // resolucion. Si alguna no, se guarda y coexiste como siempre.
+            if fusionado_alguno
+                && r.detalle_conflictos
+                    .iter()
+                    .all(|c| !(c.serie == h.serie && c.seq == h.seq && c.nodo == h.nodo))
+            {
+                continue;
             }
         }
 

@@ -416,22 +416,43 @@ fn nombre_de(s: &Subscript) -> Option<String> {
 /// **Hechos de una serie, de todas las ramas**: lo que pide la reconvergencia.
 pub fn leer_todas_las_ramas<H: Host>(host: &H, nodo: &str, serie: &str) -> Vec<Hecho> {
     // Instancias presentes en la serie, recorriendo las posiciones.
+    //
+    // OJO: NO se puede parar en el primer `seq` vacío. Una serie puede empezar
+    // en `seq > 0` (p. ej. la primera resolución de fusión, que se escribe en
+    // `seq=1` si el cálculo previo dio 0), y con `break` al primer hueco esas
+    // ramas quedaban INVISIBLES — el mismo fallo silencioso que `contar_serie`
+    // tuvo con las instancias.
+    //
+    // En su lugar se recorre un rango acotado por la posición más alta conocida
+    // y se toleran huecos intermedios.
     let mut instancias: Vec<String> = Vec::new();
-    let mut seq = 0u64;
-    loop {
+    let mut max_seq: Option<u64> = None;
+
+    // Primera pasada: descubrir hasta dónde llega la serie y qué instancias hay.
+    // Tope de seguridad: una serie no puede tener más posiciones que esto.
+    const TOPE: u64 = 10_000_000;
+    for seq in 0..TOPE {
         let en_pos = instancias_en_posicion(host, nodo, serie, seq);
         if en_pos.is_empty() {
-            break;
+            // Hueco: se tolera hasta `TOPE_HUECOS` posiciones vacías seguidas.
+            // Pasado ese margen se considera fin de serie. Evita recorrer hasta
+            // 10 M posiciones en una serie rala de verdad.
+            const TOPE_HUECOS: u64 = 1024;
+            if let Some(m) = max_seq {
+                if seq > m + TOPE_HUECOS {
+                    break;
+                }
+            } else if seq >= TOPE_HUECOS {
+                // Nunca se encontró nada: serie vacía.
+                break;
+            }
+            continue;
         }
+        max_seq = Some(seq);
         for i in en_pos {
             if !instancias.contains(&i) {
                 instancias.push(i);
             }
-        }
-        seq += 1;
-        // Tope de seguridad: una serie no puede tener más posiciones que esto.
-        if seq > 10_000_000 {
-            break;
         }
     }
 
@@ -439,10 +460,45 @@ pub fn leer_todas_las_ramas<H: Host>(host: &H, nodo: &str, serie: &str) -> Vec<H
     // resultado sea determinista.
     let mut out: Vec<Hecho> = Vec::new();
     for inst in &instancias {
-        out.extend(leer_serie_de_rama(host, nodo, serie, inst));
+        out.extend(leer_serie_de_rama_tolerante(host, nodo, serie, inst));
     }
     out.sort_by(|a, b| (a.seq, a.instance_id.as_str()).cmp(&(b.seq, b.instance_id.as_str())));
     out.dedup_by(|a, b| a.seq == b.seq && a.instance_id == b.instance_id);
+    out
+}
+
+/// Lee una rama tolerando huecos de `seq`.
+///
+/// `leer_serie_de_rama` para en el primer hueco; esta sigue hasta el último
+/// `seq` que exista para esa instancia. Necesario para series que empiezan en
+/// `seq > 0`.
+fn leer_serie_de_rama_tolerante<H: Host>(
+    host: &H,
+    nodo: &str,
+    serie: &str,
+    instance_id: &str,
+) -> Vec<Hecho> {
+    let mut out = Vec::new();
+    const TOPE: u64 = 10_000_000;
+    const TOPE_HUECOS: u64 = 1024;
+    let mut ultimo: Option<u64> = None;
+    for seq in 0..TOPE {
+        match leer_rama(host, nodo, serie, seq, instance_id) {
+            Some(h) => {
+                out.push(h);
+                ultimo = Some(seq);
+            }
+            None => {
+                if let Some(u) = ultimo {
+                    if seq > u + TOPE_HUECOS {
+                        break;
+                    }
+                } else if seq >= TOPE_HUECOS {
+                    break;
+                }
+            }
+        }
+    }
     out
 }
 
