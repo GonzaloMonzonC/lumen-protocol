@@ -1079,16 +1079,19 @@ pub fn recibir_hechos_con_cota_y_fusion<H: Host>(
                     }
                 }
             }
-            // Si TODAS las ramas ocupantes se resolvieron por política, no hace
-            // falta guardar `h` como rama aparte: ya esta representado por la
-            // resolucion. Si alguna no, se guarda y coexiste como siempre.
-            if fusionado_alguno
-                && r.detalle_conflictos
-                    .iter()
-                    .all(|c| !(c.serie == h.serie && c.seq == h.seq && c.nodo == h.nodo))
-            {
-                continue;
-            }
+            // **Se guarda SIEMPRE, haya fusión o no.**
+            //
+            // Antes había aquí un `continue` que se saltaba el guardado cuando
+            // la política resolvía el conflicto, con el razonamiento de que "ya
+            // está representado por la resolución". Era un error: la resolución
+            // *decide* quién gana, pero el hecho perdedor tiene que seguir
+            // siendo un hecho consultable, no solo un trozo de texto dentro de
+            // la resolución. Si no está en el store, no se puede verificar su
+            // firma, ni pedir su prueba de inclusión Merkle, ni auditar su
+            // cadena. Se detectó con el E2E de dos hubs: al fusionar quedaba
+            // una sola rama donde debía haber dos.
+            //
+            // La resolución dice cuál manda. El store conserva todo.
         }
 
         // Guardar. La clave lleva la instancia, así que las dos ramas coexisten.
