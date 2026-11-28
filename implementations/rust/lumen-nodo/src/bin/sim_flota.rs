@@ -751,13 +751,25 @@ fn reunir(a: &[String]) {
         if !lote.is_empty() {
             // Fusionar CON COTA y persistiendo conflictos.
             // Los hechos traen su propio nodo dentro, asi que se fusionan tal cual.
-            let r = hechos_wire::recibir_hechos_con_cota(
+            //
+            // La politica de fusion sale del PERFIL: si `fusion` esta vacio en el
+            // JSON (o el perfil no lo trae), no se fusiona nada y todo va a
+            // cuarentena, igual que antes.
+            let politicas = perfil.politicas_fusion();
+            let r = hechos_wire::recibir_hechos_con_cota_y_fusion(
                 &mut host, &lote, None, false,
                 Some(lumen_nodo_lib::cota_epoch::Cota::default()),
+                &politicas,
             );
             aceptados += r.aceptados;
             rechazados += r.rechazados;
             conflictos += r.conflictos;
+            if r.fusionados > 0 {
+                println!("    {} conflicto(s) resueltos por politica", r.fusionados);
+            }
+            for nf in &r.no_fusionados {
+                println!("    a operador: {nf}");
+            }
 
             if !r.detalle_conflictos.is_empty() {
                 let n_conf = hechos_wire::persistir_conflictos(

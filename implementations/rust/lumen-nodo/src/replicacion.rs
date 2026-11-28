@@ -52,6 +52,30 @@ pub struct PerfilReplicacion {
     /// `"ultimo_gana"` | `"primero_gana"` | `"manual"`
     pub conflicto: String,
 
+    /// **Qué series se pueden fusionar solas cuando hay conflicto, y cómo.**
+    ///
+    /// Mapa `serie -> política`. Las claves son nombres de serie (`"gps"`,
+    /// `"sensores"`) o `"*"` para el valor por defecto. Los valores:
+    ///
+    /// - `"ultimo-epoch"`  — gana el hecho con epoch mayor (empate: instance_id
+    ///   mayor). Para series que son **estado**: la última posición, la última
+    ///   lectura.
+    /// - `"primero-epoch"` — gana el epoch menor. Para valores de referencia que
+    ///   no deben moverse.
+    /// - `"requiere-operador"` — no se fusiona. Cuarentena.
+    ///
+    /// **Si este campo falta, NADA se fusiona** (`serde(default)` → vacío →
+    /// todo a `requiere-operador`). Es deliberado: una serie nueva nace en
+    /// cuarentena hasta que alguien decida lo contrario. Fusionar `decisiones`
+    /// sería reescribir la historia.
+    ///
+    /// Ejemplo:
+    /// ```json
+    /// "fusion": { "gps": "ultimo-epoch", "sensores": "ultimo-epoch", "*": "requiere-operador" }
+    /// ```
+    #[serde(default)]
+    pub fusion: std::collections::BTreeMap<String, String>,
+
     /// Cómo se confirma en disco. **Lo decide el disco, no la máquina.**
     ///
     /// - `"sync"`    — un `commit` con `fsync` por escritura. Durable: ante un
@@ -146,6 +170,8 @@ impl PerfilReplicacion {
             firma_bloque_n: 100,
             compactacion: "sellos".into(),
             conflicto: "ultimo_gana".into(),
+            // Por defecto NO se fusiona nada: nace en cuarentena.
+            fusion: std::collections::BTreeMap::new(),
             durabilidad: "lote".into(),
             durabilidad_lote: 64,
             mapsize_mb: 512,
@@ -168,6 +194,8 @@ impl PerfilReplicacion {
             firma_bloque_n: 100,
             compactacion: "descartar".into(),
             conflicto: "ultimo_gana".into(),
+            // Por defecto NO se fusiona nada: nace en cuarentena.
+            fusion: std::collections::BTreeMap::new(),
             durabilidad: "nosync".into(),
             durabilidad_lote: 64,
             mapsize_mb: 1024,
@@ -189,6 +217,8 @@ impl PerfilReplicacion {
             firma_bloque_n: 100,
             compactacion: "archivar".into(),
             conflicto: "manual".into(),
+            // Por defecto NO se fusiona nada: nace en cuarentena.
+            fusion: std::collections::BTreeMap::new(),
             durabilidad: "sync".into(),
             durabilidad_lote: 64,
             mapsize_mb: 8192,
@@ -209,6 +239,8 @@ impl PerfilReplicacion {
             firma_bloque_n: 100,
             compactacion: "descartar".into(),
             conflicto: "ultimo_gana".into(),
+            // Por defecto NO se fusiona nada: nace en cuarentena.
+            fusion: std::collections::BTreeMap::new(),
             durabilidad: "nosync".into(),
             durabilidad_lote: 64,
             mapsize_mb: 64,
@@ -263,7 +295,32 @@ impl PerfilReplicacion {
         if self.durabilidad == "lote" && self.durabilidad_lote == 0 {
             return Err("durabilidad=lote exige durabilidad_lote > 0".into());
         }
+        // Las etiquetas de fusion tienen que ser conocidas: un typo no debe
+        // degradar en silencio a "requiere-operador" sin que el operador lo
+        // sepa. Se valida al cargar el perfil, no al fusionar.
+        for (serie, etiqueta) in &self.fusion {
+            if !["ultimo-epoch", "primero-epoch", "requiere-operador",
+                 "ultimo_gana", "primero_gana", "manual"].contains(&etiqueta.as_str())
+            {
+                return Err(format!(
+                    "fusion['{serie}'] = '{etiqueta}' no es una politica valida \
+                     (ultimo-epoch | primero-epoch | requiere-operador)"
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// Traduce el mapa `fusion` del perfil a la tabla que usa el recepcion.
+    ///
+    /// Si el perfil no declara nada, devuelve la tabla por defecto: **nada se
+    /// fusiona**. Un perfil viejo (sin el campo) no cambia de comportamiento.
+    pub fn politicas_fusion(&self) -> crate::fusion::PoliticaFusionPorSerie {
+        use crate::fusion::PoliticaFusionPorSerie;
+        if self.fusion.is_empty() {
+            return PoliticaFusionPorSerie::default();
+        }
+        PoliticaFusionPorSerie::desde_mapa(&self.fusion)
     }
 }
 
