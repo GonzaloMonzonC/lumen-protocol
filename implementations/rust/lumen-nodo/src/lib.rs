@@ -14,6 +14,7 @@ pub mod destino;
 pub mod entrada;
 pub mod epoch;
 pub mod escritura;
+pub mod fusion;
 pub mod hechos_store;
 pub mod hechos_wire;
 pub mod host_mvm;
