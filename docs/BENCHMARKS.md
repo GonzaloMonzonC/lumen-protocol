@@ -1,4 +1,25 @@
-# M-Light v2 — Performance Benchmarks
+# LUMEN — Performance Benchmarks
+
+> **Which numbers are current?**
+>
+> | Section | Machine | Date | Authority |
+> |---|---|---|---|
+> | [Native engine — sin frontier](#native-engine--sin-frontier-added-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ✅ **Current.** Median + range across 5 passes, CPU load measured before/after. |
+> | [Micro-operations](#micro-operations-microseconds) | mixed | 2026 | ⚠️ Read with the section above. |
+> | [M-Light Rust v3 — Fase 5](#m-light-rust-v3--fase-5-2026-07-15) | Apple Silicon | 2026-07-15 | 📜 Historical. Rust vs the old Python evaluator. Kept for the record. |
+> | [MVM Tokio — Fase 6](#mvm-tokio--fase-6-2026-07-15) | Apple Silicon | 2026-07-15 | 📜 Historical. Scheduler comparison. |
+>
+> **The July sections (Apple Silicon) are not comparable with the November ones (i7-10510U).**
+> Different machine, different generation of the engine. Do not mix a figure from one table with a
+> figure from another.
+>
+> **Every figure here must say: what it measured, on which machine, and when.** If a number in this
+> file does not, treat it as a bug and open an issue. Absolute values depend heavily on machine load
+> — a benchmark of ours once reported "register a decision = 25 µs" and the real cost, signed and
+> durable, was **553 µs**. The arithmetic that exposed it is in the header of
+> [`bench_lumen.rs`](../implementations/rust/lumen-nodo/src/bin/bench_lumen.rs) so nobody can cite
+> it wrong again.
+---
 
 ## M-Light Rust v3 — Fase 5 (2026-07-15)
 
@@ -116,8 +137,60 @@ fiable aunque las cifras absolutas dependan de la máquina:
 **El cuello de botella es la frontera con Python, no el motor.** Un servicio
 escrito en Rust está en la columna izquierda.
 
-### ⚠️ Cómo leer estas cifras
+### Inline block bodies — 25× after the 2026-11-27 fix
 
+Every `IF <cond> S x=1` re-normalised its body **on each execution**: split/join of lines plus
+**42 `String::replace`** over the same unchanged text. Caching the normalised body (keyed by the raw
+body) removed the cost. Measured on 20.000 iterations, release, same session:
+
+| Operation | Before | After | Improvement |
+|---|---:|---:|---:|
+| `IF` true (body executes) | **112,65 µs** | **4,38 µs** | **25,7×** |
+| `IF` false (body skipped) | 2,26 µs | 1,65 µs | 1,4× |
+| Two nested `IF`s, both true | **237,00 µs** | **7,30 µs** | **32,5×** |
+
+**The ratio is the durable finding, not the absolute:** a true `IF` used to cost **65×** a false one;
+now it costs **~3×**. That ratio holds across machine load, the absolutes do not. Commit `b852aa41`.
+
+This affects all M code in the ecosystem (Poli, Astrid, Smith), not just the benchmark.
+
+### Ledger operations (2026-11-27, Windows PC)
+
+What a signed-fact ledger actually costs. Banch: `lumen-nodo/src/bin/bench_lumen.rs`
+(`cargo build --release --features motor-lmdb --bin bench_lumen`, then run it).
+3 passes, release build, percentiles (not averages — the p99 is what breaks an SLA).
+
+| Operation | p50 | p99 | p99.9 |
+|---|---:|---:|---:|
+| Read LMDB | **2,6 µs** | 6,4 µs | 14 µs |
+| Read LMDB, durable store | 3,2 µs | 8,1 µs | 29 µs |
+| Hash one fact (SHA-256) | 12 µs | 80 µs | 224 µs |
+| Write LMDB, `nosync` | 27 µs | 146 µs | 313 µs |
+| Sign (Ed25519) | 36 µs | 65 µs | 107 µs |
+| Verify signature | 68 µs | 123 µs | 227 µs |
+| **Sign + write, durable (`fsync`)** | **553 µs** | 2,1 ms | **42,5 ms** |
+| Write LMDB, durable | 495 µs | 1,3 ms | 10,4 ms |
+
+**Two honest readings that must travel together with these numbers:**
+
+1. **`fsync` is the real ceiling.** Sign + durable write is **553 µs p50**, 21× the non-durable
+   write. This is **not an HFT engine and does not claim to be** — an even remotely low-latency
+   matching engine operates in nanoseconds. LUMEN is for recording decisions and facts, not for
+   racing an order book.
+2. **Bulk reconstruction is linear** (measured separately, 200/200 cases identical):
+
+   | Decisions | Rebuild | Digest (integrity proof) |
+   |---:|---:|---:|
+   | 10.200 | **112 ms** | **57 ms** |
+
+   11 µs per decision. Fine for an audit; a very large history needs paging.
+
+> These figures were **corrected on 2026-11-27**: an earlier version of this document was going to
+> cite "register a decision = 25 µs", which measured only the local write — no signature, no
+> `fsync`. The arithmetic that exposed it (hash 12 µs + sign 36 µs = 48 µs > 25 µs, and
+> p99.9 290 µs < fsync p99 1.260 µs) is now written into the header of `bench_lumen.rs`.
+
+### ⚠️ Cómo leer estas cifras
 - **Solo el L13 está medido.** Cualquier otra máquina es estimación.
 - **No se puede afirmar «sub-microsegundos»**: el mínimo medido es 2,0 µs y el
   mínimo estimado en un Apple M2 Pro sería ~1,4 µs. Ningún escenario baja de 1 µs.
@@ -169,3 +242,5 @@ The slowdown is expected — M-Light is a full interpreted MUMPS VM with dispatc
 - **String processing** ($P, $E, $TR): 8-24 μs — no human noticeable
 - **DDP sync**: 150ms cloud → dominated by network, not VM
 - **DO ^script**: 5ms with cache — fast enough for agent automation
+
+---
