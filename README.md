@@ -446,6 +446,7 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | **[implementations/mcp-servers/pdb/m_light.py](implementations/mcp-servers/pdb/m_light.py)** | M-Light: MUMPS evaluator for PDB |
 | **[docs/ROADMAP_MLIGHT.md](docs/ROADMAP_MLIGHT.md)** | M-Light MSM Compatibility Roadmap |
 | **[docs/lumen_thinking_usage.md](docs/lumen_thinking_usage.md)** | Thinking server usage guide |
+| **[examples/m-vs-python/](examples/m-vs-python/)** | The same 15-rule engine in M and Python: 64 vs 133 lines, 0 vs 8 imports — and 11× slower on bulk work. Verified case by case. |
 
 
 ---
@@ -457,5 +458,5 @@ MIT — see [LICENSE](LICENSE)
 ---
 
 <p align="center">
-  <sub>LUMEN Protocol — Your MCP wire. Just smaller. Faster. Safer.</sub>
+  <sub>LUMEN Protocol — Your MCP wire. Smaller. And every fact it writes can be proven.</sub>
 </p>
