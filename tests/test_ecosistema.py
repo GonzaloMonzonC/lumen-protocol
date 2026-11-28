@@ -3,9 +3,24 @@
 Determinista: health + exec + rutinas clave del MVM. Exit 0 = todo OK.
 Los LLM externos (deepseek/Tom) NO se prueban aquí (no deterministas).
 """
-import json, subprocess, sys, urllib.request
+import json, subprocess, sys, urllib.request, os, time, hmac, hashlib
 
 FAILS = []
+
+# DDP_HMAC_KEY: el servidor poli exige firma HMAC en /v1/exec cuando está configurada.
+_HMAC_KEY = (os.environ.get("DDP_HMAC_KEY") or "").strip()
+if not _HMAC_KEY:
+    # Fallback: leer ~/.hermes/secrets.env (mismo patrón que los scripts de cron)
+    try:
+        _sec = os.path.join(os.path.expanduser("~"), ".hermes", "secrets.env")
+        if os.path.exists(_sec):
+            for _ln in open(_sec, encoding="utf-8"):
+                _ln = _ln.strip()
+                if _ln.startswith("DDP_HMAC_KEY="):
+                    _HMAC_KEY = _ln.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+    except Exception:
+        pass
 
 def _http(url, timeout=10):
     with urllib.request.urlopen(url, timeout=timeout) as r:
@@ -13,13 +28,18 @@ def _http(url, timeout=10):
     return body
 
 def _exec(code, gas=30000, timeout=40):
-    payload = json.dumps({'code': code, 'gas_limit': gas}).encode()
-    inner = ('import json,urllib.request;'
-             'req=urllib.request.Request("http://127.0.0.1:8082/v1/exec",'
-             'data=%r,headers={"Content-Type":"application/json"},method="POST");'
-             'print(urllib.request.urlopen(req,timeout=%d).read().decode())' % (payload, timeout - 5))
-    p = subprocess.run([sys.executable, '-c', inner], capture_output=True, text=True, timeout=timeout)
-    d = json.loads((p.stdout or '').strip() or '{}')
+    body = json.dumps({'code': code, 'gas_limit': gas})
+    headers = {"Content-Type": "application/json"}
+    if _HMAC_KEY:
+        ts = str(int(time.time()))
+        msg = ts + body + _HMAC_KEY
+        sig = hmac.new(_HMAC_KEY.encode(), msg.encode(), hashlib.sha256).hexdigest()
+        headers["X-DDP-Timestamp"] = ts
+        headers["X-DDP-HMAC"] = sig
+    req = urllib.request.Request("http://127.0.0.1:8082/v1/exec",
+        data=body.encode(), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        d = json.loads(r.read().decode())
     if not d.get('ok'):
         raise RuntimeError(d.get('error') or 'exec no ok')
     return (d.get('output') or '').strip()
