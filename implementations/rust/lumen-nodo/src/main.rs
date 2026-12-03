@@ -184,7 +184,17 @@ fn main() -> ExitCode {
         let semilla_envio = std::env::var("LUMEN_NODO_SEMILLA")
             .ok()
             .or_else(|| valor_de(&args, "--semilla"));
-        return match enviar(&perfil, &addr, &carga_txt, &mut destino, semilla_envio.as_deref()) {
+        // Diagnóstico: autentica el canal con la semilla, pero no firma la
+        // muestra (útil para probar el transporte contra un nodo sin flota).
+        let sin_firmar = args.iter().any(|a| a == "--sin-firmar");
+        return match enviar(
+            &perfil,
+            &addr,
+            &carga_txt,
+            &mut destino,
+            semilla_envio.as_deref(),
+            !sin_firmar,
+        ) {
             Ok(msg) => {
                 println!("respuesta: {msg}");
                 ExitCode::from(OK)
@@ -712,6 +722,7 @@ fn enviar(
     carga_txt: &str,
     estado: &mut host_mvm::DestinoMvm,
     semilla: Option<&str>,
+    firmar_muestra: bool,
 ) -> Result<String, String> {
     use lumen::frame::{self, ParseResult};
     use lumen_nodo_lib::cadena::EstadoCadena;
@@ -721,7 +732,10 @@ fn enviar(
     let w = aplicar::parsear_set(carga_txt.as_bytes()).map_err(|e| e.to_string())?;
 
     // ── Encadenar y firmar antes de enviar ───────────────────────
-    let carga_bytes = match semilla {
+    // `firmar_muestra=false` (--sin-firmar) permite probar el CANAL
+    // autenticado sin que el nodo destino necesite registro de flota.
+    let carga_bytes = if firmar_muestra {
+        match semilla {
         Some(sem) => {
             let id = identidad::Identidad::desde_hex(sem)
                 .map_err(|e| format!("semilla invalida: {e}"))?;
@@ -751,7 +765,13 @@ fn enviar(
             )
             .into_bytes()
         }
-        None => w.valor.clone().into_bytes(),
+        None => carga_txt.as_bytes().to_vec(),
+        }
+    } else {
+        // Sin firma se manda el SET completo (`^NS(k)=v`): el receptor lo
+        // aplica por la vía normal. Mandar solo el valor lo haría pasar por
+        // una muestra firmada y se rechazaría.
+        carga_txt.as_bytes().to_vec()
     };
 
     let mut cliente = nodo::conectar_como_cliente(perfil, semilla)?;
@@ -844,6 +864,7 @@ fn imprimir_ayuda() {
   --seco                  valida el perfil y sale sin abrir sockets
   --escuchar              arranca el nodo: escucha y aplica lo que llega
   --enviar <addr> "<set>" manda una escritura a otro nodo y espera respuesta
+  --sin-firmar            con --enviar: autentica el canal pero no firma la muestra
   --verificar             verifica la cadena de una serie (con --serie)
   --serie "^NS(clave)"    serie a verificar, sin el numero de muestra
   --pdb <ruta>            lee el perfil de ^SYS("NET",...) de esa PDB
