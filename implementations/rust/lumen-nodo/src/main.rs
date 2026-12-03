@@ -345,6 +345,23 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
     let mut pares_vistos: Vec<String> = Vec::new();
     let mut ultimo_anuncio = std::time::Instant::now();
 
+    // Auth mutua del handshake (identity=pubkey + peer_pubkey). Se construye
+    // una vez: la identidad del nodo no cambia durante la vida del proceso.
+    let auth_servidor = if perfil.identity == profile::Identity::Pubkey {
+        match firmante.as_ref() {
+            Some(id) => match nodo::auth_config_con_identidad(&perfil, id) {
+                Ok(a) => Some(a),
+                Err(e) => {
+                    eprintln!("NO ARRANCA: {e}");
+                    return ExitCode::from(FALLO_ARRANQUE);
+                }
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+
     loop {
         // ── Anunciar periódicamente y recoger pares ───────────────
         if let Some(ref mut d) = descubrimiento {
@@ -387,11 +404,28 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
         // ── Aceptar conexiones (con timeout corto para no bloquear
         //    el bucle de anuncios) ──────────────────────────────────
         match servidor.aceptar_con_timeout(std::time::Duration::from_millis(200)) {
-            Ok(Some(mut transporte)) => {
+            Ok(Some(transporte)) => {
                 conexiones += 1;
                 println!("--- conexion #{conexiones} aceptada ---");
+                let mut transporte: Box<dyn lumen::transport::Transport> =
+                    match auth_servidor.as_ref() {
+                        Some(auth) => match lumen::secure::server_accept_authenticated(
+                            Box::new(transporte),
+                            &[],
+                            auth,
+                        ) {
+                            Ok(t) => t,
+                            Err(e) => {
+                                println!(
+                                    "--- conexion #{conexiones} RECHAZADA por auth: {e} ---"
+                                );
+                                continue;
+                            }
+                        },
+                        None => Box::new(transporte),
+                    };
                 let mut log = |s: &str| println!("  {s}");
-                let r = nodo::atender(&mut transporte, destino, firmar, firmante.as_ref(), registro.as_ref().map(|r| r as &dyn entrada::RegistroFlota), raiz.as_deref(), &mut log);
+                let r = nodo::atender(&mut *transporte, destino, firmar, firmante.as_ref(), registro.as_ref().map(|r| r as &dyn entrada::RegistroFlota), raiz.as_deref(), &mut log);
                 println!(
                     "--- conexion #{conexiones} cerrada: {} aplicados, {} fallidos, \
                      {} bytes, motivo: {} ---",
@@ -680,7 +714,6 @@ fn enviar(
     semilla: Option<&str>,
 ) -> Result<String, String> {
     use lumen::frame::{self, ParseResult};
-    use lumen::transport::Transport;
     use lumen_nodo_lib::cadena::EstadoCadena;
     use lumen_znet::{ddp_to_frame, frame_to_ddp, msg_type, DdpMessage};
 
@@ -721,10 +754,21 @@ fn enviar(
         None => w.valor.clone().into_bytes(),
     };
 
-    let mut cliente = nodo::conectar_como_cliente(perfil)?;
-    let mut transporte = cliente
+    let mut cliente = nodo::conectar_como_cliente(perfil, semilla)?;
+    let transporte = cliente
         .connect(addr)
         .map_err(|e| format!("conectar {addr}: {e}"))?;
+
+    // Con identity=pubkey el canal se autentica con Ed25519 sobre el
+    // transcript del handshake; sin peer_pubkey no se llega aquí.
+    let mut transporte: Box<dyn lumen::transport::Transport> =
+        if perfil.identity == profile::Identity::Pubkey {
+            let auth = nodo::auth_config(perfil, semilla)?;
+            lumen::secure::client_connect_authenticated(Box::new(transporte), &[], &auth)
+                .map_err(|e| format!("auth con {addr}: {e}"))?
+        } else {
+            Box::new(transporte)
+        };
 
     let msg = DdpMessage::new(msg_type::DATA, 1, 1, 0, carga_bytes);
     let (ft, fl, p) = ddp_to_frame(&msg);
@@ -807,23 +851,27 @@ fn imprimir_ayuda() {
   --set k=v               override de un campo del perfil (repetible)
   -h, --ayuda             esta ayuda
 
-Campos: mode role discovery transport identity sign auth storage pin listen interface grupo
+Campos: mode role discovery transport identity sign auth storage pin peer_pubkey listen interface grupo
 Valores válidos (solo si el código existe):
   mode        lan | wan | offline
   role        hub | store | edge
   discovery   none | multicast | seeds*
   transport   quic | shm
-  identity    none | pin | pubkey*
+  identity    none | pin | pubkey
   sign        none | hash-chain
   auth        hmac | macaroon | dev
   storage     lmdb | sqlite
   pin         sha256 hex (64) del certificado del par, si identity=pin
+  peer_pubkey clave ed25519 (64 hex) esperada del par; activa auth mutua del handshake
   interface   IPv4 local por la que anunciar (requerido si discovery=multicast)
   * = no implementado: el binario lo dice y NO arranca
 
 Ejemplos:
   lumen-nodo --perfil --pdb pdb-data/lumen-pdb.db
   lumen-nodo --escuchar --almacen D:/nodo --set identity=pin --set pin=<hex>
+  lumen-nodo --escuchar --almacen D:/nodo --set identity=pubkey \
+    --set clave_publica=<hex> --set peer_pubkey=<hex> --set sign=hash-chain
+    (con LUMEN_NODO_SEMILLA=<hex> en el entorno)
   lumen-nodo --escuchar --almacen D:/nodo --set sign=hash-chain
   lumen-nodo --enviar 192.168.1.14:9443 "^FLOTA(BARCO,lat,1)=41.38"
   lumen-nodo --verificar --serie "^FLOTA(BARCO,lat)" --almacen D:/nodo

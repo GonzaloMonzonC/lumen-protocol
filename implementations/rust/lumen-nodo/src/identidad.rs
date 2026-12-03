@@ -138,6 +138,22 @@ impl Identidad {
     pub fn firmar_hex(&self, mensaje: &[u8]) -> String {
         bytes_a_hex(&self.firmar(mensaje))
     }
+
+    /// Configuración de autenticación mutua para el handshake LUMEN.
+    ///
+    /// `peer_public` es la clave Ed25519 **esperada** del par (32 bytes). La
+    /// clave propia sale de esta identidad; la semilla no se expone.
+    pub fn auth_config(
+        &self,
+        peer_public: &[u8; 32],
+    ) -> Result<lumen::handshake::AuthConfig, String> {
+        let peer = VerifyingKey::from_bytes(peer_public)
+            .map_err(|e| format!("clave publica del par invalida: {e}"))?;
+        Ok(lumen::handshake::AuthConfig::new(
+            self.firmante.clone(),
+            peer,
+        ))
+    }
 }
 
 /// Verifica una firma con una clave pública.

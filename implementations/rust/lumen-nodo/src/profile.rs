@@ -153,6 +153,10 @@ pub struct Profile {
     pub pin: Option<String>,
     /// Clave pública Ed25519 del nodo (64 hex), cuando `identity=pubkey`.
     pub clave_publica: Option<String>,
+    /// Clave pública Ed25519 **esperada del par** (64 hex). Si está, el
+    /// handshake se autentica mutuamente con Ed25519; si falta, no hay auth
+    /// de aplicación (el pin TLS sigue siendo el único control, si lo hay).
+    pub peer_pubkey: Option<String>,
     /// Clave pública Ed25519 de la raíz del armador (64 hex). Opcional: sin
     /// ella el nodo se identifica pero no puede probar pertenencia a flota.
     pub raiz_armador: Option<String>,
@@ -204,6 +208,7 @@ pub fn minimal_profile() -> Profile {
         storage: Storage::Lmdb,
         pin: None,
         clave_publica: None,
+        peer_pubkey: None,
         raiz_armador: None,
         interface: None,
         grupo: GRUPO_POR_DEFECTO.to_string(),
@@ -277,6 +282,17 @@ impl Profile {
                     {
                         return Err(ProfileError::Incoherent(
                             "raiz_armador mal formada: se esperan 64 hex (clave ed25519)".into(),
+                        ));
+                    }
+                }
+                if let Some(peer) = self.peer_pubkey.as_deref() {
+                    let peer = peer.trim();
+                    if !peer.is_empty()
+                        && (peer.len() != 64 || !peer.chars().all(|c| c.is_ascii_hexdigit()))
+                    {
+                        return Err(ProfileError::Incoherent(
+                            "peer_pubkey mal formada: se esperan 64 hex (clave ed25519 del par)"
+                                .into(),
                         ));
                     }
                 }
@@ -368,6 +384,14 @@ impl Profile {
             w.push(
                 "identity=none: el cliente QUIC acepta CUALQUIER certificado. \
                  Esto es un túnel de desarrollo, no un P2P de producción."
+                    .to_string(),
+            );
+        }
+        if self.identity == Identity::Pubkey && self.peer_pubkey.as_deref().unwrap_or("").is_empty()
+        {
+            w.push(
+                "identity=pubkey sin peer_pubkey: el nodo se identifica al firmar, pero el \
+                 handshake NO autentica al par (no hay Ed25519 mutuo)."
                     .to_string(),
             );
         }
@@ -482,6 +506,19 @@ impl Profile {
                     Some(v)
                 }
             }
+            "peer_pubkey" => {
+                self.peer_pubkey = if v.is_empty() || v == "none" {
+                    None
+                } else {
+                    if v.len() != 64 || !v.chars().all(|c| c.is_ascii_hexdigit()) {
+                        return Err(ProfileError::Unknown {
+                            field: "peer_pubkey",
+                            value: format!("{v} (se esperan 64 hex ed25519 del par)"),
+                        });
+                    }
+                    Some(v)
+                }
+            }
             "raiz_armador" => {
                 self.raiz_armador = if v.is_empty() || v == "none" {
                     None
@@ -538,15 +575,15 @@ impl Profile {
     }
 
     /// Las claves que forman el perfil (para sembrar la PDB).
-    pub const FIELDS: [&'static str; 14] = [
+    pub const FIELDS: [&'static str; 15] = [
         "mode", "role", "discovery", "transport", "identity", "sign", "auth", "storage", "pin",
-        "clave_publica", "raiz_armador", "listen", "interface", "grupo",
+        "clave_publica", "peer_pubkey", "raiz_armador", "listen", "interface", "grupo",
     ];
 
     /// Render legible, para el arranque.
     pub fn describe(&self) -> String {
         format!(
-            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} interface={} grupo={} listen={}",
+            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} interface={} grupo={} listen={}",
             self.mode,
             self.role,
             self.discovery,
@@ -555,6 +592,7 @@ impl Profile {
             self.sign,
             self.auth,
             self.storage,
+            self.peer_pubkey.as_deref().unwrap_or("-"),
             self.interface.as_deref().unwrap_or("-"),
             self.grupo,
             self.listen
@@ -737,6 +775,17 @@ mod tests {
             .warnings()
             .iter()
             .any(|w| w.contains("CUALQUIER certificado")));
+    }
+
+    #[test]
+    fn peer_pubkey_se_valida_y_se_limpia() {
+        let mut p = minimal_profile();
+        let esperado = "a".repeat(64);
+        assert!(p.set_field("peer_pubkey", &esperado).is_ok());
+        assert_eq!(p.peer_pubkey.as_deref(), Some(esperado.as_str()));
+        assert!(p.set_field("peer_pubkey", "no-es-hex").is_err());
+        assert!(p.set_field("peer_pubkey", "none").is_ok());
+        assert_eq!(p.peer_pubkey, None);
     }
 
     #[test]

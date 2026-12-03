@@ -44,7 +44,7 @@ pub struct ResumenConexion {
 /// Deliberadamente secuencial: un nodo pequeño no necesita concurrencia para
 /// demostrar el camino, y la concurrencia mal hecha es cómo se pierde un frame
 /// sin enterarse. Se añadirá cuando haya volumen medido, no antes.
-pub fn atender<T: Transport, D: Destino + crate::cadena::EstadoCadena>(
+pub fn atender<T: Transport + ?Sized, D: Destino + crate::cadena::EstadoCadena>(
     transporte: &mut T,
     destino: &mut D,
     encadenar: bool,
@@ -409,7 +409,15 @@ pub fn escuchar(perfil: &Profile, pin: Option<&str>) -> Result<(QuicEndpoint, St
 }
 
 /// Cliente listo para conectar, con la identidad que diga el perfil.
-pub fn conectar_como_cliente(perfil: &Profile) -> Result<QuicEndpoint, String> {
+///
+/// `semilla` solo se usa con `identity=pubkey`: valida que la semilla
+/// corresponda a `clave_publica` y que haya `peer_pubkey` antes de abrir el
+/// socket. El handshake autenticado se hace después, sobre el transporte ya
+/// conectado (ver `auth_config`).
+pub fn conectar_como_cliente(
+    perfil: &Profile,
+    semilla: Option<&str>,
+) -> Result<QuicEndpoint, String> {
     match perfil.identity {
         Identity::Pin => {
             let hex = perfil
@@ -420,8 +428,53 @@ pub fn conectar_como_cliente(perfil: &Profile) -> Result<QuicEndpoint, String> {
             QuicEndpoint::client_with_config(cfg).map_err(|e| e.to_string())
         }
         Identity::None => QuicEndpoint::client_insecure().map_err(|e| e.to_string()),
-        Identity::Pubkey => Err("identity=pubkey no implementado".into()),
+        Identity::Pubkey => {
+            // Falla ANTES de abrir el socket si falta la semilla o el peer.
+            let _ = auth_config(perfil, semilla)?;
+            // TLS sin pin: la autenticación real la da el handshake Ed25519
+            // de aplicación, que un MITM no puede falsificar.
+            QuicEndpoint::client_insecure().map_err(|e| e.to_string())
+        }
     }
+}
+
+/// Construye la config de auth mutua desde la identidad local y el peer del perfil.
+pub fn auth_config_con_identidad(
+    perfil: &Profile,
+    id: &crate::identidad::Identidad,
+) -> Result<lumen::handshake::AuthConfig, String> {
+    let peer_hex = perfil
+        .peer_pubkey
+        .as_deref()
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| {
+            "identity=pubkey sin peer_pubkey: no hay clave esperada del par; \
+             define ^SYS(\"NET\",\"peer_pubkey\")"
+                .to_string()
+        })?;
+    let peer_bytes = crate::identidad::hex_a_bytes_publico(peer_hex)
+        .map_err(|e| format!("peer_pubkey invalida: {e}"))?;
+    let peer: [u8; 32] = peer_bytes
+        .try_into()
+        .map_err(|_| "peer_pubkey debe ser 32 bytes (64 hex)".to_string())?;
+    id.auth_config(&peer)
+}
+
+/// Construye la config de auth mutua desde la semilla (camino cliente CLI).
+pub fn auth_config(
+    perfil: &Profile,
+    semilla: Option<&str>,
+) -> Result<lumen::handshake::AuthConfig, String> {
+    let semilla = semilla.ok_or_else(|| {
+        "identity=pubkey requiere LUMEN_NODO_SEMILLA o --semilla para autenticar".to_string()
+    })?;
+    let id = crate::identidad::Identidad::desde_hex(semilla)
+        .map_err(|e| format!("semilla invalida: {e}"))?;
+    let publicada = perfil.clave_publica.as_deref().unwrap_or("");
+    if !id.clave_publica_hex().eq_ignore_ascii_case(publicada) {
+        return Err("la semilla no corresponde a clave_publica del perfil".into());
+    }
+    auth_config_con_identidad(perfil, &id)
 }
 
 #[cfg(test)]

@@ -1,0 +1,94 @@
+//! E2E de la autenticación mutua Ed25519 cableada en el nodo, por QUIC real.
+//!
+//! Lo que prueba:
+//!   1. `identity=pubkey` + `peer_pubkey` arranca cliente y servidor.
+//!   2. El handshake Ed25519 se ejecuta **sobre** la conexión QUIC.
+//!   3. Un frame normal viaja después por el `SecureTransport` autenticado.
+//!
+//! No prueba la firma de hechos (eso está en `quic_e2e.rs`): aquí el objeto es
+//! el canal, no el contenido.
+
+#![cfg(feature = "quic")]
+
+use lumen::frame;
+use lumen_nodo_lib::identidad::Identidad;
+use lumen_nodo_lib::nodo;
+use lumen_nodo_lib::profile::{minimal_profile, Identity, Sign};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+fn perfil_pubkey(propia: &Identidad, peer: &Identidad) -> lumen_nodo_lib::profile::Profile {
+    let mut p = minimal_profile();
+    p.identity = Identity::Pubkey;
+    p.clave_publica = Some(propia.clave_publica_hex());
+    p.peer_pubkey = Some(peer.clave_publica_hex());
+    p.sign = Sign::HashChain;
+    p.listen = Some("127.0.0.1:0".parse().unwrap());
+    p.validate().expect("perfil pubkey valido");
+    p
+}
+
+#[test]
+fn auth_mutua_ed25519_sobre_quic_real() {
+    let cliente = Identidad::generar();
+    let servidor = Identidad::generar();
+
+    let p_serv = perfil_pubkey(&servidor, &cliente);
+    let p_cli = perfil_pubkey(&cliente, &servidor);
+
+    let (tx, rx) = mpsc::channel::<String>();
+    let hilo = thread::spawn(move || -> Result<(), String> {
+        let (mut ep, _huella) = nodo::escuchar(&p_serv, None)?;
+        tx.send(
+            ep.local_addr()
+                .map_err(|e| e.to_string())?
+                .to_string(),
+        )
+        .unwrap();
+
+        let t = ep
+            .aceptar_con_timeout(Duration::from_secs(5))
+            .map_err(|e| e.to_string())?
+            .ok_or("no llego ninguna conexion")?;
+
+        let auth = nodo::auth_config_con_identidad(&p_serv, &servidor)?;
+        let mut t = lumen::secure::server_accept_authenticated(Box::new(t), &[], &auth)
+            .map_err(|e| format!("auth servidor: {e}"))?;
+
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 1024];
+        loop {
+            let n = t.read(&mut tmp).map_err(|e| e.to_string())?;
+            if n == 0 {
+                return Err("EOF antes del frame".into());
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let frame::ParseResult::Complete { frame, .. } = frame::parse(&buf) {
+                let payload = String::from_utf8_lossy(frame.payload).to_string();
+                if payload != "^AUTH=ok" {
+                    return Err(format!("payload inesperado: {payload}"));
+                }
+                return Ok(());
+            }
+        }
+    });
+
+    let addr = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("direccion del servidor");
+    let semilla = cliente.semilla_hex();
+    let auth = nodo::auth_config(&p_cli, Some(&semilla)).expect("auth cliente");
+    let mut ep = nodo::conectar_como_cliente(&p_cli, Some(&semilla)).expect("cliente quic");
+    let t = ep.connect(&addr).expect("conectar");
+    let mut t = lumen::secure::client_connect_authenticated(Box::new(t), &[], &auth)
+        .expect("auth cliente sobre quic");
+
+    let mut out = vec![0u8; frame::build_size(8)];
+    let n = frame::build(frame::TYPE_REQUEST, 0, b"^AUTH=ok", &mut out);
+    t.write_all(&out[..n]).expect("escribir frame");
+
+    hilo.join()
+        .unwrap()
+        .expect("el servidor debe aceptar el frame autenticado");
+}
