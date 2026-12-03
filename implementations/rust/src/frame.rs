@@ -109,6 +109,8 @@ pub struct FlowCtl {
 pub const TYPE_PROBE: u8 = 0x0F;
 /// Protocol probe acknowledgement (may carry X25519 public key).
 pub const TYPE_PROBE_ACK: u8 = 0x10;
+/// Autenticación mutua Ed25519 sobre el transcript del handshake (cliente → servidor).
+pub const TYPE_AUTH: u8 = 0x11;
 
 // ── Flag constants ──────────────────────────────────────────────────────────
 
@@ -431,6 +433,7 @@ impl<'a> Frame<'a> {
             TYPE_FLOW_CTL => "FLOW_CTL",
             TYPE_PROBE => "PROBE",
             TYPE_PROBE_ACK => "PROBE_ACK",
+            TYPE_AUTH => "AUTH",
             _ => "UNKNOWN",
         }
     }

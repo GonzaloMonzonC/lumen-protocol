@@ -194,6 +194,38 @@ pub fn server_accept(
     }
 }
 
+// ── Autenticación mutua (Ed25519) ───────────────────────────────────────────
+
+/// Cliente: handshake cifrado **autenticado** con Ed25519.
+///
+/// Verifica la identidad y la firma del servidor sobre el transcript; si el
+/// par no soporta `auth`, falla (no degrada a cifrado oportunista).
+pub fn client_connect_authenticated(
+    transport: Box<dyn Transport>,
+    capabilities: &[&str],
+    auth: &crate::handshake::AuthConfig,
+) -> io::Result<Box<dyn Transport>> {
+    let mut inner = transport;
+    let hs = handshake::client_authenticated_handshake(&mut *inner, capabilities, auth)?;
+    Ok(Box::new(SecureTransport::new(inner, hs.cipher)))
+}
+
+/// Servidor: handshake cifrado **autenticado** con Ed25519.
+///
+/// Exige que el cliente sea la identidad esperada y que firme el transcript.
+pub fn server_accept_authenticated(
+    mut transport: Box<dyn Transport>,
+    capabilities: &[&str],
+    auth: &crate::handshake::AuthConfig,
+) -> io::Result<Box<dyn Transport>> {
+    let (hs, ack) =
+        handshake::server_authenticated_handshake(&mut *transport, capabilities, auth)?;
+    transport.write_all(&ack)?;
+    transport.flush()?;
+    handshake::verify_client_auth(&mut *transport, &hs, &auth.peer_public)?;
+    Ok(Box::new(SecureTransport::new(transport, hs.cipher)))
+}
+
 // ── Tests unitarios ─────────────────────────────────────────────────────────
 
 #[cfg(test)]

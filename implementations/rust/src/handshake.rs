@@ -321,6 +321,9 @@ pub struct ProbeMsg {
     /// X25519 public key (32 raw bytes, base64-encoded in JSON).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pk: Option<String>,
+    /// Clave pública Ed25519 del cliente (64 hex), si ofrece `auth`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_pk: Option<String>,
 }
 
 /// PROBE_ACK payload: server capabilities + optional X25519 public key.
@@ -331,6 +334,12 @@ pub struct ProbeAckMsg {
     /// X25519 public key (32 raw bytes, base64-encoded in JSON).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pk: Option<String>,
+    /// Clave pública Ed25519 del servidor (64 hex), si acepta `auth`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_pk: Option<String>,
+    /// Firma Ed25519 del servidor sobre el transcript (128 hex).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sig: Option<String>,
 }
 
 // ── Client side ─────────────────────────────────────────────────────────────
@@ -375,6 +384,7 @@ pub fn client_encrypted_handshake(
         v: 1,
         caps,
         pk: pk_b64,
+        id_pk: None,
     };
     let probe_json =
         serde_json::to_vec(&probe).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -538,6 +548,8 @@ pub fn server_encrypted_handshake(
         v: 1,
         caps: ack_caps,
         pk: server_pk_b64,
+        id_pk: None,
+        sig: None,
     };
     let ack_json =
         serde_json::to_vec(&ack).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -547,6 +559,407 @@ pub fn server_encrypted_handshake(
     ack_buf.truncate(ack_size);
 
     Ok((handshake, ack_buf))
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Autenticación mutua Ed25519 sobre el handshake (`auth`)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Mensaje del frame `TYPE_AUTH`: identidad del cliente + firma del transcript.
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+pub struct AuthMsg {
+    /// Clave pública Ed25519 del cliente (64 hex).
+    pub id_pk: String,
+    /// Firma Ed25519 sobre el transcript (128 hex).
+    pub sig: String,
+}
+
+/// Configuración de autenticación mutua.
+///
+/// Cada lado aporta su clave de firma Ed25519 y la clave pública **esperada**
+/// del par. Sin una clave esperada no hay autenticación: aceptar la que venga
+/// en el PROBE sería TOFU y un MITM podría presentar la suya.
+pub struct AuthConfig {
+    pub signing_key: ed25519_dalek::SigningKey,
+    pub peer_public: ed25519_dalek::VerifyingKey,
+}
+
+impl AuthConfig {
+    pub fn new(
+        signing_key: ed25519_dalek::SigningKey,
+        peer_public: ed25519_dalek::VerifyingKey,
+    ) -> Self {
+        Self {
+            signing_key,
+            peer_public,
+        }
+    }
+
+    /// Construye la config desde la semilla secreta (32 bytes) y la clave
+    /// pública esperada del par (32 bytes).
+    pub fn from_seeds(secret_seed: &[u8; 32], peer_public: &[u8; 32]) -> Result<Self, String> {
+        let signing_key = ed25519_dalek::SigningKey::from_bytes(secret_seed);
+        let peer_public = ed25519_dalek::VerifyingKey::from_bytes(peer_public)
+            .map_err(|e| format!("clave publica del par invalida: {e}"))?;
+        Ok(Self {
+            signing_key,
+            peer_public,
+        })
+    }
+
+    /// Clave pública Ed25519 propia (32 bytes).
+    pub fn public_key(&self) -> [u8; 32] {
+        self.signing_key.verifying_key().to_bytes()
+    }
+}
+
+/// Estado que el servidor conserva entre el ACK y la verificación del AUTH.
+pub struct ServerAuthHandshake {
+    pub cipher: crate::crypto::Cipher,
+    /// X25519 efímera del cliente.
+    pub peer_public_key: [u8; 32],
+    /// Ed25519 esperada del cliente.
+    pub client_id: [u8; 32],
+    /// Transcript exacto que el cliente debe haber firmado.
+    pub transcript: Vec<u8>,
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn hex_decode<const N: usize>(s: &str) -> Result<[u8; N], String> {
+    let limpio: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if limpio.len() != N * 2 {
+        return Err(format!(
+            "se esperaban {} hex, tiene {}",
+            N * 2,
+            limpio.len()
+        ));
+    }
+    let mut out = [0u8; N];
+    for i in 0..N {
+        out[i] = u8::from_str_radix(&limpio[i * 2..i * 2 + 2], 16)
+            .map_err(|e| format!("hex invalido en byte {i}: {e}"))?;
+    }
+    Ok(out)
+}
+
+/// Transcript canónico que firman ambos lados.
+///
+/// Orden fijo y separadores:
+/// `LUMEN-AUTH/v1\n<eph_cliente>\n<eph_servidor>\n<id_cliente>\n<id_servidor>`.
+/// Incluir las dos claves efímeras ata la firma a ESTA sesión: una firma
+/// capturada no vale para otra conexión.
+pub fn transcript_auth(
+    client_eph: &[u8; 32],
+    server_eph: &[u8; 32],
+    client_id: &[u8; 32],
+    server_id: &[u8; 32],
+) -> Vec<u8> {
+    format!(
+        "LUMEN-AUTH/v1\n{}\n{}\n{}\n{}",
+        hex_encode(client_eph),
+        hex_encode(server_eph),
+        hex_encode(client_id),
+        hex_encode(server_id)
+    )
+    .into_bytes()
+}
+
+/// Cliente: PROBE con identidad, verifica la firma del servidor y manda AUTH.
+///
+/// El frame AUTH viaja en claro (solo lleva clave pública y firma), igual que
+/// el PROBE/PROBE_ACK. A partir de ahí, todo va cifrado por `SecureTransport`.
+pub fn client_authenticated_handshake(
+    stream: &mut dyn crate::transport::Transport,
+    capabilities: &[&str],
+    auth: &AuthConfig,
+) -> io::Result<EncryptedHandshake> {
+    use crate::crypto::Keypair;
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+
+    let keypair = Keypair::generate();
+    let client_id = auth.public_key();
+
+    let mut caps: Vec<String> = capabilities.iter().map(|s| s.to_string()).collect();
+    if !caps.iter().any(|c| c == "encryption") {
+        caps.push("encryption".into());
+    }
+    if !caps.iter().any(|c| c == "auth") {
+        caps.push("auth".into());
+    }
+
+    let probe = ProbeMsg {
+        v: 1,
+        caps,
+        pk: Some(base64::engine::general_purpose::STANDARD.encode(keypair.public.as_bytes())),
+        id_pk: Some(hex_encode(&client_id)),
+    };
+    let probe_json =
+        serde_json::to_vec(&probe).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let probe_size = crate::frame::build_size(probe_json.len());
+    let mut probe_buf = vec![0u8; probe_size];
+    crate::frame::build(crate::frame::TYPE_PROBE, 0, &probe_json, &mut probe_buf);
+    stream.write_all(&probe_buf[..probe_size])?;
+    stream.flush()?;
+
+    let frame_buf = read_frame(stream)?;
+    let ack_frame = match crate::frame::parse(&frame_buf) {
+        crate::frame::ParseResult::Complete { frame, .. } => frame,
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid PROBE_ACK")),
+    };
+    if ack_frame.frame_type != crate::frame::TYPE_PROBE_ACK {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected PROBE_ACK",
+        ));
+    }
+    let ack: ProbeAckMsg = serde_json::from_slice(ack_frame.payload)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    if !ack.caps.iter().any(|c| c == "auth") {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "el par no soporta auth",
+        ));
+    }
+
+    let pk_b64 = ack
+        .pk
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ACK sin pk"))?;
+    let server_eph_v: Vec<u8> = base64::engine::general_purpose::STANDARD
+        .decode(&pk_b64)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let server_eph: [u8; 32] = server_eph_v.try_into().map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "pk X25519 del servidor de longitud invalida",
+        )
+    })?;
+
+    let server_id: [u8; 32] = hex_decode::<32>(
+        ack.id_pk
+            .as_deref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ACK sin id_pk"))?,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    if server_id != auth.peer_public.to_bytes() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "la identidad del servidor no coincide con la esperada",
+        ));
+    }
+
+    let transcript = transcript_auth(
+        keypair.public.as_bytes(),
+        &server_eph,
+        &client_id,
+        &server_id,
+    );
+
+    let sig_bytes: [u8; 64] = hex_decode::<64>(
+        ack.sig
+            .as_deref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "ACK sin firma"))?,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let server_sig = ed25519_dalek::Signature::from_bytes(&sig_bytes);
+    auth.peer_public
+        .verify_strict(&transcript, &server_sig)
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "firma del servidor invalida sobre el transcript",
+            )
+        })?;
+
+    if !crate::crypto::Keypair::validate_public_key(&server_eph) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "pk X25519 del servidor invalida",
+        ));
+    }
+    let peer_public = x25519_dalek::PublicKey::from(server_eph);
+    let shared_secret = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "DH del servidor no contributivo",
+        )
+    })?;
+    let cipher = crate::crypto::Cipher::new(&shared_secret, crate::crypto::Role::Initiator);
+
+    // Firma propia y envío del AUTH (en claro, antes de envolver el transporte).
+    let client_sig = auth.signing_key.sign(&transcript);
+    let auth_msg = AuthMsg {
+        id_pk: hex_encode(&client_id),
+        sig: hex_encode(&client_sig.to_bytes()),
+    };
+    let auth_json =
+        serde_json::to_vec(&auth_msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let auth_size = crate::frame::build_size(auth_json.len());
+    let mut auth_buf = vec![0u8; auth_size];
+    crate::frame::build(crate::frame::TYPE_AUTH, 0, &auth_json, &mut auth_buf);
+    stream.write_all(&auth_buf[..auth_size])?;
+    stream.flush()?;
+
+    Ok(EncryptedHandshake {
+        cipher,
+        peer_public_key: server_eph,
+    })
+}
+
+/// Servidor: lee el PROBE, exige identidad conocida y devuelve el ACK firmado.
+pub fn server_authenticated_handshake(
+    stream: &mut dyn crate::transport::Transport,
+    capabilities: &[&str],
+    auth: &AuthConfig,
+) -> io::Result<(ServerAuthHandshake, Vec<u8>)> {
+    use base64::Engine;
+    use ed25519_dalek::Signer;
+
+    let frame_buf = read_frame(stream)?;
+    let probe_frame = match crate::frame::parse(&frame_buf) {
+        crate::frame::ParseResult::Complete { frame, .. } => frame,
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid PROBE")),
+    };
+    if probe_frame.frame_type != crate::frame::TYPE_PROBE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected PROBE",
+        ));
+    }
+    let probe: ProbeMsg = serde_json::from_slice(probe_frame.payload)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    if !probe.caps.iter().any(|c| c == "auth") {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "el cliente no pide auth",
+        ));
+    }
+
+    let client_id: [u8; 32] = hex_decode::<32>(
+        probe
+            .id_pk
+            .as_deref()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "PROBE sin id_pk"))?,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    if client_id != auth.peer_public.to_bytes() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "la identidad del cliente no coincide con la esperada",
+        ));
+    }
+
+    let pk_b64 = probe
+        .pk
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "PROBE sin pk"))?;
+    let client_eph_v: Vec<u8> = base64::engine::general_purpose::STANDARD
+        .decode(&pk_b64)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let client_eph: [u8; 32] = client_eph_v.try_into().map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "pk X25519 del cliente de longitud invalida",
+        )
+    })?;
+    if !crate::crypto::Keypair::validate_public_key(&client_eph) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "pk X25519 del cliente invalida",
+        ));
+    }
+
+    let keypair = crate::crypto::Keypair::generate();
+    let server_id = auth.public_key();
+    let transcript = transcript_auth(
+        &client_eph,
+        keypair.public.as_bytes(),
+        &client_id,
+        &server_id,
+    );
+    let server_sig = auth.signing_key.sign(&transcript);
+
+    let peer_public = x25519_dalek::PublicKey::from(client_eph);
+    let shared_secret = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "DH del cliente no contributivo")
+    })?;
+    let cipher = crate::crypto::Cipher::new(&shared_secret, crate::crypto::Role::Responder);
+
+    let mut ack_caps: Vec<String> = capabilities.iter().map(|s| s.to_string()).collect();
+    for cap in ["encryption", "auth"] {
+        if !ack_caps.iter().any(|c| c == cap) {
+            ack_caps.push(cap.into());
+        }
+    }
+    let ack = ProbeAckMsg {
+        v: 1,
+        caps: ack_caps,
+        pk: Some(base64::engine::general_purpose::STANDARD.encode(keypair.public.as_bytes())),
+        id_pk: Some(hex_encode(&server_id)),
+        sig: Some(hex_encode(&server_sig.to_bytes())),
+    };
+    let ack_json =
+        serde_json::to_vec(&ack).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let ack_size = crate::frame::build_size(ack_json.len());
+    let mut ack_buf = vec![0u8; ack_size];
+    crate::frame::build(crate::frame::TYPE_PROBE_ACK, 0, &ack_json, &mut ack_buf);
+    ack_buf.truncate(ack_size);
+
+    Ok((
+        ServerAuthHandshake {
+            cipher,
+            peer_public_key: client_eph,
+            client_id,
+            transcript,
+        },
+        ack_buf,
+    ))
+}
+
+/// Lee el frame AUTH del cliente y verifica su firma sobre el transcript.
+pub fn verify_client_auth(
+    stream: &mut dyn crate::transport::Transport,
+    hs: &ServerAuthHandshake,
+    expected_client: &ed25519_dalek::VerifyingKey,
+) -> io::Result<()> {
+    let frame_buf = read_frame(stream)?;
+    let frame = match crate::frame::parse(&frame_buf) {
+        crate::frame::ParseResult::Complete { frame, .. } => frame,
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "AUTH malformado")),
+    };
+    if frame.frame_type != crate::frame::TYPE_AUTH {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "expected AUTH"));
+    }
+    let msg: AuthMsg = serde_json::from_slice(frame.payload)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+
+    let id: [u8; 32] =
+        hex_decode::<32>(&msg.id_pk).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if id != hs.client_id || id != expected_client.to_bytes() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "identidad del cliente no coincide",
+        ));
+    }
+
+    let sig_bytes: [u8; 64] =
+        hex_decode::<64>(&msg.sig).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let sig = ed25519_dalek::Signature::from_bytes(&sig_bytes);
+    expected_client
+        .verify_strict(&hs.transcript, &sig)
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "firma del cliente invalida sobre el transcript",
+            )
+        })?;
+    Ok(())
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -564,6 +977,7 @@ mod tests {
             v: 1,
             caps: vec!["compression".into(), "encryption".into()],
             pk: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into()),
+            id_pk: None,
         };
         let json = serde_json::to_string(&probe).unwrap();
         assert!(json.contains("encryption"));
