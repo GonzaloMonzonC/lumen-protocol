@@ -556,6 +556,23 @@ pub trait EstadoCadena {
     fn guardar_sello(&mut self, _serie: &Serie, _sello: &SelloFirmado) -> Result<(), String> {
         Ok(())
     }
+
+    /// Aplica una muestra encadenada completa bajo el lock de su serie.
+    ///
+    /// El default falla: solo los destinos que pueden garantizar el orden de
+    /// una serie lo implementan (`DestinoMemoria`, `DestinoMvm`, `DestinoShard`).
+    /// `atender` usa esta puerta para que dos conexiones de la misma serie no
+    /// intercalen `ultima/guardar/set`.
+    fn aplicar_frame(
+        &mut self,
+        _w: &Escritura,
+        _firmante: Option<&crate::identidad::Identidad>,
+        _log: &mut dyn FnMut(&str),
+    ) -> Result<Aplicado, ErrorAplicar> {
+        Err(ErrorAplicar::Formato(
+            "este destino no implementa aplicar_frame".into(),
+        ))
+    }
 }
 
 /// Encadena una muestra y la escribe.

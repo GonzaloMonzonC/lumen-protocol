@@ -224,6 +224,23 @@ fn main() -> ExitCode {
 
     // ── Modo verificar: comprobar la cadena de una serie ─────────
     if quiere_verificar {
+        if perfil.shards > 1 {
+            let destino = match host_mvm::DestinoShard::abrir(
+                destino,
+                &ruta_estado,
+                perfil.storage,
+                perfil.shards,
+                solo_lectura,
+                perfil.lmdb_nosync,
+            ) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("NO ARRANCA: {e}");
+                    return ExitCode::from(FALLO_ARRANQUE);
+                }
+            };
+            return verificar_cadena(&destino, &args);
+        }
         return verificar_cadena(&destino, &args);
     }
 
@@ -743,7 +760,24 @@ fn formato_rol(rol: profile::Role) -> &'static str {
 /// Verifica la cadena de una serie leída de la PDB.
 ///
 /// Uso: `--verificar --serie "^FLOTA(BARCO,lat)"`
-fn verificar_cadena(destino: &host_mvm::DestinoMvm, args: &[String]) -> ExitCode {
+/// Lectura de una serie, para verificar tanto un almacén único como shardeado.
+trait LeerSeries {
+    fn leer_serie(&self, ns: &str, subs: &[String]) -> Option<String>;
+}
+
+impl LeerSeries for host_mvm::DestinoMvm {
+    fn leer_serie(&self, ns: &str, subs: &[String]) -> Option<String> {
+        self.leer(ns, subs)
+    }
+}
+
+impl LeerSeries for host_mvm::DestinoShard {
+    fn leer_serie(&self, ns: &str, subs: &[String]) -> Option<String> {
+        self.leer(ns, subs)
+    }
+}
+
+fn verificar_cadena<D: LeerSeries>(destino: &D, args: &[String]) -> ExitCode {
     let Some(serie) = valor_de(args, "--serie") else {
         eprintln!("--verificar necesita --serie \"^NS(clave,campo)\" (sin el numero)");
         return ExitCode::from(FALLO_ARRANQUE);
@@ -769,7 +803,7 @@ fn verificar_cadena(destino: &host_mvm::DestinoMvm, args: &[String]) -> ExitCode
     for n in 1u64..=1_000_000 {
         let mut subs = clave.clone();
         subs.push(n.to_string());
-        match destino.leer(&ns, &subs) {
+        match destino.leer_serie(&ns, &subs) {
             Some(v) => {
                 muestras.push((n, v));
                 huecos = 0;

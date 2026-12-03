@@ -192,6 +192,15 @@ impl crate::cadena::EstadoCadena for DestinoMvm {
         self.set(crate::cadena::NS_CADENA, &s_hash, hash)?;
         Ok(())
     }
+
+    fn aplicar_frame(
+        &mut self,
+        w: &crate::aplicar::Escritura,
+        firmante: Option<&crate::identidad::Identidad>,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<crate::destino::Aplicado, crate::aplicar::ErrorAplicar> {
+        crate::cadena::aplicar_encadenado_destino(self, w, firmante, log)
+    }
 }
 
 /// Destino compartido entre hilos de conexión.
@@ -258,12 +267,23 @@ impl crate::cadena::EstadoCadena for DestinoCompartido {
 #[derive(Clone)]
 pub struct DestinoShard {
     shards: std::sync::Arc<Vec<std::sync::Arc<std::sync::Mutex<DestinoMvm>>>>,
+    /// Un lock por serie: dos conexiones de la MISMA serie no intercalan
+    /// `ultima/hash/set/guardar`. Series distintas no se bloquean entre sí
+    /// (solo comparten el mutex de su shard al tocar el almacén).
+    series_locks: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>,
+        >,
+    >,
 }
 
 impl DestinoShard {
     pub fn de_unico(destino: DestinoMvm) -> Self {
         Self {
             shards: std::sync::Arc::new(vec![std::sync::Arc::new(std::sync::Mutex::new(destino))]),
+            series_locks: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            )),
         }
     }
 
@@ -290,6 +310,9 @@ impl DestinoShard {
         }
         Ok(Self {
             shards: std::sync::Arc::new(v),
+            series_locks: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::HashMap::new(),
+            )),
         })
     }
 
@@ -332,6 +355,20 @@ impl DestinoShard {
         let mut g = self.shards[idx].lock().unwrap_or_else(|e| e.into_inner());
         f(&mut g)
     }
+
+    fn candado_serie(
+        &self,
+        serie: &crate::cadena::Serie,
+    ) -> std::sync::Arc<std::sync::Mutex<()>> {
+        let key = format!("{}::{}", serie.ns, serie.etiqueta());
+        let mut map = self
+            .series_locks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        map.entry(key)
+            .or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(())))
+            .clone()
+    }
 }
 
 impl Destino for DestinoShard {
@@ -367,6 +404,18 @@ impl crate::cadena::EstadoCadena for DestinoShard {
         hash: &str,
     ) -> Result<(), String> {
         self.con_shard(self.indice_serie(serie), |d| d.guardar(serie, numero, hash))
+    }
+
+    fn aplicar_frame(
+        &mut self,
+        w: &crate::aplicar::Escritura,
+        firmante: Option<&crate::identidad::Identidad>,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<crate::destino::Aplicado, crate::aplicar::ErrorAplicar> {
+        let (serie, _) = crate::cadena::Serie::desde_subs(&w.ns, &w.subs)?;
+        let candado = self.candado_serie(&serie);
+        let _guard = candado.lock().unwrap_or_else(|e| e.into_inner());
+        crate::cadena::aplicar_encadenado_destino(self, w, firmante, log)
     }
 
     fn hashes_del_bloque(
@@ -631,6 +680,38 @@ mod tests {
         );
         drop(por_lmdb);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn series_locks_son_por_serie() {
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(format!("lumen-nodo-series-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("s.db").to_string_lossy().to_string();
+        let d = DestinoMvm::abrir_sqlite(&ruta, false).expect("abrir");
+        let shard = DestinoShard::de_unico(d);
+
+        let s1 = crate::cadena::Serie {
+            ns: "FLOTA".into(),
+            clave: vec!["B1".into(), "lat".into()],
+        };
+        let s1b = crate::cadena::Serie {
+            ns: "FLOTA".into(),
+            clave: vec!["B1".into(), "lat".into()],
+        };
+        let s2 = crate::cadena::Serie {
+            ns: "FLOTA".into(),
+            clave: vec!["B2".into(), "lat".into()],
+        };
+
+        let a = shard.candado_serie(&s1);
+        let b = shard.candado_serie(&s1b);
+        let c = shard.candado_serie(&s2);
+        assert!(Arc::ptr_eq(&a, &b), "la misma serie comparte lock");
+        assert!(!Arc::ptr_eq(&a, &c), "series distintas no comparten lock");
+        drop(shard);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

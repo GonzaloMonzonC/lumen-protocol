@@ -384,7 +384,7 @@ pub fn aplicar_payload_con<D: Destino + crate::cadena::EstadoCadena>(
     }
 
     if encadenar {
-        return crate::cadena::aplicar_encadenado_destino(destino, &w, firmante, log);
+        return crate::cadena::EstadoCadena::aplicar_frame(destino, &w, firmante, log);
     }
     aplicar(destino, &w)
 }

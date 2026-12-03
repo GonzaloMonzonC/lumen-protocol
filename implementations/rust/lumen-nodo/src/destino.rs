@@ -74,6 +74,15 @@ impl crate::cadena::EstadoCadena for DestinoMemoria {
             .insert(clave_serie(serie), (numero, hash.to_string()));
         Ok(())
     }
+
+    fn aplicar_frame(
+        &mut self,
+        w: &crate::aplicar::Escritura,
+        firmante: Option<&crate::identidad::Identidad>,
+        log: &mut dyn FnMut(&str),
+    ) -> Result<crate::destino::Aplicado, crate::aplicar::ErrorAplicar> {
+        crate::cadena::aplicar_encadenado_destino(self, w, firmante, log)
+    }
 }
 
 impl Destino for DestinoMemoria {

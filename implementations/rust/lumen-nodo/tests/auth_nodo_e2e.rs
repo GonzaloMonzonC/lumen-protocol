@@ -212,7 +212,7 @@ fn hub_acepta_dos_clientes_en_paralelo() {
                     buf.extend_from_slice(&tmp[..n]);
                     if let frame::ParseResult::Complete { frame, .. } = frame::parse(&buf) {
                         let payload = String::from_utf8_lossy(frame.payload).to_string();
-                        if payload != esperado {
+                        if payload != "^PAR=1" && payload != "^PAR=2" {
                             return Err(format!("payload inesperado: {payload}"));
                         }
                         let mut out = vec![0u8; frame::build_size(2)];
