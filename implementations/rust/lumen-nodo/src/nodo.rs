@@ -443,13 +443,57 @@ pub fn auth_config_con_identidad(
     perfil: &Profile,
     id: &crate::identidad::Identidad,
 ) -> Result<lumen::handshake::AuthConfig, String> {
+    // Multi-peer: lista de claves autorizadas separadas por comas.
+    if let Some(lista) = perfil.peer_pubkeys.as_deref().filter(|p| !p.trim().is_empty()) {
+        let pubs: Vec<&str> = lista
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect();
+        let mls: Vec<&str> = perfil
+            .peer_ml_dsas
+            .as_deref()
+            .map(|s| s.split(',').map(str::trim).collect())
+            .unwrap_or_default();
+        let mut peers = Vec::with_capacity(pubs.len());
+        for (i, pub_hex) in pubs.iter().enumerate() {
+            let ed_bytes = crate::identidad::hex_a_bytes_publico(pub_hex)
+                .map_err(|e| format!("peer_pubkeys[{i}] invalida: {e}"))?;
+            let ed: [u8; 32] = ed_bytes
+                .try_into()
+                .map_err(|_| format!("peer_pubkeys[{i}] debe ser 32 bytes (64 hex)"))?;
+            let ed_vk = ed25519_dalek::VerifyingKey::from_bytes(&ed)
+                .map_err(|e| format!("peer_pubkeys[{i}] invalida: {e}"))?;
+            let ml = match mls
+                .get(i)
+                .copied()
+                .filter(|s| !s.is_empty() && *s != "none" && *s != "-")
+            {
+                Some(ml_hex) => Some(
+                    crate::identidad::ml_dsa_publica_desde_hex(ml_hex)
+                        .map_err(|e| format!("peer_ml_dsas[{i}] invalida: {e}"))?,
+                ),
+                None => None,
+            };
+            peers.push(lumen::handshake::PeerAuth {
+                ed25519: ed_vk,
+                ml_dsa: ml,
+            });
+        }
+        if peers.is_empty() {
+            return Err("peer_pubkeys no tiene ninguna clave".into());
+        }
+        return Ok(id.auth_config_multi(peers));
+    }
+
+    // Single-peer (compatibilidad con peer_pubkey/peer_ml_dsa).
     let peer_hex = perfil
         .peer_pubkey
         .as_deref()
         .filter(|p| !p.is_empty())
         .ok_or_else(|| {
-            "identity=pubkey sin peer_pubkey: no hay clave esperada del par; \
-             define ^SYS(\"NET\",\"peer_pubkey\")"
+            "identity=pubkey sin peer_pubkey/peer_pubkeys: no hay clave esperada del par; \
+             define ^SYS(\"NET\",\"peer_pubkey\") o ^SYS(\"NET\",\"peer_pubkeys\")"
                 .to_string()
         })?;
     let peer_bytes = crate::identidad::hex_a_bytes_publico(peer_hex)

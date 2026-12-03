@@ -613,49 +613,79 @@ pub struct AuthMsg {
     pub sig_ml_dsa: Option<String>,
 }
 
-/// Par de claves ML-DSA-65 para la parte post-cuántica de la autenticación.
-pub struct MlDsaAuth {
-    pub signing_key: ml_dsa::SigningKey<ml_dsa::MlDsa65>,
-    pub peer_public: ml_dsa::VerifyingKey<ml_dsa::MlDsa65>,
+/// Clave pública de un par autorizado.
+#[derive(Clone)]
+pub struct PeerAuth {
+    pub ed25519: ed25519_dalek::VerifyingKey,
+    /// Clave ML-DSA-65 esperada, si ese peer usa auth híbrida.
+    pub ml_dsa: Option<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>>,
 }
 
 /// Configuración de autenticación mutua.
 ///
-/// Cada lado aporta su clave de firma Ed25519 y la clave pública **esperada**
-/// del par. Sin una clave esperada no hay autenticación: aceptar la que venga
-/// en el PROBE sería TOFU y un MITM podría presentar la suya.
-///
-/// Si `ml_dsa` está presente, la autenticación es **híbrida**: se exige y se
-/// verifica también una firma ML-DSA-65 sobre el mismo transcript. No hay
-/// downgrade: si un lado lo tiene y el otro no, el handshake falla.
+/// `peers` es el conjunto de identidades **esperadas**. El cliente debe tener
+/// exactamente una (el servidor al que se conecta); el servidor puede tener N
+/// (multi-peer) y elige la que llega en el PROBE. Un peer con `ml_dsa` exige
+/// auth híbrida; uno sin él, solo Ed25519. Sin downgrade dentro de cada peer.
 pub struct AuthConfig {
     pub signing_key: ed25519_dalek::SigningKey,
-    pub peer_public: ed25519_dalek::VerifyingKey,
-    pub ml_dsa: Option<MlDsaAuth>,
+    /// Clave de firma ML-DSA propia. Se usa solo si el peer seleccionado la espera.
+    pub ml_dsa_signing: Option<ml_dsa::SigningKey<ml_dsa::MlDsa65>>,
+    pub peers: Vec<PeerAuth>,
 }
 
 impl AuthConfig {
+    /// Config de un solo peer (cliente, o servidor con un único par).
     pub fn new(
         signing_key: ed25519_dalek::SigningKey,
         peer_public: ed25519_dalek::VerifyingKey,
     ) -> Self {
         Self {
             signing_key,
-            peer_public,
-            ml_dsa: None,
+            ml_dsa_signing: None,
+            peers: vec![PeerAuth {
+                ed25519: peer_public,
+                ml_dsa: None,
+            }],
         }
     }
 
-    /// Añade la parte ML-DSA-65: firma propia y clave pública esperada del par.
+    /// Config multi-peer explícita (servidor).
+    pub fn with_peers(
+        signing_key: ed25519_dalek::SigningKey,
+        ml_dsa_signing: Option<ml_dsa::SigningKey<ml_dsa::MlDsa65>>,
+        peers: Vec<PeerAuth>,
+    ) -> Self {
+        Self {
+            signing_key,
+            ml_dsa_signing,
+            peers,
+        }
+    }
+
+    /// Añade un peer autorizado (servidor multi-peer).
+    pub fn add_peer(
+        mut self,
+        peer_public: ed25519_dalek::VerifyingKey,
+        peer_ml_dsa: Option<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>>,
+    ) -> Self {
+        self.peers.push(PeerAuth {
+            ed25519: peer_public,
+            ml_dsa: peer_ml_dsa,
+        });
+        self
+    }
+
+    /// Añade la parte ML-DSA-65 al **único** peer esperado (cliente).
     pub fn con_ml_dsa(
         mut self,
         signing_key: ml_dsa::SigningKey<ml_dsa::MlDsa65>,
         peer_public: ml_dsa::VerifyingKey<ml_dsa::MlDsa65>,
     ) -> Self {
-        self.ml_dsa = Some(MlDsaAuth {
-            signing_key,
-            peer_public,
-        });
+        self.ml_dsa_signing = Some(signing_key);
+        if let Some(peer) = self.peers.first_mut() {
+            peer.ml_dsa = Some(peer_public);
+        }
         self
     }
 
@@ -673,26 +703,38 @@ impl AuthConfig {
         self.signing_key.verifying_key().to_bytes()
     }
 
-    /// Clave pública ML-DSA-65 propia (1952 bytes), si el modo híbrido está activo.
+    /// Clave pública ML-DSA-65 propia (1952 bytes), si hay clave de firma.
     pub fn ml_dsa_public_key(&self) -> Option<Vec<u8>> {
-        self.ml_dsa.as_ref().map(|m| {
-            m.signing_key
-                .verifying_key()
+        self.ml_dsa_signing.as_ref().map(|sk| {
+            sk.verifying_key()
                 .to_bytes()
                 .as_slice()
                 .to_vec()
         })
     }
 
-    /// Firma ML-DSA-65 del transcript, si el modo híbrido está activo.
+    /// Firma ML-DSA-65 del transcript, si hay clave de firma.
     pub fn firmar_ml_dsa(&self, mensaje: &[u8]) -> Option<Vec<u8>> {
-        self.ml_dsa.as_ref().map(|m| {
-            m.signing_key
-                .sign(mensaje)
+        self.ml_dsa_signing.as_ref().map(|sk| {
+            sk.sign(mensaje)
                 .to_bytes()
                 .as_slice()
                 .to_vec()
         })
+    }
+
+    /// Peer esperado por un cliente: debe haber exactamente uno.
+    pub fn peer_unico(&self) -> Option<&PeerAuth> {
+        if self.peers.len() == 1 {
+            self.peers.first()
+        } else {
+            None
+        }
+    }
+
+    /// Busca un peer autorizado por su clave Ed25519.
+    pub fn buscar_peer(&self, id: &[u8; 32]) -> Option<&PeerAuth> {
+        self.peers.iter().find(|p| &p.ed25519.to_bytes() == id)
     }
 }
 
@@ -812,7 +854,24 @@ pub fn client_authenticated_handshake(
 
     let keypair = Keypair::generate();
     let client_id = auth.public_key();
-    let ml_dsa_pk = auth.ml_dsa_public_key();
+    let peer = auth.peer_unico().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "el cliente debe tener exactamente un peer esperado",
+        )
+    })?;
+    let ml_dsa_esperado = peer.ml_dsa.as_ref();
+    if ml_dsa_esperado.is_some() && auth.ml_dsa_signing.is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "el peer espera ML-DSA pero este nodo no tiene clave ML-DSA",
+        ));
+    }
+    let ml_dsa_pk = if ml_dsa_esperado.is_some() {
+        auth.ml_dsa_public_key()
+    } else {
+        None
+    };
     let kem = crate::kem::generate();
     let kem_pk = crate::kem::ek_bytes(&kem);
 
@@ -887,17 +946,16 @@ pub fn client_authenticated_handshake(
     )
     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-    if server_id != auth.peer_public.to_bytes() {
+    if server_id != peer.ed25519.to_bytes() {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "la identidad del servidor no coincide con la esperada",
         ));
     }
 
-    // Auth híbrida: si este nodo tiene ML-DSA, se EXIGE al servidor. Sin
-    // downgrade: un ACK sin ML-DSA cuando lo esperamos es un fallo, no una
-    // invitación a seguir con Ed25519 solo.
-    let ml_dsa_sig: Option<Vec<u8>> = if let Some(ml) = &auth.ml_dsa {
+    // Auth híbrida: si el peer espera ML-DSA, se EXIGE al servidor. Sin
+    // downgrade: un ACK sin ML-DSA cuando lo esperamos es un fallo.
+    let ml_dsa_sig: Option<Vec<u8>> = if let Some(expected_ml) = ml_dsa_esperado {
         if !ack.caps.iter().any(|c| c == "auth:ml-dsa65") {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -909,7 +967,7 @@ pub fn client_authenticated_handshake(
         })?;
         let peer_pk = hex_decode_vec(peer_pk_hex)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        if peer_pk.as_slice() != ml.peer_public.to_bytes().as_slice() {
+        if peer_pk.as_slice() != expected_ml.to_bytes().as_slice() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "la identidad ML-DSA del servidor no coincide con la esperada",
@@ -926,7 +984,7 @@ pub fn client_authenticated_handshake(
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "el servidor ofrece ML-DSA pero este nodo no lo tiene configurado",
+                "el servidor ofrece ML-DSA pero este peer no lo espera",
             ));
         }
         None
@@ -972,7 +1030,7 @@ pub fn client_authenticated_handshake(
     )
     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let server_sig = ed25519_dalek::Signature::from_bytes(&sig_bytes);
-    auth.peer_public
+    peer.ed25519
         .verify_strict(&transcript, &server_sig)
         .map_err(|_| {
             io::Error::new(
@@ -982,10 +1040,10 @@ pub fn client_authenticated_handshake(
         })?;
 
     // Segunda firma, ML-DSA-65, sobre el MISMO transcript. Ambas deben pasar.
-    if let (Some(ml), Some(sig_bytes)) = (&auth.ml_dsa, &ml_dsa_sig) {
+    if let (Some(expected_ml), Some(sig_bytes)) = (ml_dsa_esperado, &ml_dsa_sig) {
         let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(sig_bytes.as_slice())
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-        ml_dsa::Verifier::verify(&ml.peer_public, &transcript, &sig).map_err(|_| {
+        ml_dsa::Verifier::verify(expected_ml, &transcript, &sig).map_err(|_| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 "firma ML-DSA del servidor invalida sobre el transcript",
@@ -1022,7 +1080,11 @@ pub fn client_authenticated_handshake(
         id_pk: hex_encode(&client_id),
         sig: hex_encode(&client_sig.to_bytes()),
         id_pk_ml_dsa: ml_dsa_pk.as_ref().map(|p| hex_encode(p)),
-        sig_ml_dsa: auth.firmar_ml_dsa(&transcript).map(|s| hex_encode(&s)),
+        sig_ml_dsa: if ml_dsa_pk.is_some() {
+            auth.firmar_ml_dsa(&transcript).map(|s| hex_encode(&s))
+        } else {
+            None
+        },
     };
     let auth_json =
         serde_json::to_vec(&auth_msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -1078,21 +1140,26 @@ pub fn server_authenticated_handshake(
     )
     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-    if client_id != auth.peer_public.to_bytes() {
-        return Err(io::Error::new(
+    let peer = auth.buscar_peer(&client_id).ok_or_else(|| {
+        io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "la identidad del cliente no coincide con la esperada",
-        ));
-    }
+            "la identidad del cliente no esta autorizada",
+        )
+    })?;
 
-    // Auth híbrida ML-DSA: si este nodo la tiene, exige al cliente. Sin
-    // downgrade: un PROBE sin ML-DSA cuando lo esperamos es un fallo.
+    // Auth híbrida ML-DSA por peer: si SU entrada la espera, se exige.
     let ml_dsa_peer: Option<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>> =
-        if let Some(ml) = &auth.ml_dsa {
+        if let Some(expected_ml) = &peer.ml_dsa {
+            if auth.ml_dsa_signing.is_none() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "el peer espera ML-DSA pero este nodo no tiene clave ML-DSA",
+                ));
+            }
             if !probe.caps.iter().any(|c| c == "auth:ml-dsa65") {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
-                    "el cliente no ofrece ML-DSA; este nodo lo exige",
+                    "el cliente no ofrece ML-DSA; este peer lo exige",
                 ));
             }
             let pk_hex = probe.id_pk_ml_dsa.as_deref().ok_or_else(|| {
@@ -1100,24 +1167,25 @@ pub fn server_authenticated_handshake(
             })?;
             let pk = hex_decode_vec(pk_hex)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            if pk.as_slice() != ml.peer_public.to_bytes().as_slice() {
+            if pk.as_slice() != expected_ml.to_bytes().as_slice() {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     "la identidad ML-DSA del cliente no coincide con la esperada",
                 ));
             }
-            Some(ml.peer_public.clone())
+            Some(expected_ml.clone())
         } else {
             if probe.id_pk_ml_dsa.is_some()
                 || probe.caps.iter().any(|c| c == "auth:ml-dsa65")
             {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
-                    "el cliente pide ML-DSA pero este nodo no lo tiene configurado",
+                    "el cliente pide ML-DSA pero este peer no lo espera",
                 ));
             }
             None
         };
+    let ml_dsa_activo = ml_dsa_peer.is_some();
 
     let pk_b64 = probe
         .pk
@@ -1173,7 +1241,11 @@ pub fn server_authenticated_handshake(
         ),
     };
     let server_sig = auth.signing_key.sign(&transcript);
-    let server_ml_dsa_sig = auth.firmar_ml_dsa(&transcript);
+    let server_ml_dsa_sig = if ml_dsa_activo {
+        auth.firmar_ml_dsa(&transcript)
+    } else {
+        None
+    };
 
     let peer_public = x25519_dalek::PublicKey::from(client_eph);
     let x25519_ss = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
@@ -1194,7 +1266,7 @@ pub fn server_authenticated_handshake(
     if pqc && !ack_caps.iter().any(|c| c == "kem:x25519mlkem768") {
         ack_caps.push("kem:x25519mlkem768".into());
     }
-    if auth.ml_dsa.is_some() && !ack_caps.iter().any(|c| c == "auth:ml-dsa65") {
+    if ml_dsa_activo && !ack_caps.iter().any(|c| c == "auth:ml-dsa65") {
         ack_caps.push("auth:ml-dsa65".into());
     }
     let kem_ct_b64 = kem_material
@@ -1207,8 +1279,16 @@ pub fn server_authenticated_handshake(
         id_pk: Some(hex_encode(&server_id)),
         sig: Some(hex_encode(&server_sig.to_bytes())),
         kem_ct: kem_ct_b64,
-        id_pk_ml_dsa: auth.ml_dsa_public_key().map(|p| hex_encode(&p)),
-        sig_ml_dsa: server_ml_dsa_sig.as_ref().map(|s| hex_encode(s)),
+        id_pk_ml_dsa: if ml_dsa_activo {
+            auth.ml_dsa_public_key().map(|p| hex_encode(&p))
+        } else {
+            None
+        },
+        sig_ml_dsa: if ml_dsa_activo {
+            server_ml_dsa_sig.as_ref().map(|s| hex_encode(s))
+        } else {
+            None
+        },
     };
     let ack_json =
         serde_json::to_vec(&ack).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -1225,7 +1305,7 @@ pub fn server_authenticated_handshake(
             transcript,
             pqc,
             ml_dsa_peer,
-            ml_dsa: auth.ml_dsa.is_some(),
+            ml_dsa: ml_dsa_activo,
         },
         ack_buf,
     ))
@@ -1235,7 +1315,6 @@ pub fn server_authenticated_handshake(
 pub fn verify_client_auth(
     stream: &mut dyn crate::transport::Transport,
     hs: &ServerAuthHandshake,
-    expected_client: &ed25519_dalek::VerifyingKey,
 ) -> io::Result<()> {
     let frame_buf = read_frame(stream)?;
     let frame = match crate::frame::parse(&frame_buf) {
@@ -1250,7 +1329,7 @@ pub fn verify_client_auth(
 
     let id: [u8; 32] =
         hex_decode::<32>(&msg.id_pk).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    if id != hs.client_id || id != expected_client.to_bytes() {
+    if id != hs.client_id {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "identidad del cliente no coincide",
@@ -1260,6 +1339,8 @@ pub fn verify_client_auth(
     let sig_bytes: [u8; 64] =
         hex_decode::<64>(&msg.sig).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let sig = ed25519_dalek::Signature::from_bytes(&sig_bytes);
+    let expected_client = ed25519_dalek::VerifyingKey::from_bytes(&hs.client_id)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     expected_client
         .verify_strict(&hs.transcript, &sig)
         .map_err(|_| {

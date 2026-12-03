@@ -162,6 +162,12 @@ pub struct Profile {
     /// Clave pública ML-DSA-65 esperada del par (3904 hex), si auth híbrida PQC.
     /// Si está, el handshake exige y verifica también una firma ML-DSA-65.
     pub peer_ml_dsa: Option<String>,
+    /// Lista de claves Ed25519 autorizadas, separadas por comas (64 hex cada
+    /// una). Si está, tiene prioridad sobre `peer_pubkey` y permite multi-peer.
+    pub peer_pubkeys: Option<String>,
+    /// Lista de claves ML-DSA-65 por peer, separadas por comas (3904 hex o
+    /// `none`). Debe tener el mismo número de entradas que `peer_pubkeys`.
+    pub peer_ml_dsas: Option<String>,
     /// Clave pública Ed25519 de la raíz del armador (64 hex). Opcional: sin
     /// ella el nodo se identifica pero no puede probar pertenencia a flota.
     pub raiz_armador: Option<String>,
@@ -215,6 +221,8 @@ pub fn minimal_profile() -> Profile {
         clave_publica: None,
         peer_pubkey: None,
         peer_ml_dsa: None,
+        peer_pubkeys: None,
+        peer_ml_dsas: None,
         raiz_armador: None,
         interface: None,
         grupo: GRUPO_POR_DEFECTO.to_string(),
@@ -314,6 +322,31 @@ impl Profile {
                         )));
                     }
                 }
+                if let Some(lista) = self.peer_pubkeys.as_deref() {
+                    for p in lista.split(',').filter(|p| !p.trim().is_empty()) {
+                        let p = p.trim();
+                        if p.len() != 64 || !p.chars().all(|c| c.is_ascii_hexdigit()) {
+                            return Err(ProfileError::Incoherent(
+                                "peer_pubkeys tiene una entrada que no son 64 hex".into(),
+                            ));
+                        }
+                    }
+                }
+                if let Some(mls) = self.peer_ml_dsas.as_deref() {
+                    let Some(pubs) = self.peer_pubkeys.as_deref() else {
+                        return Err(ProfileError::Incoherent(
+                            "peer_ml_dsas requiere peer_pubkeys (misma cantidad de entradas)"
+                                .into(),
+                        ));
+                    };
+                    let n_pubs = pubs.split(',').filter(|p| !p.trim().is_empty()).count();
+                    let n_mls = mls.split(',').filter(|p| !p.trim().is_empty()).count();
+                    if n_pubs != n_mls {
+                        return Err(ProfileError::Incoherent(format!(
+                            "peer_ml_dsas tiene {n_mls} entradas y peer_pubkeys {n_pubs}"
+                        )));
+                    }
+                }
             }
             // `pin` SÍ está implementado (quic.rs: PinnedVerifier + pruebas de
             // handshake real). Pero exige una huella configurada: sin ella el
@@ -405,21 +438,29 @@ impl Profile {
                     .to_string(),
             );
         }
-        if self.identity == Identity::Pubkey && self.peer_pubkey.as_deref().unwrap_or("").is_empty()
-        {
+        let tiene_peer = !self.peer_pubkey.as_deref().unwrap_or("").is_empty()
+            || !self.peer_pubkeys.as_deref().unwrap_or("").is_empty();
+        let tiene_ml = !self.peer_ml_dsa.as_deref().unwrap_or("").is_empty()
+            || !self.peer_ml_dsas.as_deref().unwrap_or("").is_empty();
+        if self.identity == Identity::Pubkey && !tiene_peer {
             w.push(
-                "identity=pubkey sin peer_pubkey: el nodo se identifica al firmar, pero el \
-                 handshake NO autentica al par (no hay Ed25519 mutuo)."
+                "identity=pubkey sin peer_pubkey/peer_pubkeys: el nodo se identifica al firmar, \
+                 pero el handshake NO autentica al par."
                     .to_string(),
             );
         }
-        if self.identity == Identity::Pubkey
+        if self.identity == Identity::Pubkey && tiene_peer && !tiene_ml {
+            w.push(
+                "identity=pubkey sin ML-DSA: auth solo Ed25519 (clásica). Configura \
+                 peer_ml_dsa/peer_ml_dsas para autenticación híbrida PQC."
+                    .to_string(),
+            );
+        }
+        if !self.peer_pubkeys.as_deref().unwrap_or("").is_empty()
             && !self.peer_pubkey.as_deref().unwrap_or("").is_empty()
-            && self.peer_ml_dsa.as_deref().unwrap_or("").is_empty()
         {
             w.push(
-                "identity=pubkey sin peer_ml_dsa: auth solo Ed25519 (clásica). \
-                 Configura peer_ml_dsa para autenticación híbrida PQC."
+                "peer_pubkeys y peer_pubkey a la vez: se usa peer_pubkeys; peer_pubkey se ignora"
                     .to_string(),
             );
         }
@@ -564,6 +605,62 @@ impl Profile {
                     Some(v)
                 }
             }
+            "peer_pubkeys" => {
+                self.peer_pubkeys = if v.is_empty() || v == "none" {
+                    None
+                } else {
+                    let mut out = Vec::new();
+                    for p in v.split(',') {
+                        let p = p.trim();
+                        if p.is_empty() {
+                            continue;
+                        }
+                        if p.len() != 64 || !p.chars().all(|c| c.is_ascii_hexdigit()) {
+                            return Err(ProfileError::Unknown {
+                                field: "peer_pubkeys",
+                                value: format!("{p} (64 hex por peer)"),
+                            });
+                        }
+                        out.push(p.to_string());
+                    }
+                    if out.is_empty() {
+                        None
+                    } else {
+                        Some(out.join(","))
+                    }
+                }
+            }
+            "peer_ml_dsas" => {
+                self.peer_ml_dsas = if v.is_empty() || v == "none" {
+                    None
+                } else {
+                    let mut out = Vec::new();
+                    for p in v.split(',') {
+                        let p = p.trim();
+                        if p.is_empty() {
+                            continue;
+                        }
+                        if p == "none" || p == "-" {
+                            out.push("none".to_string());
+                            continue;
+                        }
+                        if p.len() != ML_DSA_PUBLIC_HEX_LEN
+                            || !p.chars().all(|c| c.is_ascii_hexdigit())
+                        {
+                            return Err(ProfileError::Unknown {
+                                field: "peer_ml_dsas",
+                                value: format!("{p} (3904 hex ML-DSA-65 o none)"),
+                            });
+                        }
+                        out.push(p.to_string());
+                    }
+                    if out.is_empty() {
+                        None
+                    } else {
+                        Some(out.join(","))
+                    }
+                }
+            }
             "raiz_armador" => {
                 self.raiz_armador = if v.is_empty() || v == "none" {
                     None
@@ -620,16 +717,23 @@ impl Profile {
     }
 
     /// Las claves que forman el perfil (para sembrar la PDB).
-    pub const FIELDS: [&'static str; 16] = [
+    pub const FIELDS: [&'static str; 18] = [
         "mode", "role", "discovery", "transport", "identity", "sign", "auth", "storage", "pin",
-        "clave_publica", "peer_pubkey", "peer_ml_dsa", "raiz_armador", "listen", "interface",
-        "grupo",
+        "clave_publica", "peer_pubkey", "peer_ml_dsa", "peer_pubkeys", "peer_ml_dsas",
+        "raiz_armador", "listen", "interface", "grupo",
     ];
 
     /// Render legible, para el arranque.
     pub fn describe(&self) -> String {
+        let n_peers = if let Some(lista) = self.peer_pubkeys.as_deref() {
+            lista.split(',').filter(|p| !p.trim().is_empty()).count()
+        } else if self.peer_pubkey.is_some() {
+            1
+        } else {
+            0
+        };
         format!(
-            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} interface={} grupo={} listen={}",
+            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} peers={} interface={} grupo={} listen={}",
             self.mode,
             self.role,
             self.discovery,
@@ -640,6 +744,7 @@ impl Profile {
             self.storage,
             self.peer_pubkey.as_deref().unwrap_or("-"),
             if self.peer_ml_dsa.is_some() { "presente" } else { "-" },
+            n_peers,
             self.interface.as_deref().unwrap_or("-"),
             self.grupo,
             self.listen
@@ -848,6 +953,36 @@ mod tests {
     }
 
     #[test]
+    fn peer_pubkeys_lista_se_valida() {
+        let mut p = minimal_profile();
+        let a = "a".repeat(64);
+        let b = "b".repeat(64);
+        let lista = format!("{a},{b}");
+        assert!(p.set_field("peer_pubkeys", &lista).is_ok());
+        assert_eq!(p.peer_pubkeys.as_deref(), Some(lista.as_str()));
+        assert!(p.set_field("peer_pubkeys", "no-es-hex").is_err());
+        assert!(p.set_field("peer_pubkeys", "none").is_ok());
+        assert_eq!(p.peer_pubkeys, None);
+    }
+
+    #[test]
+    fn peer_ml_dsas_debe_cuadrar_con_peer_pubkeys() {
+        let mut p = minimal_profile();
+        p.identity = Identity::Pubkey;
+        p.clave_publica = Some("a".repeat(64));
+        p.sign = Sign::HashChain;
+        p.peer_pubkeys = Some(format!("{},{}", "b".repeat(64), "c".repeat(64)));
+        p.peer_ml_dsas = Some(format!(
+            "{},{}",
+            "d".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN),
+            "e".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN)
+        ));
+        assert!(p.validate().is_ok());
+        p.peer_ml_dsas = Some("d".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN));
+        assert!(p.validate().is_err());
+    }
+
+    #[test]
     fn dev_no_puede_escuchar_en_la_red() {
         let mut p = minimal_profile();
         p.auth = Auth::Dev;
@@ -897,6 +1032,8 @@ mod tests {
             ("clave_publica", &"a".repeat(64)),
             ("peer_pubkey", &"c".repeat(64)),
             ("peer_ml_dsa", &"d".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN)),
+            ("peer_pubkeys", &"e".repeat(64)),
+            ("peer_ml_dsas", &"f".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN)),
             ("raiz_armador", &"b".repeat(64)),
         ];
         for (k, v) in casos {

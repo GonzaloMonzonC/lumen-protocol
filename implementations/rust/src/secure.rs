@@ -258,7 +258,7 @@ pub fn server_accept_authenticated(
         handshake::server_authenticated_handshake(&mut *transport, capabilities, auth)?;
     transport.write_all(&ack)?;
     transport.flush()?;
-    handshake::verify_client_auth(&mut *transport, &hs, &auth.peer_public)?;
+    handshake::verify_client_auth(&mut *transport, &hs)?;
     Ok(Box::new(
         SecureTransport::new(transport, hs.cipher)
             .with_pqc(hs.pqc)

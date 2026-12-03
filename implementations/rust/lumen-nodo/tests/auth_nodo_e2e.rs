@@ -31,6 +31,136 @@ fn perfil_pubkey(propia: &Identidad, peer: &Identidad) -> lumen_nodo_lib::profil
     p
 }
 
+fn perfil_hub(propia: &Identidad, peers: &[&Identidad]) -> lumen_nodo_lib::profile::Profile {
+    let mut p = minimal_profile();
+    p.identity = Identity::Pubkey;
+    p.clave_publica = Some(propia.clave_publica_hex());
+    p.peer_pubkeys = Some(
+        peers
+            .iter()
+            .map(|x| x.clave_publica_hex())
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    p.peer_ml_dsas = Some(
+        peers
+            .iter()
+            .map(|x| x.clave_publica_ml_dsa_hex())
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    p.sign = Sign::HashChain;
+    p.listen = Some("127.0.0.1:0".parse().unwrap());
+    p.validate().expect("perfil hub valido");
+    p
+}
+
+#[test]
+fn hub_multi_peer_acepta_dos_clientes_por_quic() {
+    let cliente1 = Identidad::generar();
+    let cliente2 = Identidad::generar();
+    let servidor = Identidad::generar();
+
+    let p_serv = perfil_hub(&servidor, &[&cliente1, &cliente2]);
+    let p1 = perfil_pubkey(&cliente1, &servidor);
+    let p2 = perfil_pubkey(&cliente2, &servidor);
+    let auth_serv =
+        nodo::auth_config_con_identidad(&p_serv, &servidor).expect("auth_config del hub");
+
+    let (tx, rx) = mpsc::channel::<String>();
+    let hilo = thread::spawn(move || -> Result<(), String> {
+        let (mut ep, _huella) = nodo::escuchar(&p_serv, None)?;
+        let addr = ep.local_addr().map_err(|e| e.to_string())?.to_string();
+        tx.send(addr).unwrap();
+        let auth = auth_serv;
+
+        for esperado in ["^AUTH=1", "^AUTH=2"] {
+            let inicio = std::time::Instant::now();
+            let t = loop {
+                if inicio.elapsed() > Duration::from_secs(10) {
+                    return Err(format!("timeout esperando {esperado}"));
+                }
+                match ep.aceptar_con_timeout(Duration::from_millis(200)) {
+                    Ok(Some(t)) => break t,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        return Err(e.to_string());
+                    }
+                }
+            };
+            let mut t = lumen::secure::server_accept_authenticated(Box::new(t), &[], &auth)
+                .map_err(|e| format!("auth servidor: {e}"))?;
+            assert!(t.is_pqc());
+            assert!(t.is_auth_pqc());
+
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 1024];
+            loop {
+                let n = t.read(&mut tmp).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    return Err("EOF antes del frame".into());
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if let frame::ParseResult::Complete { frame, .. } = frame::parse(&buf) {
+                    let payload = String::from_utf8_lossy(frame.payload).to_string();
+                    if payload != esperado {
+                        return Err(format!("payload inesperado: {payload}, se esperaba {esperado}"));
+                    }
+                    let mut out = vec![0u8; frame::build_size(2)];
+                    let n = frame::build(frame::TYPE_RESPONSE, 0, b"ok", &mut out);
+                    t.write_all(&out[..n]).map_err(|e| e.to_string())?;
+                    break;
+                }
+            }
+            // Dar un respiro al endpoint antes de aceptar la siguiente.
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    });
+
+    let addr = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("direccion del servidor");
+
+    for (perfil, semilla, msg) in [
+        (&p1, cliente1.semilla_hex(), "^AUTH=1"),
+        (&p2, cliente2.semilla_hex(), "^AUTH=2"),
+    ] {
+        let auth = nodo::auth_config(perfil, Some(&semilla)).expect("auth cliente");
+        let mut ep =
+            nodo::conectar_como_cliente(perfil, Some(&semilla)).expect("cliente quic");
+        let t = ep.connect(&addr).expect("conectar");
+        let mut t = lumen::secure::client_connect_authenticated(Box::new(t), &[], &auth)
+            .expect("auth cliente sobre quic");
+        assert!(t.is_pqc());
+        assert!(t.is_auth_pqc());
+        let mut out = vec![0u8; frame::build_size(msg.len())];
+        let n = frame::build(frame::TYPE_REQUEST, 0, msg.as_bytes(), &mut out);
+        t.write_all(&out[..n]).expect("escribir frame");
+
+        // Esperar la respuesta del hub: mantiene viva la conexión hasta que
+        // el servidor ha leído el frame (si cerramos antes, se pierde).
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 1024];
+        let resp = loop {
+            let n = t.read(&mut tmp).expect("leer respuesta");
+            if n == 0 {
+                panic!("EOF antes de la respuesta");
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let frame::ParseResult::Complete { frame, .. } = frame::parse(&buf) {
+                break frame;
+            }
+        };
+        assert_eq!(resp.frame_type, frame::TYPE_RESPONSE);
+        assert_eq!(resp.payload, b"ok");
+    }
+
+    hilo.join()
+        .unwrap()
+        .expect("el hub debe aceptar a los dos clientes");
+}
+
 #[test]
 fn auth_mutua_ed25519_ml_dsa_sobre_quic_real() {
     let cliente = Identidad::generar();

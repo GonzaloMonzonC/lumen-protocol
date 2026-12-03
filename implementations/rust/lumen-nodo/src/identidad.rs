@@ -201,6 +201,18 @@ impl Identidad {
         }
         Ok(cfg)
     }
+
+    /// Config multi-peer: N claves autorizadas (servidor/hub).
+    ///
+    /// La clave ML-DSA propia se incluye siempre; el handshake solo la usa
+    /// para los peers cuya entrada tenga `ml_dsa`.
+    pub fn auth_config_multi(
+        &self,
+        peers: Vec<lumen::handshake::PeerAuth>,
+    ) -> lumen::handshake::AuthConfig {
+        let own = MlDsaSigningKey::<MlDsa65>::from_seed(&self.ml_dsa.to_seed());
+        lumen::handshake::AuthConfig::with_peers(self.firmante.clone(), Some(own), peers)
+    }
 }
 
 /// Verifica una firma con una clave pública.

@@ -454,6 +454,62 @@ fn ml_dsa_no_hace_downgrade_si_el_par_no_lo_tiene() {
 }
 
 #[test]
+fn multi_peer_acepta_dos_clientes_distintos() {
+    let (server_sk, server_vk) = identidad();
+    let (c1_sk, c1_vk) = identidad();
+    let (c2_sk, c2_vk) = identidad();
+
+    // Un hub con DOS peers autorizados; cada cliente tiene su propia identidad.
+    let server_auth = AuthConfig::new(server_sk, c1_vk).add_peer(c2_vk, None);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server = thread::spawn(move || -> Result<(), String> {
+        for esperado in [b"uno".as_slice(), b"dos".as_slice()] {
+            let (stream, _) = listener.accept().map_err(|e| e.to_string())?;
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .map_err(|e| e.to_string())?;
+            let tcp = TcpTransport::new(stream).map_err(|e| e.to_string())?;
+            let mut t = secure::server_accept_authenticated(Box::new(tcp), &[], &server_auth)
+                .map_err(|e| format!("server multi-peer: {e}"))?;
+            let req = read_one_frame(&mut *t);
+            let (ft, _, payload) = desglose(&req).into_iter().next().unwrap();
+            assert_eq!(ft, TYPE_REQUEST);
+            assert_eq!(payload, esperado);
+
+            let mut out = vec![0u8; frame::build_size(2)];
+            let n = frame::build(TYPE_RESPONSE, 0, b"ok", &mut out);
+            out.truncate(n);
+            t.write_all(&out).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    });
+
+    for (sk, msg) in [(c1_sk, b"uno".as_slice()), (c2_sk, b"dos".as_slice())] {
+        let stream = std::net::TcpStream::connect(addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let tcp = TcpTransport::new(stream).unwrap();
+        let ca = AuthConfig::new(sk, server_vk);
+        let mut t = secure::client_connect_authenticated(Box::new(tcp), &[], &ca)
+            .expect("cliente multi-peer debe conectar");
+        let mut out = vec![0u8; frame::build_size(msg.len())];
+        let n = frame::build(TYPE_REQUEST, 0, msg, &mut out);
+        out.truncate(n);
+        t.write_all(&out).unwrap();
+        let resp = read_one_frame(&mut *t);
+        let (ft, _, payload) = desglose(&resp).into_iter().next().unwrap();
+        assert_eq!(ft, TYPE_RESPONSE);
+        assert_eq!(payload, b"ok");
+    }
+
+    server.join().unwrap().unwrap();
+}
+
+#[test]
 fn auth_rechaza_identidad_de_servidor_equivocada() {
     let (server_sk, _server_vk) = identidad();
     let (client_sk, client_vk) = identidad();

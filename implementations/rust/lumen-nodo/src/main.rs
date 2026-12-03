@@ -895,7 +895,7 @@ fn imprimir_ayuda() {
   --set k=v               override de un campo del perfil (repetible)
   -h, --ayuda             esta ayuda
 
-Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa listen interface grupo
+Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas listen interface grupo
 Valores válidos (solo si el código existe):
   mode        lan | wan | offline
   role        hub | store | edge
@@ -908,6 +908,8 @@ Valores válidos (solo si el código existe):
   pin         sha256 hex (64) del certificado del par, si identity=pin
   peer_pubkey clave ed25519 (64 hex) esperada del par; activa auth mutua del handshake
   peer_ml_dsa clave ML-DSA-65 (3904 hex) esperada del par; activa auth híbrida PQC
+  peer_pubkeys lista de claves Ed25519 autorizadas (64 hex separadas por comas); multi-peer
+  peer_ml_dsas lista de claves ML-DSA-65 por peer (3904 hex o none, separadas por comas)
   interface   IPv4 local por la que anunciar (requerido si discovery=multicast)
   * = no implementado: el binario lo dice y NO arranca
 
@@ -917,6 +919,7 @@ Ejemplos:
   lumen-nodo --escuchar --almacen D:/nodo --set identity=pubkey \
     --set clave_publica=<hex> --set peer_pubkey=<hex> --set sign=hash-chain
     (para auth PQC añade --set peer_ml_dsa=<3904 hex>)
+    (hub multi-peer: --set peer_pubkeys=<hex1>,<hex2> --set peer_ml_dsas=<ml1>,<ml2>)
     (con LUMEN_NODO_SEMILLA=<hex> en el entorno)
   lumen-nodo --escuchar --almacen D:/nodo --set sign=hash-chain
   lumen-nodo --enviar 192.168.1.14:9443 "^FLOTA(BARCO,lat,1)=41.38"
