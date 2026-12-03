@@ -14,6 +14,7 @@
 //!   lumen-nodo --verificar --serie "^NS(k)"  verifica la cadena de una serie
 //!   lumen-nodo --set k=v ...                 override de perfil
 
+use lumen::transport::Transport;
 use lumen_nodo_lib::profile::{self, Profile, ProfileError, Storage};
 use lumen_nodo_lib::{aplicar, cadena, carga, descubrir, entrada, host_mvm, identidad, nodo};
 use std::process::ExitCode;
@@ -424,7 +425,14 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
                             &[],
                             auth,
                         ) {
-                            Ok(t) => t,
+                            Ok(t) => {
+                                println!(
+                                    "  auth OK (KEM={}, ML-DSA={})",
+                                    t.is_pqc(),
+                                    t.is_auth_pqc()
+                                );
+                                t
+                            }
                             Err(e) => {
                                 println!(
                                     "--- conexion #{conexiones} RECHAZADA por auth: {e} ---"
@@ -457,12 +465,21 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
 /// imprime para que el operador la guarde, y se avisa de ello.
 fn nueva_identidad() -> ExitCode {
     let id = identidad::Identidad::generar();
-    println!("IDENTIDAD NUEVA (Ed25519)");
-    println!("clave_publica: {}", id.clave_publica_hex());
-    println!("semilla:       {}", id.semilla_hex());
+    println!("IDENTIDAD NUEVA (Ed25519 + ML-DSA-65)");
+    println!("clave_publica:        {}", id.clave_publica_hex());
+    println!("clave_publica_ml_dsa: {}", id.clave_publica_ml_dsa_hex());
+    println!("semilla:              {}", id.semilla_hex());
     println!();
     println!("  ^SYS(\"NET\",\"identity\")=\"pubkey\"");
     println!("  ^SYS(\"NET\",\"clave_publica\")=\"{}\"", id.clave_publica_hex());
+    println!(
+        "  (en el OTRO nodo: ^SYS(\"NET\",\"peer_pubkey\")=\"{}\")",
+        id.clave_publica_hex()
+    );
+    println!(
+        "  (en el OTRO nodo: ^SYS(\"NET\",\"peer_ml_dsa\")=\"{}\")",
+        id.clave_publica_ml_dsa_hex()
+    );
     println!();
     println!("AVISO: la semilla es SECRETA. Quien la tenga firma como este nodo.");
     println!("       Guardala fuera del repo y no la pegues en un chat.");
@@ -784,8 +801,14 @@ fn enviar(
     let mut transporte: Box<dyn lumen::transport::Transport> =
         if perfil.identity == profile::Identity::Pubkey {
             let auth = nodo::auth_config(perfil, semilla)?;
-            lumen::secure::client_connect_authenticated(Box::new(transporte), &[], &auth)
-                .map_err(|e| format!("auth con {addr}: {e}"))?
+            let t = lumen::secure::client_connect_authenticated(Box::new(transporte), &[], &auth)
+                .map_err(|e| format!("auth con {addr}: {e}"))?;
+            println!(
+                "  auth OK (KEM={}, ML-DSA={})",
+                t.is_pqc(),
+                t.is_auth_pqc()
+            );
+            t
         } else {
             Box::new(transporte)
         };
@@ -872,7 +895,7 @@ fn imprimir_ayuda() {
   --set k=v               override de un campo del perfil (repetible)
   -h, --ayuda             esta ayuda
 
-Campos: mode role discovery transport identity sign auth storage pin peer_pubkey listen interface grupo
+Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa listen interface grupo
 Valores válidos (solo si el código existe):
   mode        lan | wan | offline
   role        hub | store | edge
@@ -884,6 +907,7 @@ Valores válidos (solo si el código existe):
   storage     lmdb | sqlite
   pin         sha256 hex (64) del certificado del par, si identity=pin
   peer_pubkey clave ed25519 (64 hex) esperada del par; activa auth mutua del handshake
+  peer_ml_dsa clave ML-DSA-65 (3904 hex) esperada del par; activa auth híbrida PQC
   interface   IPv4 local por la que anunciar (requerido si discovery=multicast)
   * = no implementado: el binario lo dice y NO arranca
 
@@ -892,6 +916,7 @@ Ejemplos:
   lumen-nodo --escuchar --almacen D:/nodo --set identity=pin --set pin=<hex>
   lumen-nodo --escuchar --almacen D:/nodo --set identity=pubkey \
     --set clave_publica=<hex> --set peer_pubkey=<hex> --set sign=hash-chain
+    (para auth PQC añade --set peer_ml_dsa=<3904 hex>)
     (con LUMEN_NODO_SEMILLA=<hex> en el entorno)
   lumen-nodo --escuchar --almacen D:/nodo --set sign=hash-chain
   lumen-nodo --enviar 192.168.1.14:9443 "^FLOTA(BARCO,lat,1)=41.38"

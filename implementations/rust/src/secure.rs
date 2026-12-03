@@ -56,6 +56,8 @@ pub struct SecureTransport {
     read_pos: usize,
     /// ¿Se negoció KEM híbrido X25519 + ML-KEM-768?
     pqc: bool,
+    /// ¿Se autenticó también con ML-DSA-65?
+    auth_pqc: bool,
 }
 
 impl SecureTransport {
@@ -67,12 +69,19 @@ impl SecureTransport {
             read_buf: Vec::new(),
             read_pos: 0,
             pqc: false,
+            auth_pqc: false,
         }
     }
 
     /// Marca el canal como post-cuántico (informativo para logs y tests).
     pub fn with_pqc(mut self, pqc: bool) -> Self {
         self.pqc = pqc;
+        self
+    }
+
+    /// Marca la autenticación como post-cuántica (ML-DSA-65).
+    pub fn with_auth_pqc(mut self, auth_pqc: bool) -> Self {
+        self.auth_pqc = auth_pqc;
         self
     }
 
@@ -163,6 +172,10 @@ impl Transport for SecureTransport {
     fn is_pqc(&self) -> bool {
         self.pqc
     }
+
+    fn is_auth_pqc(&self) -> bool {
+        self.auth_pqc
+    }
 }
 
 // ── Handshake + envoltura ───────────────────────────────────────────────────
@@ -185,7 +198,7 @@ pub fn client_connect(
         handshake::client_encrypted_handshake(&mut *inner, capabilities, enable_encryption)?;
     match handshake {
         Some(h) => Ok((
-            Box::new(SecureTransport::new(inner, h.cipher).with_pqc(h.pqc)),
+            Box::new(SecureTransport::new(inner, h.cipher).with_pqc(h.pqc).with_auth_pqc(h.ml_dsa)),
             true,
         )),
         None => Ok((inner, false)),
@@ -206,7 +219,7 @@ pub fn server_accept(
     transport.flush()?;
     match handshake {
         Some(h) => Ok((
-            Box::new(SecureTransport::new(transport, h.cipher).with_pqc(h.pqc)),
+            Box::new(SecureTransport::new(transport, h.cipher).with_pqc(h.pqc).with_auth_pqc(h.ml_dsa)),
             true,
         )),
         None => Ok((transport, false)),
@@ -227,7 +240,9 @@ pub fn client_connect_authenticated(
     let mut inner = transport;
     let hs = handshake::client_authenticated_handshake(&mut *inner, capabilities, auth)?;
     Ok(Box::new(
-        SecureTransport::new(inner, hs.cipher).with_pqc(hs.pqc),
+        SecureTransport::new(inner, hs.cipher)
+            .with_pqc(hs.pqc)
+            .with_auth_pqc(hs.ml_dsa),
     ))
 }
 
@@ -245,7 +260,9 @@ pub fn server_accept_authenticated(
     transport.flush()?;
     handshake::verify_client_auth(&mut *transport, &hs, &auth.peer_public)?;
     Ok(Box::new(
-        SecureTransport::new(transport, hs.cipher).with_pqc(hs.pqc),
+        SecureTransport::new(transport, hs.cipher)
+            .with_pqc(hs.pqc)
+            .with_auth_pqc(hs.ml_dsa),
     ))
 }
 

@@ -27,6 +27,7 @@ rustls = { version = "0.23", optional = true, default-features = false, features
 rcgen = { version = "0.13", optional = true }
 ml-kem = "0.2"
 kem = "0.3.0-pre.0"
+ml-dsa = "0.1.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

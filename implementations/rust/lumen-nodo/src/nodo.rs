@@ -457,7 +457,14 @@ pub fn auth_config_con_identidad(
     let peer: [u8; 32] = peer_bytes
         .try_into()
         .map_err(|_| "peer_pubkey debe ser 32 bytes (64 hex)".to_string())?;
-    id.auth_config(&peer)
+    let peer_ml_dsa = match perfil.peer_ml_dsa.as_deref().filter(|p| !p.is_empty()) {
+        Some(hex) => Some(
+            crate::identidad::hex_a_bytes_publico(hex)
+                .map_err(|e| format!("peer_ml_dsa invalida: {e}"))?,
+        ),
+        None => None,
+    };
+    id.auth_config(&peer, peer_ml_dsa.as_deref())
 }
 
 /// Construye la config de auth mutua desde la semilla (camino cliente CLI).

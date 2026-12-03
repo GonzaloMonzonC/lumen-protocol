@@ -44,6 +44,11 @@ pub trait Transport: Send + Sync {
     fn is_pqc(&self) -> bool {
         false
     }
+
+    /// ¿La autenticación incluye una firma post-cuántica (ML-DSA-65)?
+    fn is_auth_pqc(&self) -> bool {
+        false
+    }
 }
 
 // ── Built-in transports ─────────────────────────────────────────────────────

@@ -334,6 +334,126 @@ fn auth_e2e_por_tcp() {
 }
 
 #[test]
+fn auth_e2e_ml_dsa_hibrido_por_tcp() {
+    use ml_dsa::{Generate, Keypair};
+
+    let (server_sk, server_vk) = identidad();
+    let (client_sk, client_vk) = identidad();
+    let server_ml_sk = ml_dsa::SigningKey::<ml_dsa::MlDsa65>::generate();
+    let server_ml_vk = server_ml_sk.verifying_key();
+    let client_ml_sk = ml_dsa::SigningKey::<ml_dsa::MlDsa65>::generate();
+    let client_ml_vk = client_ml_sk.verifying_key();
+
+    let server_auth = AuthConfig::new(server_sk, client_vk).con_ml_dsa(server_ml_sk, client_ml_vk);
+    let client_auth = AuthConfig::new(client_sk, server_vk).con_ml_dsa(client_ml_sk, server_ml_vk);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let inbound = Arc::new(Mutex::new(Vec::new()));
+    let outbound = Arc::new(Mutex::new(Vec::new()));
+    let in_srv = inbound.clone();
+    let out_srv = outbound.clone();
+
+    let server = thread::spawn(move || -> Result<(), String> {
+        let (stream, _) = listener.accept().map_err(|e| e.to_string())?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .map_err(|e| e.to_string())?;
+        let tcp = TcpTransport::new(stream).map_err(|e| e.to_string())?;
+        let rec = Recording {
+            inner: tcp,
+            inbound: in_srv,
+            outbound: out_srv,
+        };
+        let mut t = secure::server_accept_authenticated(
+            Box::new(rec),
+            &["compression"],
+            &server_auth,
+        )
+        .map_err(|e| format!("server auth ML-DSA: {e}"))?;
+        assert!(t.is_pqc(), "el servidor debe negociar KEM híbrido");
+        assert!(t.is_auth_pqc(), "el servidor debe autenticar con ML-DSA");
+
+        let req = read_one_frame(&mut *t);
+        let (ft, _, payload) = desglose(&req).into_iter().next().unwrap();
+        assert_eq!(ft, TYPE_REQUEST);
+        assert_eq!(payload, SECRET.as_bytes());
+
+        let mut out = vec![0u8; frame::build_size(8)];
+        let n = frame::build(TYPE_RESPONSE, 0, b"recibido", &mut out);
+        out.truncate(n);
+        t.write_all(&out).map_err(|e| e.to_string())?;
+        Ok(())
+    });
+
+    let stream = std::net::TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let tcp = TcpTransport::new(stream).unwrap();
+    let mut t = secure::client_connect_authenticated(Box::new(tcp), &["compression"], &client_auth)
+        .expect("el cliente ML-DSA debe conectar");
+    assert!(t.is_pqc(), "el cliente debe negociar KEM híbrido");
+    assert!(t.is_auth_pqc(), "el cliente debe autenticar con ML-DSA");
+
+    let mut out = vec![0u8; frame::build_size(SECRET.len())];
+    let n = frame::build(TYPE_REQUEST, 0, SECRET.as_bytes(), &mut out);
+    out.truncate(n);
+    t.write_all(&out).unwrap();
+
+    let resp = read_one_frame(&mut *t);
+    let (ft, _, payload) = desglose(&resp).into_iter().next().unwrap();
+    assert_eq!(ft, TYPE_RESPONSE);
+    assert_eq!(payload, b"recibido");
+
+    server.join().unwrap().unwrap();
+    let inb = inbound.lock().unwrap().clone();
+    assert!(!contiene(&inb, SECRET.as_bytes()));
+}
+
+#[test]
+fn ml_dsa_no_hace_downgrade_si_el_par_no_lo_tiene() {
+    use ml_dsa::{Generate, Keypair};
+
+    let (server_sk, server_vk) = identidad();
+    let (client_sk, client_vk) = identidad();
+    let client_ml_sk = ml_dsa::SigningKey::<ml_dsa::MlDsa65>::generate();
+    let client_ml_vk = client_ml_sk.verifying_key();
+
+    // Servidor solo Ed25519; cliente exige ML-DSA.
+    let server_auth = AuthConfig::new(server_sk, client_vk);
+    let client_auth = AuthConfig::new(client_sk, server_vk).con_ml_dsa(client_ml_sk, client_ml_vk);
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = thread::spawn(move || -> Result<String, String> {
+        let (stream, _) = listener.accept().map_err(|e| e.to_string())?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .map_err(|e| e.to_string())?;
+        let tcp = TcpTransport::new(stream).map_err(|e| e.to_string())?;
+        match secure::server_accept_authenticated(Box::new(tcp), &[], &server_auth) {
+            Ok(_) => Err("el servidor NO deberia aceptar ML-DSA sin tenerlo".into()),
+            Err(e) => Ok(e.to_string()),
+        }
+    });
+
+    let stream = std::net::TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let tcp = TcpTransport::new(stream).unwrap();
+    let client = secure::client_connect_authenticated(Box::new(tcp), &[], &client_auth);
+    assert!(client.is_err(), "el cliente no debe conectar sin ML-DSA en el par");
+
+    let err = server.join().unwrap().unwrap();
+    assert!(
+        err.contains("ML-DSA"),
+        "el servidor debe rechazar por ML-DSA, no por otra cosa: {err}"
+    );
+}
+
+#[test]
 fn auth_rechaza_identidad_de_servidor_equivocada() {
     let (server_sk, _server_vk) = identidad();
     let (client_sk, client_vk) = identidad();
@@ -421,6 +541,8 @@ fn auth_rechaza_firma_del_servidor_falsa() {
             id_pk: Some(hexs(&server_vk.to_bytes())),
             sig: Some(hexs(&sig.to_bytes())),
             kem_ct: None,
+            id_pk_ml_dsa: None,
+            sig_ml_dsa: None,
         };
         let json = serde_json::to_vec(&ack).map_err(|e| e.to_string())?;
         let mut buf = vec![0u8; frame::build_size(json.len())];

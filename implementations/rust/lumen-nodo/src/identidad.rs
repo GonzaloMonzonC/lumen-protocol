@@ -34,7 +34,17 @@
 //! esto, y bajo qué flota. Son cosas distintas y complementarias.
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use hkdf::Hkdf;
+use ml_dsa::{
+    B32 as MlDsaSeed, EncodedVerifyingKey, KeyExport as MlDsaKeyExport,
+    KeyInit as MlDsaKeyInit, Keypair as MlDsaKeypair, MlDsa65,
+    Signature as MlDsaSignature, SignatureEncoding as MlDsaSignatureEncoding,
+    Signer as MlDsaSigner, SigningKey as MlDsaSigningKey, Verifier as MlDsaVerifier,
+    VerifyingKey as MlDsaVerifyingKey,
+};
 use rand::rngs::OsRng;
+use rand::RngCore;
+use sha2::Sha256;
 
 /// Longitud de una clave pública Ed25519 en bytes.
 pub const CLAVE_PUBLICA_LEN: usize = 32;
@@ -42,6 +52,10 @@ pub const CLAVE_PUBLICA_LEN: usize = 32;
 pub const CLAVE_PRIVADA_LEN: usize = 32;
 /// Longitud de una firma Ed25519 en bytes.
 pub const FIRMA_LEN: usize = 64;
+/// Longitud de una clave pública ML-DSA-65 en bytes (FIPS 204).
+pub const CLAVE_PUBLICA_ML_DSA_LEN: usize = 1952;
+/// Longitud de una firma ML-DSA-65 en bytes (FIPS 204).
+pub const FIRMA_ML_DSA_LEN: usize = 3309;
 
 /// Errores de identidad.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,23 +94,30 @@ impl std::fmt::Display for ErrorIdentidad {
 
 impl std::error::Error for ErrorIdentidad {}
 
-/// Identidad de un nodo: su par de claves Ed25519.
+/// Identidad de un nodo: su par Ed25519 y su par ML-DSA-65.
+///
+/// La semilla maestra (32 bytes) sigue siendo **una sola**. Ed25519 se deriva
+/// igual que siempre (compatibilidad con identidades existentes); ML-DSA-65 se
+/// deriva de la misma semilla con HKDF y una etiqueta de dominio distinta.
 pub struct Identidad {
     firmante: SigningKey,
+    ml_dsa: MlDsaSigningKey<MlDsa65>,
 }
 
 impl Identidad {
     /// Genera una identidad nueva con entropía del sistema.
     pub fn generar() -> Self {
-        Self {
-            firmante: SigningKey::generate(&mut OsRng),
-        }
+        let mut semilla = [0u8; CLAVE_PRIVADA_LEN];
+        OsRng.fill_bytes(&mut semilla);
+        Self::desde_semilla(&semilla)
     }
 
     /// Reconstruye la identidad desde su semilla (32 bytes).
     pub fn desde_semilla(semilla: &[u8; CLAVE_PRIVADA_LEN]) -> Self {
+        let ml_seed = derivar_semilla_ml_dsa(semilla);
         Self {
             firmante: SigningKey::from_bytes(semilla),
+            ml_dsa: MlDsaSigningKey::<MlDsa65>::from_seed(&MlDsaSeed::from(ml_seed)),
         }
     }
 
@@ -139,20 +160,46 @@ impl Identidad {
         bytes_a_hex(&self.firmar(mensaje))
     }
 
+    /// Clave pública ML-DSA-65 (1952 bytes).
+    pub fn clave_publica_ml_dsa(&self) -> Vec<u8> {
+        self.ml_dsa.verifying_key().to_bytes().as_slice().to_vec()
+    }
+
+    /// Clave pública ML-DSA-65 en hex (3904 caracteres).
+    pub fn clave_publica_ml_dsa_hex(&self) -> String {
+        bytes_a_hex(&self.clave_publica_ml_dsa())
+    }
+
+    /// Firma ML-DSA-65 (3309 bytes).
+    pub fn firmar_ml_dsa(&self, mensaje: &[u8]) -> Vec<u8> {
+        self.ml_dsa.sign(mensaje).to_bytes().as_slice().to_vec()
+    }
+
+    /// Firma ML-DSA-65 en hex (6618 caracteres).
+    pub fn firmar_ml_dsa_hex(&self, mensaje: &[u8]) -> String {
+        bytes_a_hex(&self.firmar_ml_dsa(mensaje))
+    }
+
     /// Configuración de autenticación mutua para el handshake LUMEN.
     ///
-    /// `peer_public` es la clave Ed25519 **esperada** del par (32 bytes). La
-    /// clave propia sale de esta identidad; la semilla no se expone.
+    /// `peer_public` es la clave Ed25519 **esperada** del par (32 bytes).
+    /// `peer_ml_dsa` es la clave ML-DSA-65 esperada (1952 bytes), si el par
+    /// usa el modo híbrido PQC. Sin ella, la autenticación es solo Ed25519.
     pub fn auth_config(
         &self,
         peer_public: &[u8; 32],
+        peer_ml_dsa: Option<&[u8]>,
     ) -> Result<lumen::handshake::AuthConfig, String> {
         let peer = VerifyingKey::from_bytes(peer_public)
             .map_err(|e| format!("clave publica del par invalida: {e}"))?;
-        Ok(lumen::handshake::AuthConfig::new(
-            self.firmante.clone(),
-            peer,
-        ))
+        let mut cfg = lumen::handshake::AuthConfig::new(self.firmante.clone(), peer);
+        if let Some(peer_bytes) = peer_ml_dsa {
+            let peer_vk = ml_dsa_publica_desde_bytes(peer_bytes)
+                .map_err(|e| format!("clave ML-DSA del par invalida: {e}"))?;
+            let own = MlDsaSigningKey::<MlDsa65>::from_seed(&self.ml_dsa.to_seed());
+            cfg = cfg.con_ml_dsa(own, peer_vk);
+        }
+        Ok(cfg)
     }
 }
 
@@ -190,6 +237,72 @@ pub fn verificar_hex(clave_hex: &str, mensaje: &[u8], firma_hex: &str) -> Result
     let clave = hex_a_bytes(clave_hex)?;
     let firma = hex_a_bytes(firma_hex)?;
     verificar(&clave, mensaje, &firma)
+}
+
+// ── ML-DSA-65 (FIPS 204) ────────────────────────────────────────────────────
+
+/// Reconstruye una clave pública ML-DSA-65 desde sus 1952 bytes.
+pub fn ml_dsa_publica_desde_bytes(
+    bytes: &[u8],
+) -> Result<MlDsaVerifyingKey<MlDsa65>, ErrorIdentidad> {
+    let enc: EncodedVerifyingKey<MlDsa65> = bytes.try_into().map_err(|_| {
+        ErrorIdentidad::ClaveInvalida(format!(
+            "ML-DSA de {} bytes, se esperaban {CLAVE_PUBLICA_ML_DSA_LEN}",
+            bytes.len()
+        ))
+    })?;
+    Ok(MlDsaVerifyingKey::<MlDsa65>::new(&enc))
+}
+
+/// Reconstruye una clave pública ML-DSA-65 desde hex.
+pub fn ml_dsa_publica_desde_hex(
+    hex: &str,
+) -> Result<MlDsaVerifyingKey<MlDsa65>, ErrorIdentidad> {
+    let bytes = hex_a_bytes(hex)?;
+    ml_dsa_publica_desde_bytes(&bytes)
+}
+
+/// Verifica una firma ML-DSA-65.
+pub fn verificar_ml_dsa(
+    clave_publica: &[u8],
+    mensaje: &[u8],
+    firma: &[u8],
+) -> Result<(), ErrorIdentidad> {
+    let vk = ml_dsa_publica_desde_bytes(clave_publica)?;
+    if firma.len() != FIRMA_ML_DSA_LEN {
+        return Err(ErrorIdentidad::FirmaInvalida(format!(
+            "{} bytes, se esperaban {FIRMA_ML_DSA_LEN}",
+            firma.len()
+        )));
+    }
+    let sig = MlDsaSignature::<MlDsa65>::try_from(firma)
+        .map_err(|e| ErrorIdentidad::FirmaInvalida(e.to_string()))?;
+    vk.verify(mensaje, &sig)
+        .map_err(|_| ErrorIdentidad::FirmaNoVerifica)
+}
+
+/// Verifica una firma ML-DSA-65 en hex.
+pub fn verificar_ml_dsa_hex(
+    clave_hex: &str,
+    mensaje: &[u8],
+    firma_hex: &str,
+) -> Result<(), ErrorIdentidad> {
+    let clave = hex_a_bytes(clave_hex)?;
+    let firma = hex_a_bytes(firma_hex)?;
+    verificar_ml_dsa(&clave, mensaje, &firma)
+}
+
+/// Deriva la semilla ML-DSA-65 de la semilla maestra del nodo.
+///
+/// Se usa HKDF con una etiqueta de dominio distinta de la de Ed25519. La
+/// semilla maestra NO se usa directamente como semilla ML-DSA: así ambas
+/// claves son independientes aunque compartan el mismo secreto de origen.
+fn derivar_semilla_ml_dsa(master: &[u8; CLAVE_PRIVADA_LEN]) -> [u8; 32] {
+    let hk = Hkdf::<Sha256>::new(Some(b"lumen-identity-v1"), master);
+    let mut out = [0u8; 32];
+    hk.expand(b"ml-dsa-65", &mut out)
+        .expect("HKDF-SHA256 con salida de 32 bytes no puede fallar");
+    out
 }
 
 // ── Raíz de armador ────────────────────────────────────────────────────────
@@ -385,6 +498,44 @@ mod tests {
         assert_eq!(id.clave_publica_hex(), id2.clave_publica_hex());
         // Y firma igual (misma clave privada).
         assert_eq!(id.firmar(b"x"), id2.firmar(b"x"));
+    }
+
+    #[test]
+    fn ml_dsa_se_deriva_de_la_misma_semilla() {
+        let id = Identidad::generar();
+        let id2 = Identidad::desde_hex(&id.semilla_hex()).expect("desde hex");
+        assert_eq!(id.clave_publica_ml_dsa_hex(), id2.clave_publica_ml_dsa_hex());
+        assert_eq!(id.clave_publica_ml_dsa().len(), CLAVE_PUBLICA_ML_DSA_LEN);
+    }
+
+    #[test]
+    fn ml_dsa_firma_y_verifica() {
+        let id = Identidad::generar();
+        let msg = b"LUMEN-AUTH/v2\ntranscript";
+        let firma = id.firmar_ml_dsa(msg);
+        assert_eq!(firma.len(), FIRMA_ML_DSA_LEN);
+        assert!(verificar_ml_dsa(&id.clave_publica_ml_dsa(), msg, &firma).is_ok());
+    }
+
+    #[test]
+    fn ml_dsa_firma_de_otro_mensaje_no_vale() {
+        let id = Identidad::generar();
+        let firma = id.firmar_ml_dsa(b"mensaje A");
+        assert_eq!(
+            verificar_ml_dsa(&id.clave_publica_ml_dsa(), b"mensaje B", &firma).unwrap_err(),
+            ErrorIdentidad::FirmaNoVerifica
+        );
+    }
+
+    #[test]
+    fn ml_dsa_firma_de_otra_identidad_no_vale() {
+        let a = Identidad::generar();
+        let b = Identidad::generar();
+        let firma = a.firmar_ml_dsa(b"x");
+        assert_eq!(
+            verificar_ml_dsa(&b.clave_publica_ml_dsa(), b"x", &firma).unwrap_err(),
+            ErrorIdentidad::FirmaNoVerifica
+        );
     }
 
     #[test]

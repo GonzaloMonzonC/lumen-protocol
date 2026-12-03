@@ -1,8 +1,8 @@
-//! E2E de la autenticación mutua Ed25519 cableada en el nodo, por QUIC real.
+//! E2E de la autenticación mutua híbrida (Ed25519 + ML-DSA-65) en el nodo.
 //!
 //! Lo que prueba:
-//!   1. `identity=pubkey` + `peer_pubkey` arranca cliente y servidor.
-//!   2. El handshake Ed25519 se ejecuta **sobre** la conexión QUIC.
+//!   1. `identity=pubkey` + `peer_pubkey` + `peer_ml_dsa` arranca cliente y servidor.
+//!   2. El handshake híbrido se ejecuta **sobre** la conexión QUIC.
 //!   3. Un frame normal viaja después por el `SecureTransport` autenticado.
 //!
 //! No prueba la firma de hechos (eso está en `quic_e2e.rs`): aquí el objeto es
@@ -11,6 +11,7 @@
 #![cfg(feature = "quic")]
 
 use lumen::frame;
+use lumen::transport::Transport;
 use lumen_nodo_lib::identidad::Identidad;
 use lumen_nodo_lib::nodo;
 use lumen_nodo_lib::profile::{minimal_profile, Identity, Sign};
@@ -23,6 +24,7 @@ fn perfil_pubkey(propia: &Identidad, peer: &Identidad) -> lumen_nodo_lib::profil
     p.identity = Identity::Pubkey;
     p.clave_publica = Some(propia.clave_publica_hex());
     p.peer_pubkey = Some(peer.clave_publica_hex());
+    p.peer_ml_dsa = Some(peer.clave_publica_ml_dsa_hex());
     p.sign = Sign::HashChain;
     p.listen = Some("127.0.0.1:0".parse().unwrap());
     p.validate().expect("perfil pubkey valido");
@@ -30,7 +32,7 @@ fn perfil_pubkey(propia: &Identidad, peer: &Identidad) -> lumen_nodo_lib::profil
 }
 
 #[test]
-fn auth_mutua_ed25519_sobre_quic_real() {
+fn auth_mutua_ed25519_ml_dsa_sobre_quic_real() {
     let cliente = Identidad::generar();
     let servidor = Identidad::generar();
 
@@ -55,6 +57,8 @@ fn auth_mutua_ed25519_sobre_quic_real() {
         let auth = nodo::auth_config_con_identidad(&p_serv, &servidor)?;
         let mut t = lumen::secure::server_accept_authenticated(Box::new(t), &[], &auth)
             .map_err(|e| format!("auth servidor: {e}"))?;
+        assert!(t.is_pqc(), "el servidor debe negociar KEM híbrido");
+        assert!(t.is_auth_pqc(), "el servidor debe autenticar con ML-DSA");
 
         let mut buf = Vec::new();
         let mut tmp = [0u8; 1024];
@@ -83,6 +87,8 @@ fn auth_mutua_ed25519_sobre_quic_real() {
     let t = ep.connect(&addr).expect("conectar");
     let mut t = lumen::secure::client_connect_authenticated(Box::new(t), &[], &auth)
         .expect("auth cliente sobre quic");
+    assert!(t.is_pqc(), "el cliente debe negociar KEM híbrido");
+    assert!(t.is_auth_pqc(), "el cliente debe autenticar con ML-DSA");
 
     let mut out = vec![0u8; frame::build_size(8)];
     let n = frame::build(frame::TYPE_REQUEST, 0, b"^AUTH=ok", &mut out);

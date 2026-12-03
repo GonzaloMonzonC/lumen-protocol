@@ -10,6 +10,8 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 /// Longitud en hex de una huella SHA-256.
 pub const PIN_HEX_LEN: usize = 64;
+/// Longitud en hex de una clave pública ML-DSA-65 (1952 bytes).
+pub const ML_DSA_PUBLIC_HEX_LEN: usize = 3904;
 
 /// ¿Es una huella SHA-256 en hex (admite ':' como separador)?
 pub fn pin_valido(pin: &str) -> bool {
@@ -157,6 +159,9 @@ pub struct Profile {
     /// handshake se autentica mutuamente con Ed25519; si falta, no hay auth
     /// de aplicación (el pin TLS sigue siendo el único control, si lo hay).
     pub peer_pubkey: Option<String>,
+    /// Clave pública ML-DSA-65 esperada del par (3904 hex), si auth híbrida PQC.
+    /// Si está, el handshake exige y verifica también una firma ML-DSA-65.
+    pub peer_ml_dsa: Option<String>,
     /// Clave pública Ed25519 de la raíz del armador (64 hex). Opcional: sin
     /// ella el nodo se identifica pero no puede probar pertenencia a flota.
     pub raiz_armador: Option<String>,
@@ -209,6 +214,7 @@ pub fn minimal_profile() -> Profile {
         pin: None,
         clave_publica: None,
         peer_pubkey: None,
+        peer_ml_dsa: None,
         raiz_armador: None,
         interface: None,
         grupo: GRUPO_POR_DEFECTO.to_string(),
@@ -294,6 +300,18 @@ impl Profile {
                             "peer_pubkey mal formada: se esperan 64 hex (clave ed25519 del par)"
                                 .into(),
                         ));
+                    }
+                }
+                if let Some(peer_ml) = self.peer_ml_dsa.as_deref() {
+                    let peer_ml = peer_ml.trim();
+                    if !peer_ml.is_empty()
+                        && (peer_ml.len() != ML_DSA_PUBLIC_HEX_LEN
+                            || !peer_ml.chars().all(|c| c.is_ascii_hexdigit()))
+                    {
+                        return Err(ProfileError::Incoherent(format!(
+                            "peer_ml_dsa mal formada: se esperan {ML_DSA_PUBLIC_HEX_LEN} hex \
+                             (clave ML-DSA-65 del par)"
+                        )));
                     }
                 }
             }
@@ -392,6 +410,16 @@ impl Profile {
             w.push(
                 "identity=pubkey sin peer_pubkey: el nodo se identifica al firmar, pero el \
                  handshake NO autentica al par (no hay Ed25519 mutuo)."
+                    .to_string(),
+            );
+        }
+        if self.identity == Identity::Pubkey
+            && !self.peer_pubkey.as_deref().unwrap_or("").is_empty()
+            && self.peer_ml_dsa.as_deref().unwrap_or("").is_empty()
+        {
+            w.push(
+                "identity=pubkey sin peer_ml_dsa: auth solo Ed25519 (clásica). \
+                 Configura peer_ml_dsa para autenticación híbrida PQC."
                     .to_string(),
             );
         }
@@ -519,6 +547,23 @@ impl Profile {
                     Some(v)
                 }
             }
+            "peer_ml_dsa" => {
+                self.peer_ml_dsa = if v.is_empty() || v == "none" {
+                    None
+                } else {
+                    if v.len() != ML_DSA_PUBLIC_HEX_LEN
+                        || !v.chars().all(|c| c.is_ascii_hexdigit())
+                    {
+                        return Err(ProfileError::Unknown {
+                            field: "peer_ml_dsa",
+                            value: format!(
+                                "{v} (se esperan {ML_DSA_PUBLIC_HEX_LEN} hex ML-DSA-65 del par)"
+                            ),
+                        });
+                    }
+                    Some(v)
+                }
+            }
             "raiz_armador" => {
                 self.raiz_armador = if v.is_empty() || v == "none" {
                     None
@@ -575,15 +620,16 @@ impl Profile {
     }
 
     /// Las claves que forman el perfil (para sembrar la PDB).
-    pub const FIELDS: [&'static str; 15] = [
+    pub const FIELDS: [&'static str; 16] = [
         "mode", "role", "discovery", "transport", "identity", "sign", "auth", "storage", "pin",
-        "clave_publica", "peer_pubkey", "raiz_armador", "listen", "interface", "grupo",
+        "clave_publica", "peer_pubkey", "peer_ml_dsa", "raiz_armador", "listen", "interface",
+        "grupo",
     ];
 
     /// Render legible, para el arranque.
     pub fn describe(&self) -> String {
         format!(
-            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} interface={} grupo={} listen={}",
+            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} interface={} grupo={} listen={}",
             self.mode,
             self.role,
             self.discovery,
@@ -593,6 +639,7 @@ impl Profile {
             self.auth,
             self.storage,
             self.peer_pubkey.as_deref().unwrap_or("-"),
+            if self.peer_ml_dsa.is_some() { "presente" } else { "-" },
             self.interface.as_deref().unwrap_or("-"),
             self.grupo,
             self.listen
@@ -789,6 +836,18 @@ mod tests {
     }
 
     #[test]
+    fn peer_ml_dsa_se_valida_y_se_limpia() {
+        let mut p = minimal_profile();
+        let esperado = "a".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN);
+        assert!(p.set_field("peer_ml_dsa", &esperado).is_ok());
+        assert_eq!(p.peer_ml_dsa.as_deref(), Some(esperado.as_str()));
+        assert!(p.set_field("peer_ml_dsa", "no-es-hex").is_err());
+        assert!(p.set_field("peer_ml_dsa", &"a".repeat(64)).is_err());
+        assert!(p.set_field("peer_ml_dsa", "none").is_ok());
+        assert_eq!(p.peer_ml_dsa, None);
+    }
+
+    #[test]
     fn dev_no_puede_escuchar_en_la_red() {
         let mut p = minimal_profile();
         p.auth = Auth::Dev;
@@ -836,6 +895,8 @@ mod tests {
             ("interface", "192.168.1.13"),
             ("grupo", "239.255.77.77:9444"),
             ("clave_publica", &"a".repeat(64)),
+            ("peer_pubkey", &"c".repeat(64)),
+            ("peer_ml_dsa", &"d".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN)),
             ("raiz_armador", &"b".repeat(64)),
         ];
         for (k, v) in casos {

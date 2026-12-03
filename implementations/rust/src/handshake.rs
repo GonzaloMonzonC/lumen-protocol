@@ -19,6 +19,11 @@
 use std::io;
 use std::sync::Arc;
 
+use ml_dsa::{
+    KeyExport, Keypair as MlDsaKeypair, SignatureEncoding as MlDsaSignatureEncoding,
+    Signer as MlDsaSigner,
+};
+
 use crate::frame;
 use crate::hyb128;
 use crate::shm::{RingSide, ShmRegion};
@@ -311,6 +316,8 @@ pub struct EncryptedHandshake {
     pub peer_public_key: [u8; 32],
     /// ¿Se negoció KEM híbrido X25519 + ML-KEM-768?
     pub pqc: bool,
+    /// ¿Se autenticó también con ML-DSA-65 (híbrido Ed25519 + ML-DSA)?
+    pub ml_dsa: bool,
 }
 
 // ── JSON message types ──────────────────────────────────────────────────────
@@ -329,6 +336,9 @@ pub struct ProbeMsg {
     /// Clave pública ML-KEM-768 del cliente (base64), si ofrece KEM híbrido.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kem_pk: Option<String>,
+    /// Clave pública ML-DSA-65 del cliente (3904 hex), si ofrece auth híbrida.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_pk_ml_dsa: Option<String>,
 }
 
 /// PROBE_ACK payload: server capabilities + optional X25519 public key.
@@ -348,6 +358,12 @@ pub struct ProbeAckMsg {
     /// Ciphertext ML-KEM-768 (base64) encapsulado a la clave del cliente.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kem_ct: Option<String>,
+    /// Clave pública ML-DSA-65 del servidor (3904 hex), si auth híbrida.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_pk_ml_dsa: Option<String>,
+    /// Firma ML-DSA-65 del servidor sobre el transcript (6618 hex).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sig_ml_dsa: Option<String>,
 }
 
 // ── Client side ─────────────────────────────────────────────────────────────
@@ -394,6 +410,7 @@ pub fn client_encrypted_handshake(
         pk: pk_b64,
         id_pk: None,
         kem_pk: None,
+        id_pk_ml_dsa: None,
     };
     let probe_json =
         serde_json::to_vec(&probe).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -453,6 +470,7 @@ pub fn client_encrypted_handshake(
                 cipher,
                 peer_public_key: pk_bytes,
                 pqc: false,
+                ml_dsa: false,
             }))
         }
         _ => Ok(None),
@@ -534,6 +552,7 @@ pub fn server_encrypted_handshake(
                         cipher,
                         peer_public_key: pk_bytes,
                         pqc: false,
+                        ml_dsa: false,
                     }),
                     Some(b64),
                 )
@@ -562,6 +581,8 @@ pub fn server_encrypted_handshake(
         id_pk: None,
         sig: None,
         kem_ct: None,
+        id_pk_ml_dsa: None,
+        sig_ml_dsa: None,
     };
     let ack_json =
         serde_json::to_vec(&ack).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -584,6 +605,18 @@ pub struct AuthMsg {
     pub id_pk: String,
     /// Firma Ed25519 sobre el transcript (128 hex).
     pub sig: String,
+    /// Clave pública ML-DSA-65 del cliente (3904 hex), si auth híbrida.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_pk_ml_dsa: Option<String>,
+    /// Firma ML-DSA-65 sobre el transcript (6618 hex).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sig_ml_dsa: Option<String>,
+}
+
+/// Par de claves ML-DSA-65 para la parte post-cuántica de la autenticación.
+pub struct MlDsaAuth {
+    pub signing_key: ml_dsa::SigningKey<ml_dsa::MlDsa65>,
+    pub peer_public: ml_dsa::VerifyingKey<ml_dsa::MlDsa65>,
 }
 
 /// Configuración de autenticación mutua.
@@ -591,9 +624,14 @@ pub struct AuthMsg {
 /// Cada lado aporta su clave de firma Ed25519 y la clave pública **esperada**
 /// del par. Sin una clave esperada no hay autenticación: aceptar la que venga
 /// en el PROBE sería TOFU y un MITM podría presentar la suya.
+///
+/// Si `ml_dsa` está presente, la autenticación es **híbrida**: se exige y se
+/// verifica también una firma ML-DSA-65 sobre el mismo transcript. No hay
+/// downgrade: si un lado lo tiene y el otro no, el handshake falla.
 pub struct AuthConfig {
     pub signing_key: ed25519_dalek::SigningKey,
     pub peer_public: ed25519_dalek::VerifyingKey,
+    pub ml_dsa: Option<MlDsaAuth>,
 }
 
 impl AuthConfig {
@@ -604,7 +642,21 @@ impl AuthConfig {
         Self {
             signing_key,
             peer_public,
+            ml_dsa: None,
         }
+    }
+
+    /// Añade la parte ML-DSA-65: firma propia y clave pública esperada del par.
+    pub fn con_ml_dsa(
+        mut self,
+        signing_key: ml_dsa::SigningKey<ml_dsa::MlDsa65>,
+        peer_public: ml_dsa::VerifyingKey<ml_dsa::MlDsa65>,
+    ) -> Self {
+        self.ml_dsa = Some(MlDsaAuth {
+            signing_key,
+            peer_public,
+        });
+        self
     }
 
     /// Construye la config desde la semilla secreta (32 bytes) y la clave
@@ -613,15 +665,34 @@ impl AuthConfig {
         let signing_key = ed25519_dalek::SigningKey::from_bytes(secret_seed);
         let peer_public = ed25519_dalek::VerifyingKey::from_bytes(peer_public)
             .map_err(|e| format!("clave publica del par invalida: {e}"))?;
-        Ok(Self {
-            signing_key,
-            peer_public,
-        })
+        Ok(Self::new(signing_key, peer_public))
     }
 
     /// Clave pública Ed25519 propia (32 bytes).
     pub fn public_key(&self) -> [u8; 32] {
         self.signing_key.verifying_key().to_bytes()
+    }
+
+    /// Clave pública ML-DSA-65 propia (1952 bytes), si el modo híbrido está activo.
+    pub fn ml_dsa_public_key(&self) -> Option<Vec<u8>> {
+        self.ml_dsa.as_ref().map(|m| {
+            m.signing_key
+                .verifying_key()
+                .to_bytes()
+                .as_slice()
+                .to_vec()
+        })
+    }
+
+    /// Firma ML-DSA-65 del transcript, si el modo híbrido está activo.
+    pub fn firmar_ml_dsa(&self, mensaje: &[u8]) -> Option<Vec<u8>> {
+        self.ml_dsa.as_ref().map(|m| {
+            m.signing_key
+                .sign(mensaje)
+                .to_bytes()
+                .as_slice()
+                .to_vec()
+        })
     }
 }
 
@@ -636,6 +707,10 @@ pub struct ServerAuthHandshake {
     pub transcript: Vec<u8>,
     /// ¿Se negoció KEM híbrido X25519 + ML-KEM-768?
     pub pqc: bool,
+    /// Clave ML-DSA-65 esperada del cliente, si auth híbrida.
+    pub ml_dsa_peer: Option<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>>,
+    /// ¿Se autenticó también con ML-DSA-65?
+    pub ml_dsa: bool,
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -655,6 +730,22 @@ fn hex_decode<const N: usize>(s: &str) -> Result<[u8; N], String> {
     for i in 0..N {
         out[i] = u8::from_str_radix(&limpio[i * 2..i * 2 + 2], 16)
             .map_err(|e| format!("hex invalido en byte {i}: {e}"))?;
+    }
+    Ok(out)
+}
+
+/// Decodifica hex de longitud variable (claves ML-DSA, firmas ML-DSA).
+fn hex_decode_vec(s: &str) -> Result<Vec<u8>, String> {
+    let limpio: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if limpio.len() % 2 != 0 {
+        return Err("hex con longitud impar".into());
+    }
+    let mut out = Vec::with_capacity(limpio.len() / 2);
+    for i in (0..limpio.len()).step_by(2) {
+        out.push(
+            u8::from_str_radix(&limpio[i..i + 2], 16)
+                .map_err(|e| format!("hex invalido en byte {}: {e}", i / 2))?,
+        );
     }
     Ok(out)
 }
@@ -721,6 +812,7 @@ pub fn client_authenticated_handshake(
 
     let keypair = Keypair::generate();
     let client_id = auth.public_key();
+    let ml_dsa_pk = auth.ml_dsa_public_key();
     let kem = crate::kem::generate();
     let kem_pk = crate::kem::ek_bytes(&kem);
 
@@ -734,6 +826,9 @@ pub fn client_authenticated_handshake(
     if !caps.iter().any(|c| c == "kem:x25519mlkem768") {
         caps.push("kem:x25519mlkem768".into());
     }
+    if ml_dsa_pk.is_some() && !caps.iter().any(|c| c == "auth:ml-dsa65") {
+        caps.push("auth:ml-dsa65".into());
+    }
 
     let probe = ProbeMsg {
         v: 1,
@@ -741,6 +836,7 @@ pub fn client_authenticated_handshake(
         pk: Some(base64::engine::general_purpose::STANDARD.encode(keypair.public.as_bytes())),
         id_pk: Some(hex_encode(&client_id)),
         kem_pk: Some(base64::engine::general_purpose::STANDARD.encode(&kem_pk)),
+        id_pk_ml_dsa: ml_dsa_pk.as_ref().map(|p| hex_encode(p)),
     };
     let probe_json =
         serde_json::to_vec(&probe).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -798,6 +894,44 @@ pub fn client_authenticated_handshake(
         ));
     }
 
+    // Auth híbrida: si este nodo tiene ML-DSA, se EXIGE al servidor. Sin
+    // downgrade: un ACK sin ML-DSA cuando lo esperamos es un fallo, no una
+    // invitación a seguir con Ed25519 solo.
+    let ml_dsa_sig: Option<Vec<u8>> = if let Some(ml) = &auth.ml_dsa {
+        if !ack.caps.iter().any(|c| c == "auth:ml-dsa65") {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "el servidor no ofrece ML-DSA; este nodo lo exige",
+            ));
+        }
+        let peer_pk_hex = ack.id_pk_ml_dsa.as_deref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "ACK sin id_pk_ml_dsa")
+        })?;
+        let peer_pk = hex_decode_vec(peer_pk_hex)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        if peer_pk.as_slice() != ml.peer_public.to_bytes().as_slice() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "la identidad ML-DSA del servidor no coincide con la esperada",
+            ));
+        }
+        let sig_hex = ack.sig_ml_dsa.as_deref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "ACK sin firma ML-DSA")
+        })?;
+        Some(hex_decode_vec(sig_hex).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?)
+    } else {
+        if ack.id_pk_ml_dsa.is_some()
+            || ack.sig_ml_dsa.is_some()
+            || ack.caps.iter().any(|c| c == "auth:ml-dsa65")
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "el servidor ofrece ML-DSA pero este nodo no lo tiene configurado",
+            ));
+        }
+        None
+    };
+
     // KEM híbrido: si el servidor lo ofrece, el secreto de sesión mezcla
     // X25519 y ML-KEM-768, y el transcript v2 firma también el material KEM.
     let kem_ct: Option<Vec<u8>> = if ack.caps.iter().any(|c| c == "kem:x25519mlkem768") {
@@ -847,6 +981,18 @@ pub fn client_authenticated_handshake(
             )
         })?;
 
+    // Segunda firma, ML-DSA-65, sobre el MISMO transcript. Ambas deben pasar.
+    if let (Some(ml), Some(sig_bytes)) = (&auth.ml_dsa, &ml_dsa_sig) {
+        let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(sig_bytes.as_slice())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        ml_dsa::Verifier::verify(&ml.peer_public, &transcript, &sig).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "firma ML-DSA del servidor invalida sobre el transcript",
+            )
+        })?;
+    }
+
     if !crate::crypto::Keypair::validate_public_key(&server_eph) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -875,6 +1021,8 @@ pub fn client_authenticated_handshake(
     let auth_msg = AuthMsg {
         id_pk: hex_encode(&client_id),
         sig: hex_encode(&client_sig.to_bytes()),
+        id_pk_ml_dsa: ml_dsa_pk.as_ref().map(|p| hex_encode(p)),
+        sig_ml_dsa: auth.firmar_ml_dsa(&transcript).map(|s| hex_encode(&s)),
     };
     let auth_json =
         serde_json::to_vec(&auth_msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -888,6 +1036,7 @@ pub fn client_authenticated_handshake(
         cipher,
         peer_public_key: server_eph,
         pqc,
+        ml_dsa: ml_dsa_sig.is_some(),
     })
 }
 
@@ -935,6 +1084,40 @@ pub fn server_authenticated_handshake(
             "la identidad del cliente no coincide con la esperada",
         ));
     }
+
+    // Auth híbrida ML-DSA: si este nodo la tiene, exige al cliente. Sin
+    // downgrade: un PROBE sin ML-DSA cuando lo esperamos es un fallo.
+    let ml_dsa_peer: Option<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>> =
+        if let Some(ml) = &auth.ml_dsa {
+            if !probe.caps.iter().any(|c| c == "auth:ml-dsa65") {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "el cliente no ofrece ML-DSA; este nodo lo exige",
+                ));
+            }
+            let pk_hex = probe.id_pk_ml_dsa.as_deref().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "PROBE sin id_pk_ml_dsa")
+            })?;
+            let pk = hex_decode_vec(pk_hex)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            if pk.as_slice() != ml.peer_public.to_bytes().as_slice() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "la identidad ML-DSA del cliente no coincide con la esperada",
+                ));
+            }
+            Some(ml.peer_public.clone())
+        } else {
+            if probe.id_pk_ml_dsa.is_some()
+                || probe.caps.iter().any(|c| c == "auth:ml-dsa65")
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "el cliente pide ML-DSA pero este nodo no lo tiene configurado",
+                ));
+            }
+            None
+        };
 
     let pk_b64 = probe
         .pk
@@ -990,6 +1173,7 @@ pub fn server_authenticated_handshake(
         ),
     };
     let server_sig = auth.signing_key.sign(&transcript);
+    let server_ml_dsa_sig = auth.firmar_ml_dsa(&transcript);
 
     let peer_public = x25519_dalek::PublicKey::from(client_eph);
     let x25519_ss = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
@@ -1010,6 +1194,9 @@ pub fn server_authenticated_handshake(
     if pqc && !ack_caps.iter().any(|c| c == "kem:x25519mlkem768") {
         ack_caps.push("kem:x25519mlkem768".into());
     }
+    if auth.ml_dsa.is_some() && !ack_caps.iter().any(|c| c == "auth:ml-dsa65") {
+        ack_caps.push("auth:ml-dsa65".into());
+    }
     let kem_ct_b64 = kem_material
         .as_ref()
         .map(|(_, ct, _)| base64::engine::general_purpose::STANDARD.encode(ct));
@@ -1020,6 +1207,8 @@ pub fn server_authenticated_handshake(
         id_pk: Some(hex_encode(&server_id)),
         sig: Some(hex_encode(&server_sig.to_bytes())),
         kem_ct: kem_ct_b64,
+        id_pk_ml_dsa: auth.ml_dsa_public_key().map(|p| hex_encode(&p)),
+        sig_ml_dsa: server_ml_dsa_sig.as_ref().map(|s| hex_encode(s)),
     };
     let ack_json =
         serde_json::to_vec(&ack).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -1035,6 +1224,8 @@ pub fn server_authenticated_handshake(
             client_id,
             transcript,
             pqc,
+            ml_dsa_peer,
+            ml_dsa: auth.ml_dsa.is_some(),
         },
         ack_buf,
     ))
@@ -1077,6 +1268,39 @@ pub fn verify_client_auth(
                 "firma del cliente invalida sobre el transcript",
             )
         })?;
+
+    // Segunda firma, ML-DSA-65, sobre el MISMO transcript. Ambas deben pasar.
+    if let Some(expected_ml) = &hs.ml_dsa_peer {
+        let pk_hex = msg.id_pk_ml_dsa.as_deref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "AUTH sin id_pk_ml_dsa")
+        })?;
+        let pk = hex_decode_vec(pk_hex)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        if pk.as_slice() != expected_ml.to_bytes().as_slice() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "identidad ML-DSA del cliente no coincide",
+            ));
+        }
+        let sig_hex = msg.sig_ml_dsa.as_deref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "AUTH sin firma ML-DSA")
+        })?;
+        let sig_bytes = hex_decode_vec(sig_hex)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(sig_bytes.as_slice())
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        ml_dsa::Verifier::verify(expected_ml, &hs.transcript, &sig).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "firma ML-DSA del cliente invalida sobre el transcript",
+            )
+        })?;
+    } else if msg.id_pk_ml_dsa.is_some() || msg.sig_ml_dsa.is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "AUTH con ML-DSA pero este nodo no lo tiene configurado",
+        ));
+    }
     Ok(())
 }
 
@@ -1097,6 +1321,7 @@ mod tests {
             pk: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into()),
             id_pk: None,
             kem_pk: None,
+            id_pk_ml_dsa: None,
         };
         let json = serde_json::to_string(&probe).unwrap();
         assert!(json.contains("encryption"));
