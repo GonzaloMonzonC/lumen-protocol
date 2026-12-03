@@ -38,6 +38,16 @@ use quinn::{
 };
 use tokio::runtime::Runtime;
 
+/// Provider TLS del nodo: **aws-lc-rs con X25519MLKEM768 primero**.
+///
+/// `aws_lc_rs::default_provider()` con la feature `prefer-post-quantum`
+/// (activada en Cargo.toml) pone `X25519MLKEM768` como primer grupo. El
+/// cliente manda un key share híbrido en el ClientHello; si el par no lo
+/// soporta, negocia X25519 clásico (TLS 1.3 no permite “ningún grupo”).
+fn proveedor_tls() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
 #[derive(Debug)]
 struct SkipCertVerifier;
 
@@ -121,7 +131,9 @@ fn workers_quic() -> usize {
 
 pub fn default_server_config() -> io::Result<ServerConfig> {
     let (cert, key) = generate_self_signed_cert(&["lumen.local".to_string()])?;
-    let mut crypto = rustls::ServerConfig::builder()
+    let mut crypto = rustls::ServerConfig::builder_with_provider(proveedor_tls())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("TLS versions: {e}")))?
         .with_no_client_auth()
         .with_single_cert(vec![cert.clone()], key)
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("TLS config: {e}")))?;
@@ -142,7 +154,9 @@ pub fn default_server_config() -> io::Result<ServerConfig> {
 /// El nombre es el contrato: si esto aparece en un camino de producción, es
 /// un bug. Para producción usa [`pinned_client_config`] (`identity=pin`).
 pub fn insecure_client_config() -> io::Result<ClientConfig> {
-    let mut crypto = rustls::ClientConfig::builder()
+    let mut crypto = rustls::ClientConfig::builder_with_provider(proveedor_tls())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("TLS versions: {e}")))?
         .with_root_certificates(rustls::RootCertStore::empty())
         .with_no_client_auth();
     crypto
@@ -247,7 +261,7 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
@@ -261,12 +275,12 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -280,7 +294,9 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
 pub fn pinned_client_config(huella_hex: &str) -> io::Result<ClientConfig> {
     let verifier = PinnedVerifier::from_hex(huella_hex)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    let mut crypto = rustls::ClientConfig::builder()
+    let mut crypto = rustls::ClientConfig::builder_with_provider(proveedor_tls())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("TLS versions: {e}")))?
         .with_root_certificates(rustls::RootCertStore::empty())
         .with_no_client_auth();
     crypto
@@ -319,7 +335,9 @@ pub fn server_with_pin(addr: &str) -> io::Result<(QuicEndpoint, String)> {
     );
     let _guard = runtime.enter();
 
-    let mut crypto = rustls::ServerConfig::builder()
+    let mut crypto = rustls::ServerConfig::builder_with_provider(proveedor_tls())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("TLS versions: {e}")))?
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("TLS config: {e}")))?;
@@ -815,9 +833,66 @@ mod tests {
             .unwrap()
     }
 
+    #[test]
+    fn tls_negocia_x25519mlkem768() {
+        use std::io::Cursor;
+
+        let (cert, key) =
+            generate_self_signed_cert(&["localhost".to_string()]).expect("certificado");
+        let server_config = Arc::new(
+            rustls::ServerConfig::builder_with_provider(proveedor_tls())
+                .with_safe_default_protocol_versions()
+                .expect("versiones TLS")
+                .with_no_client_auth()
+                .with_single_cert(vec![cert], key)
+                .expect("server config"),
+        );
+        let mut client_config = rustls::ClientConfig::builder_with_provider(proveedor_tls())
+            .with_safe_default_protocol_versions()
+            .expect("versiones TLS")
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth();
+        client_config
+            .dangerous()
+            .set_certificate_verifier(Arc::new(SkipCertVerifier));
+
+        let server_name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+        let mut client =
+            rustls::ClientConnection::new(Arc::new(client_config), server_name).unwrap();
+        let mut server = rustls::ServerConnection::new(server_config).unwrap();
+        let mut c2s: Vec<u8> = Vec::new();
+        let mut s2c: Vec<u8> = Vec::new();
+
+        for _ in 0..8 {
+            client.write_tls(&mut c2s).unwrap();
+            if !c2s.is_empty() {
+                server.read_tls(&mut Cursor::new(&c2s)).unwrap();
+                c2s.clear();
+                server.process_new_packets().unwrap();
+            }
+            server.write_tls(&mut s2c).unwrap();
+            if !s2c.is_empty() {
+                client.read_tls(&mut Cursor::new(&s2c)).unwrap();
+                s2c.clear();
+                client.process_new_packets().unwrap();
+            }
+            if !client.is_handshaking() && !server.is_handshaking() {
+                break;
+            }
+        }
+
+        assert!(!client.is_handshaking(), "el handshake TLS no completo");
+        let grupo = client
+            .negotiated_key_exchange_group()
+            .expect("TLS 1.3 debe negociar un grupo");
+        assert_eq!(grupo.name(), rustls::NamedGroup::X25519MLKEM768);
+    }
+
     fn server_config_and_socket() -> (quinn::ServerConfig, std::net::UdpSocket, u16) {
         let (cert, key) = generate_self_signed_cert(&["lumen.local".to_string()]).unwrap();
-        let mut crypto = rustls::ServerConfig::builder()
+        let mut crypto = rustls::ServerConfig::builder_with_provider(proveedor_tls())
+            .with_safe_default_protocol_versions()
+            .expect("versiones TLS")
             .with_no_client_auth()
             .with_single_cert(vec![cert], key)
             .unwrap();
@@ -837,7 +912,9 @@ mod tests {
     }
 
     fn client_config_and_socket() -> (quinn::ClientConfig, std::net::UdpSocket) {
-        let mut crypto = rustls::ClientConfig::builder()
+        let mut crypto = rustls::ClientConfig::builder_with_provider(proveedor_tls())
+            .with_safe_default_protocol_versions()
+            .expect("versiones TLS")
             .with_root_certificates(rustls::RootCertStore::empty())
             .with_no_client_auth();
         crypto
