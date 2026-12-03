@@ -511,6 +511,63 @@ pub fn auth_config_con_identidad(
     id.auth_config(&peer, peer_ml_dsa.as_deref())
 }
 
+/// Construye la auth del hub desde el registro de flota (`^FLOTA`).
+///
+/// Solo entran barcos cuyo certificado verifica contra `raiz_armador` y cuya
+/// clave de registro coincide con la del certificado. Si el barco tiene fila
+/// `ml_dsa`, su peer exige auth híbrida; si no, Ed25519.
+///
+/// Fail-closed: si no queda ningún barco válido, el hub no arranca.
+pub fn auth_config_desde_flota(
+    perfil: &Profile,
+    id: &crate::identidad::Identidad,
+    registro: &crate::host_mvm::RegistroPdb,
+) -> Result<lumen::handshake::AuthConfig, String> {
+    let raiz = perfil
+        .raiz_armador
+        .as_deref()
+        .filter(|r| !r.is_empty())
+        .ok_or_else(|| "auth desde flota requiere raiz_armador".to_string())?;
+
+    let mut peers = Vec::new();
+    for (nombre, barco) in registro.barcos() {
+        let Ok(cert) = crate::identidad::CertificadoFlota::desde_texto(&barco.certificado) else {
+            continue;
+        };
+        if cert.verificar_con_raiz(raiz).is_err() {
+            continue;
+        }
+        if !barco.clave.eq_ignore_ascii_case(&cert.clave_barco) {
+            continue;
+        }
+        let ed_bytes = crate::identidad::hex_a_bytes_publico(&barco.clave)
+            .map_err(|e| format!("barco '{nombre}': clave invalida: {e}"))?;
+        let ed: [u8; 32] = ed_bytes
+            .try_into()
+            .map_err(|_| format!("barco '{nombre}': la clave Ed25519 no son 32 bytes"))?;
+        let ed_vk = ed25519_dalek::VerifyingKey::from_bytes(&ed)
+            .map_err(|e| format!("barco '{nombre}': clave Ed25519 invalida: {e}"))?;
+        let ml_dsa = match barco.ml_dsa.as_deref().filter(|m| !m.trim().is_empty()) {
+            Some(ml_hex) => Some(
+                crate::identidad::ml_dsa_publica_desde_hex(ml_hex)
+                    .map_err(|e| format!("barco '{nombre}': ML-DSA invalida: {e}"))?,
+            ),
+            None => None,
+        };
+        peers.push(lumen::handshake::PeerAuth {
+            ed25519: ed_vk,
+            ml_dsa,
+        });
+    }
+
+    if peers.is_empty() {
+        return Err(
+            "flota: ningun barco con certificado valido contra raiz_armador".to_string(),
+        );
+    }
+    Ok(id.auth_config_multi(peers))
+}
+
 /// Construye la config de auth mutua desde la semilla (camino cliente CLI).
 pub fn auth_config(
     perfil: &Profile,
@@ -697,6 +754,82 @@ mod tests {
         assert!(
             r.frames_grandes > 0,
             "debe registrar que descarto un buffer desmesurado (resumen: {r:?})"
+        );
+    }
+
+    #[test]
+    fn auth_desde_flota_autoriza_barcos_certificados() {
+        use crate::entrada;
+        use crate::identidad::Identidad;
+        use crate::profile::{minimal_profile, Identity, Sign};
+
+        let raiz = Identidad::generar();
+        let b1 = Identidad::generar();
+        let b2 = Identidad::generar();
+        let hub = Identidad::generar();
+
+        let c1 = entrada::alta_de_barco_con_ml_dsa(
+            &raiz,
+            "Armadora",
+            "B1",
+            &b1.clave_publica_hex(),
+            &b1.clave_publica_ml_dsa_hex(),
+        )
+        .expect("certificado B1");
+        let c2 = entrada::alta_de_barco(&raiz, "Armadora", "B2", &b2.clave_publica_hex())
+            .expect("certificado B2");
+
+        let mut reg = crate::host_mvm::RegistroPdb::default();
+        reg.insertar("B1", c1);
+        reg.insertar("B2", c2);
+
+        let mut p = minimal_profile();
+        p.identity = Identity::Pubkey;
+        p.clave_publica = Some(hub.clave_publica_hex());
+        p.raiz_armador = Some(raiz.clave_publica_hex());
+        p.sign = Sign::HashChain;
+
+        let cfg = auth_config_desde_flota(&p, &hub, &reg).expect("auth desde flota");
+        assert_eq!(cfg.peers.len(), 2);
+        assert!(cfg.buscar_peer(&b1.clave_publica()).is_some());
+        assert!(cfg.buscar_peer(&b2.clave_publica()).is_some());
+        assert!(cfg
+            .buscar_peer(&b1.clave_publica())
+            .unwrap()
+            .ml_dsa
+            .is_some());
+        assert!(cfg
+            .buscar_peer(&b2.clave_publica())
+            .unwrap()
+            .ml_dsa
+            .is_none());
+    }
+
+    #[test]
+    fn auth_desde_flota_rechaza_certificado_de_otra_raiz() {
+        use crate::entrada;
+        use crate::identidad::Identidad;
+        use crate::profile::{minimal_profile, Identity, Sign};
+
+        let raiz = Identidad::generar();
+        let otra = Identidad::generar();
+        let barco = Identidad::generar();
+        let hub = Identidad::generar();
+
+        let cert = entrada::alta_de_barco(&otra, "Otra", "B", &barco.clave_publica_hex())
+            .expect("certificado de otra raiz");
+        let mut reg = crate::host_mvm::RegistroPdb::default();
+        reg.insertar("B", cert);
+
+        let mut p = minimal_profile();
+        p.identity = Identity::Pubkey;
+        p.clave_publica = Some(hub.clave_publica_hex());
+        p.raiz_armador = Some(raiz.clave_publica_hex());
+        p.sign = Sign::HashChain;
+
+        assert!(
+            auth_config_desde_flota(&p, &hub, &reg).is_err(),
+            "un certificado de otra raiz no puede autorizar a nadie"
         );
     }
 }

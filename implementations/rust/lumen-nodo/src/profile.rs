@@ -443,11 +443,19 @@ impl Profile {
         let tiene_ml = !self.peer_ml_dsa.as_deref().unwrap_or("").is_empty()
             || !self.peer_ml_dsas.as_deref().unwrap_or("").is_empty();
         if self.identity == Identity::Pubkey && !tiene_peer {
-            w.push(
-                "identity=pubkey sin peer_pubkey/peer_pubkeys: el nodo se identifica al firmar, \
-                 pero el handshake NO autentica al par."
-                    .to_string(),
-            );
+            if self.raiz_armador.as_deref().unwrap_or("").is_empty() {
+                w.push(
+                    "identity=pubkey sin peer_pubkey/peer_pubkeys: el nodo se identifica al \
+                     firmar, pero el handshake NO autentica al par."
+                        .to_string(),
+                );
+            } else {
+                w.push(
+                    "identity=pubkey sin peers explicitos: auth desde ^FLOTA \
+                     (raiz_armador configurada)."
+                        .to_string(),
+                );
+            }
         }
         if self.identity == Identity::Pubkey && tiene_peer && !tiene_ml {
             w.push(

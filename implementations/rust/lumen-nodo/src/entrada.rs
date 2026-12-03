@@ -43,6 +43,8 @@ pub struct BarcoConocido {
     pub clave: String,
     /// Certificado emitido por la raíz del armador.
     pub certificado: String,
+    /// Clave pública ML-DSA-65 del barco (3904 hex), si usa auth híbrida.
+    pub ml_dsa: Option<String>,
 }
 
 /// De dónde se leen los barcos conocidos (la PDB, en el nodo real).
@@ -155,6 +157,7 @@ impl RegistroMemoria {
             BarcoConocido {
                 clave: clave.to_string(),
                 certificado: certificado.to_string(),
+                ml_dsa: None,
             },
         );
     }
@@ -181,7 +184,21 @@ pub fn alta_de_barco(
     Some(BarcoConocido {
         clave: clave_barco.to_string(),
         certificado: cert.a_texto(),
+        ml_dsa: None,
     })
+}
+
+/// Igual que `alta_de_barco`, pero registrando también la clave ML-DSA-65.
+pub fn alta_de_barco_con_ml_dsa(
+    raiz: &Identidad,
+    armador: &str,
+    barco: &str,
+    clave_barco: &str,
+    clave_ml_dsa: &str,
+) -> Option<BarcoConocido> {
+    let mut b = alta_de_barco(raiz, armador, barco, clave_barco)?;
+    b.ml_dsa = Some(clave_ml_dsa.to_string());
+    Some(b)
 }
 
 #[cfg(test)]

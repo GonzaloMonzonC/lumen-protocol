@@ -360,13 +360,27 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
     // una vez: la identidad del nodo no cambia durante la vida del proceso.
     let auth_servidor = if perfil.identity == profile::Identity::Pubkey {
         match firmante.as_ref() {
-            Some(id) => match nodo::auth_config_con_identidad(&perfil, id) {
-                Ok(a) => Some(a),
-                Err(e) => {
-                    eprintln!("NO ARRANCA: {e}");
-                    return ExitCode::from(FALLO_ARRANQUE);
+            Some(id) => {
+                // Precedencia: lista explícita de peers > registro ^FLOTA.
+                let sin_peers_explicitos =
+                    perfil.peer_pubkeys.as_deref().unwrap_or("").trim().is_empty()
+                        && perfil.peer_pubkey.as_deref().unwrap_or("").trim().is_empty();
+                let cfg = if sin_peers_explicitos && perfil.raiz_armador.is_some() {
+                    match registro.as_ref() {
+                        Some(reg) => nodo::auth_config_desde_flota(&perfil, id, reg),
+                        None => nodo::auth_config_con_identidad(&perfil, id),
+                    }
+                } else {
+                    nodo::auth_config_con_identidad(&perfil, id)
+                };
+                match cfg {
+                    Ok(a) => Some(a),
+                    Err(e) => {
+                        eprintln!("NO ARRANCA: {e}");
+                        return ExitCode::from(FALLO_ARRANQUE);
+                    }
                 }
-            },
+            }
             None => None,
         }
     } else {
@@ -624,6 +638,22 @@ fn registrar_barco(destino: &mut host_mvm::DestinoMvm, args: &[String]) -> ExitC
     ) {
         eprintln!("no se pudo escribir el certificado: {e}");
         return ExitCode::from(FALLO_ARRANQUE);
+    }
+
+    if let Some(ml) = valor_de(args, "--ml-dsa") {
+        let ml = ml.trim().to_string();
+        if ml.len() != 3904 || !ml.chars().all(|c| c.is_ascii_hexdigit()) {
+            eprintln!("--ml-dsa mal formada: se esperan 3904 hex (clave ML-DSA-65)");
+            return ExitCode::from(FALLO_ARRANQUE);
+        }
+        if let Err(e) = destino.set(
+            host_mvm::NS_FLOTA,
+            &[barco.clone(), "ml_dsa".into()],
+            &ml,
+        ) {
+            eprintln!("no se pudo escribir la clave ML-DSA: {e}");
+            return ExitCode::from(FALLO_ARRANQUE);
+        }
     }
 
     println!("BARCO REGISTRADO en ^FLOTA");
@@ -893,6 +923,7 @@ fn imprimir_ayuda() {
   --pdb <ruta>            lee el perfil de ^SYS("NET",...) de esa PDB
   --almacen <ruta>        donde guarda el estado (fichero sqlite / dir lmdb)
   --set k=v               override de un campo del perfil (repetible)
+  --registrar-barco       alta local en ^FLOTA: --barco <n> --clave-barco <hex> --certificado <linea> [--ml-dsa <hex>]
   -h, --ayuda             esta ayuda
 
 Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas listen interface grupo
@@ -910,6 +941,8 @@ Valores válidos (solo si el código existe):
   peer_ml_dsa clave ML-DSA-65 (3904 hex) esperada del par; activa auth híbrida PQC
   peer_pubkeys lista de claves Ed25519 autorizadas (64 hex separadas por comas); multi-peer
   peer_ml_dsas lista de claves ML-DSA-65 por peer (3904 hex o none, separadas por comas)
+  raiz_armador clave ed25519 (64 hex) de la raiz; con identity=pubkey y sin peers
+               explicitos, el hub autoriza desde ^FLOTA (certificado + ML-DSA opcional)
   interface   IPv4 local por la que anunciar (requerido si discovery=multicast)
   * = no implementado: el binario lo dice y NO arranca
 

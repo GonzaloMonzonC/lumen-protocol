@@ -184,6 +184,14 @@ impl RegistroPdb {
     pub fn is_empty(&self) -> bool {
         self.barcos.is_empty()
     }
+    /// Todos los barcos del registro, para construir el conjunto de peers.
+    pub fn barcos(&self) -> &std::collections::HashMap<String, crate::entrada::BarcoConocido> {
+        &self.barcos
+    }
+    /// Alta directa (operaciones/tests); en producción se llena desde `^FLOTA`.
+    pub fn insertar(&mut self, nombre: impl Into<String>, barco: crate::entrada::BarcoConocido) {
+        self.barcos.insert(nombre.into(), barco);
+    }
 }
 
 impl crate::entrada::RegistroFlota for RegistroPdb {
@@ -234,6 +242,15 @@ pub fn registro_de_flota(host: &MemoryHost) -> RegistroPdb {
             .ok()
             .flatten()
             .map(|v| v.as_string());
+        let ml_dsa = host
+            .get(
+                NS_FLOTA,
+                &[Subscript::String(nombre.clone()), Subscript::String("ml_dsa".into())],
+            )
+            .ok()
+            .flatten()
+            .map(|v| v.as_string())
+            .filter(|s| !s.trim().is_empty());
 
         if let (Some(clave), Some(cert)) = (clave, cert) {
             if !clave.trim().is_empty() && !cert.trim().is_empty() {
@@ -242,6 +259,7 @@ pub fn registro_de_flota(host: &MemoryHost) -> RegistroPdb {
                     crate::entrada::BarcoConocido {
                         clave: clave.trim().to_string(),
                         certificado: cert.trim().to_string(),
+                        ml_dsa: ml_dsa.map(|m| m.trim().to_string()),
                     },
                 );
             }
