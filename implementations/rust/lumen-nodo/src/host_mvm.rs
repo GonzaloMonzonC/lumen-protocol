@@ -217,6 +217,144 @@ impl crate::cadena::EstadoCadena for DestinoCompartido {
     }
 }
 
+/// Destino **shardeado** por serie: N almacenes independientes.
+///
+/// La muestra y su estado `^CADENA` se enrutan con la misma clave estable
+/// (`ns` + `Serie::etiqueta`), así que caen en el mismo shard y conservan el
+/// orden de esa cadena. Series distintas pueden escribir en paralelo porque
+/// cada shard tiene su propio `Mutex` y su propio motor SQLite/LMDB.
+///
+/// El shard 0 conserva además el registro `^FLOTA` que se leyó al arrancar.
+#[derive(Clone)]
+pub struct DestinoShard {
+    shards: std::sync::Arc<Vec<std::sync::Arc<std::sync::Mutex<DestinoMvm>>>>,
+}
+
+impl DestinoShard {
+    pub fn de_unico(destino: DestinoMvm) -> Self {
+        Self {
+            shards: std::sync::Arc::new(vec![std::sync::Arc::new(std::sync::Mutex::new(destino))]),
+        }
+    }
+
+    /// Abre `n` shards: el 0 recibe el `DestinoMvm` ya abierto (con `^FLOTA`);
+    /// los demás se crean como `<ruta>.shard1..<n-1>`.
+    pub fn abrir(
+        primero: DestinoMvm,
+        ruta: &str,
+        storage: crate::profile::Storage,
+        n: usize,
+        solo_lectura: bool,
+    ) -> Result<Self, String> {
+        if n == 0 {
+            return Err("shards debe ser >= 1".into());
+        }
+        let mut v = Vec::with_capacity(n);
+        v.push(std::sync::Arc::new(std::sync::Mutex::new(primero)));
+        for i in 1..n {
+            let ruta_i = format!("{ruta}.shard{i}");
+            let d = DestinoMvm::abrir(&ruta_i, storage, solo_lectura)
+                .map_err(|e| format!("shard {i} ({ruta_i}): {e}"))?;
+            v.push(std::sync::Arc::new(std::sync::Mutex::new(d)));
+        }
+        Ok(Self {
+            shards: std::sync::Arc::new(v),
+        })
+    }
+
+    /// Shard 0, donde vive `^FLOTA`; se usa al arrancar para leer el registro.
+    pub fn host0(&self) -> std::sync::MutexGuard<'_, DestinoMvm> {
+        self.shards[0].lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Lee un valor enrutando por la serie, como `Leer` en el shard correcto.
+    pub fn leer(&self, ns: &str, subs: &[String]) -> Option<String> {
+        let idx = crate::cadena::Serie::desde_subs(ns, subs)
+            .map(|(s, _)| self.indice_serie(&s))
+            .unwrap_or(0);
+        self.con_shard(idx, |d| d.leer(ns, subs))
+    }
+
+    fn indice_serie(&self, serie: &crate::cadena::Serie) -> usize {
+        // FNV-1a estable (no depende del `Hasher` de la versión de Rust), para
+        // que un reinicio enrute la misma serie al mismo shard.
+        let etiqueta = serie.etiqueta();
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in serie
+            .ns
+            .as_bytes()
+            .iter()
+            .chain(std::iter::once(&0xff))
+            .chain(etiqueta.as_bytes().iter())
+        {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        (h as usize) % self.shards.len()
+    }
+
+    fn con_shard<T>(
+        &self,
+        idx: usize,
+        f: impl FnOnce(&mut DestinoMvm) -> T,
+    ) -> T {
+        let mut g = self.shards[idx].lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut g)
+    }
+}
+
+impl Destino for DestinoShard {
+    fn set(&mut self, ns: &str, subs: &[String], valor: &str) -> Result<usize, String> {
+        // La muestra lleva el número como último subíndice; el estado ^CADENA
+        // va por `guardar`, que enruta con la `Serie` directamente.
+        let idx = crate::cadena::Serie::desde_subs(ns, subs)
+            .map(|(s, _)| self.indice_serie(&s))
+            .unwrap_or(0);
+        self.con_shard(idx, |d| d.set(ns, subs, valor))
+    }
+
+    fn acepta_escrituras(&self) -> bool {
+        self.shards
+            .iter()
+            .all(|s| s.lock().unwrap_or_else(|e| e.into_inner()).acepta_escrituras())
+    }
+}
+
+impl crate::cadena::EstadoCadena for DestinoShard {
+    fn ultima(&self, serie: &crate::cadena::Serie) -> Option<u64> {
+        self.con_shard(self.indice_serie(serie), |d| d.ultima(serie))
+    }
+
+    fn hash_ultimo(&self, serie: &crate::cadena::Serie) -> Option<String> {
+        self.con_shard(self.indice_serie(serie), |d| d.hash_ultimo(serie))
+    }
+
+    fn guardar(
+        &mut self,
+        serie: &crate::cadena::Serie,
+        numero: u64,
+        hash: &str,
+    ) -> Result<(), String> {
+        self.con_shard(self.indice_serie(serie), |d| d.guardar(serie, numero, hash))
+    }
+
+    fn hashes_del_bloque(
+        &self,
+        serie: &crate::cadena::Serie,
+        bloque: u64,
+    ) -> Option<Vec<String>> {
+        self.con_shard(self.indice_serie(serie), |d| d.hashes_del_bloque(serie, bloque))
+    }
+
+    fn guardar_sello(
+        &mut self,
+        serie: &crate::cadena::Serie,
+        sello: &crate::cadena::SelloFirmado,
+    ) -> Result<(), String> {
+        self.con_shard(self.indice_serie(serie), |d| d.guardar_sello(serie, sello))
+    }
+}
+
 /// Registro de flota leído de la PDB.
 ///
 /// Formato: `^FLOTA(<ns>, <barco>, "clave")` = clave pública Ed25519 del barco
@@ -461,6 +599,46 @@ mod tests {
             "subindice cadena: lmdb y sqlite deben coincidir"
         );
         drop(por_lmdb);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sharding_reparte_muestras_y_lee_su_shard() {
+        use crate::destino::Destino as _;
+
+        let base = std::env::temp_dir().join(format!("lumen-nodo-shard-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let ruta = base.join("base.db").to_string_lossy().to_string();
+        let d0 = DestinoMvm::abrir_sqlite(&ruta, false).expect("abrir base");
+        let mut shard = DestinoShard::abrir(
+            d0,
+            &ruta,
+            crate::profile::Storage::Sqlite,
+            4,
+            false,
+        )
+        .expect("abrir shards");
+
+        let mut escritos = Vec::new();
+        for i in 0..20 {
+            let subs = vec!["B".to_string(), format!("lat{i}"), "1".to_string()];
+            let valor = format!("v{i}");
+            shard.set("FLOTA", &subs, &valor).expect("set shard");
+            escritos.push((subs, valor));
+        }
+        for (subs, valor) in &escritos {
+            assert_eq!(
+                shard.leer("FLOTA", subs).as_deref(),
+                Some(valor.as_str()),
+                "el shard debe devolver lo que se escribio"
+            );
+        }
+        for i in 1..4 {
+            assert!(
+                std::path::Path::new(&format!("{ruta}.shard{i}")).exists(),
+                "el shard {i} debe existir"
+            );
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 }

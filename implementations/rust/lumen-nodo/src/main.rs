@@ -218,6 +218,23 @@ fn main() -> ExitCode {
             eprintln!("NO ARRANCA: role=edge no acepta conexiones entrantes");
             return ExitCode::from(PERFIL_INVALIDO);
         }
+        let destino = if perfil.shards <= 1 {
+            host_mvm::DestinoShard::de_unico(destino)
+        } else {
+            match host_mvm::DestinoShard::abrir(
+                destino,
+                &ruta_estado,
+                perfil.storage,
+                perfil.shards,
+                solo_lectura,
+            ) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("NO ARRANCA: {e}");
+                    return ExitCode::from(FALLO_ARRANQUE);
+                }
+            }
+        };
         return escuchar(&perfil, destino, &args);
     }
 
@@ -228,7 +245,7 @@ fn main() -> ExitCode {
 /// Arranca el nodo servidor: escucha y aplica lo que llega.
 fn escuchar(
     perfil: &Profile,
-    mut destino: host_mvm::DestinoMvm,
+    destino: host_mvm::DestinoShard,
     args: &[String],
 ) -> ExitCode {
     let (mut servidor, huella) = match nodo::escuchar(perfil, perfil.pin.as_deref()) {
@@ -349,7 +366,7 @@ fn escuchar(
     // ── Registro de flota (para verificar lo que llega) ──────────
     // Se lee de la PDB al arrancar: ^FLOTA(<ns>,<barco>,"clave") y "certificado".
     let registro = if raiz.is_some() {
-        let r = host_mvm::registro_de_flota(destino.host());
+        let r = host_mvm::registro_de_flota(destino.host0().host());
         println!("FLOTA: {} barcos en el registro", r.len());
         Some(r)
     } else {
@@ -392,9 +409,8 @@ fn escuchar(
     };
 
     // ── Estado compartido entre workers de conexión ──────────────
-    // El destino se serializa por acceso; auth/lectura/verificación van en
-    // paralelo. Las series distintas no comparten cadena.
-    let destino = host_mvm::DestinoCompartido::nuevo(destino);
+    // `DestinoShard` ya lleva un mutex por shard; las series distintas pueden
+    // escribir en paralelo y el shard 0 conserva ^FLOTA.
     let firmante = std::sync::Arc::new(firmante);
     let registro = std::sync::Arc::new(registro);
     let auth_servidor = std::sync::Arc::new(auth_servidor);
@@ -962,7 +978,7 @@ fn imprimir_ayuda() {
   --registrar-barco       alta local en ^FLOTA: --barco <n> --clave-barco <hex> --certificado <linea> [--ml-dsa <hex>]
   -h, --ayuda             esta ayuda
 
-Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas listen interface grupo
+Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas raiz_armador shards listen interface grupo
 Valores válidos (solo si el código existe):
   mode        lan | wan | offline
   role        hub | store | edge
@@ -972,6 +988,7 @@ Valores válidos (solo si el código existe):
   sign        none | hash-chain
   auth        hmac | macaroon | dev
   storage     lmdb | sqlite
+  shards      numero de almacenes independientes (1-64); reparte series por hash
   pin         sha256 hex (64) del certificado del par, si identity=pin
   peer_pubkey clave ed25519 (64 hex) esperada del par; activa auth mutua del handshake
   peer_ml_dsa clave ML-DSA-65 (3904 hex) esperada del par; activa auth híbrida PQC

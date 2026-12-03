@@ -171,6 +171,9 @@ pub struct Profile {
     /// Clave pública Ed25519 de la raíz del armador (64 hex). Opcional: sin
     /// ella el nodo se identifica pero no puede probar pertenencia a flota.
     pub raiz_armador: Option<String>,
+    /// Número de almacenes independientes (shards) para repartir series.
+    /// 1 = un único almacén; >1 = sharding por serie (ver `DestinoShard`).
+    pub shards: usize,
     /// IP local de la tarjeta por la que anunciar (`discovery=multicast`).
     pub interface: Option<String>,
     /// Grupo multicast, `ip:puerto`.
@@ -224,6 +227,7 @@ pub fn minimal_profile() -> Profile {
         peer_pubkeys: None,
         peer_ml_dsas: None,
         raiz_armador: None,
+        shards: 1,
         interface: None,
         grupo: GRUPO_POR_DEFECTO.to_string(),
         listen: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9443)),
@@ -236,6 +240,11 @@ impl Profile {
     /// Esta función es la que impide que el ADR-002 se convierta en papel
     /// mojado. Se llama **antes** de abrir ningún socket.
     pub fn validate(&self) -> Result<(), ProfileError> {
+        if self.shards == 0 || self.shards > 64 {
+            return Err(ProfileError::Incoherent(
+                "shards debe estar entre 1 y 64".into(),
+            ));
+        }
         // ── 1. Nada de valores sin código detrás ──────────────────────
         // Cada brazo corresponde a un "NO IMPLEMENTADO" del ADR-002. Cuando
         // se implemente, se borra su brazo y se añade un test que lo pruebe.
@@ -554,6 +563,13 @@ impl Profile {
                     other => return Err(unknown("storage", other)),
                 }
             }
+            "shards" => {
+                let n: usize = v.parse().map_err(|_| unknown("shards", &v))?;
+                if !(1..=64).contains(&n) {
+                    return Err(unknown("shards", &v));
+                }
+                self.shards = n;
+            }
             "pin" => {
                 if v.is_empty() || v == "none" {
                     self.pin = None;
@@ -725,10 +741,10 @@ impl Profile {
     }
 
     /// Las claves que forman el perfil (para sembrar la PDB).
-    pub const FIELDS: [&'static str; 18] = [
+    pub const FIELDS: [&'static str; 19] = [
         "mode", "role", "discovery", "transport", "identity", "sign", "auth", "storage", "pin",
         "clave_publica", "peer_pubkey", "peer_ml_dsa", "peer_pubkeys", "peer_ml_dsas",
-        "raiz_armador", "listen", "interface", "grupo",
+        "raiz_armador", "shards", "listen", "interface", "grupo",
     ];
 
     /// Render legible, para el arranque.
@@ -741,7 +757,7 @@ impl Profile {
             0
         };
         format!(
-            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} peers={} interface={} grupo={} listen={}",
+            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} peers={} shards={} interface={} grupo={} listen={}",
             self.mode,
             self.role,
             self.discovery,
@@ -753,6 +769,7 @@ impl Profile {
             self.peer_pubkey.as_deref().unwrap_or("-"),
             if self.peer_ml_dsa.is_some() { "presente" } else { "-" },
             n_peers,
+            self.shards,
             self.interface.as_deref().unwrap_or("-"),
             self.grupo,
             self.listen
@@ -1022,6 +1039,17 @@ mod tests {
     }
 
     #[test]
+    fn shards_fuera_de_rango_no_valida() {
+        let mut p = minimal_profile();
+        p.shards = 0;
+        assert!(p.validate().is_err(), "0 shards no vale");
+        p.shards = 65;
+        assert!(p.validate().is_err(), "65 shards supera el maximo");
+        p.shards = 4;
+        assert!(p.validate().is_ok());
+    }
+
+    #[test]
     fn cada_campo_acepta_su_valor_valido() {
         // Un valor válido por campo, el más restrictivo que el código soporta.
         let casos = [
@@ -1043,6 +1071,7 @@ mod tests {
             ("peer_pubkeys", &"e".repeat(64)),
             ("peer_ml_dsas", &"f".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN)),
             ("raiz_armador", &"b".repeat(64)),
+            ("shards", "4"),
         ];
         for (k, v) in casos {
             let mut p = minimal_profile();
