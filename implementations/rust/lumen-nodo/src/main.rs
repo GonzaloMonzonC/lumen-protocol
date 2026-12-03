@@ -428,10 +428,14 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
 
         // ── Aceptar conexiones (con timeout corto para no bloquear
         //    el bucle de anuncios) ──────────────────────────────────
-        match servidor.aceptar_con_timeout(std::time::Duration::from_millis(200)) {
-            Ok(Some(transporte)) => {
+        match servidor.aceptar_conexion_con_timeout(std::time::Duration::from_millis(200)) {
+            Ok(Some(mut transporte)) => {
                 conexiones += 1;
                 println!("--- conexion #{conexiones} aceptada ---");
+                if let Err(e) = transporte.aceptar_stream() {
+                    println!("--- conexion #{conexiones} sin stream: {e} ---");
+                    continue;
+                }
                 let mut transporte: Box<dyn lumen::transport::Transport> =
                     match auth_servidor.as_ref() {
                         Some(auth) => match lumen::secure::server_accept_authenticated(

@@ -562,6 +562,47 @@ impl QuicEndpoint {
         self.runtime.handle().clone()
     }
 
+    /// Acepta una conexión, esperando como mucho `limite`, **sin** esperar
+    /// todavía al primer stream.
+    ///
+    /// Es la variante para servidores concurrentes: el handshake QUIC termina
+    /// y la conexión se puede encolar; `QuicTransport::aceptar_stream` se llama
+    /// después, ya en el worker que la atiende. `aceptar_con_timeout` espera al
+    /// stream y por eso bloquea el bucle de aceptación.
+    pub fn aceptar_conexion_con_timeout(
+        &mut self,
+        limite: std::time::Duration,
+    ) -> io::Result<Option<QuicTransport>> {
+        self.runtime.block_on(async {
+            match tokio::time::timeout(limite, self.endpoint.accept()).await {
+                Err(_) => Ok(None),
+                Ok(None) => Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    "endpoint closed",
+                )),
+                Ok(Some(incoming)) => {
+                    let conn = incoming.await.map_err(|e| {
+                        io::Error::new(
+                            io::ErrorKind::ConnectionRefused,
+                            format!("QUIC handshake failed: {e}"),
+                        )
+                    })?;
+                    Ok(Some(QuicTransport {
+                        send: None,
+                        recv: None,
+                        connection: conn,
+                        _endpoint: self.endpoint.clone(),
+                        _runtime: self.runtime.clone(),
+                        runtime_handle: self.runtime.handle().clone(),
+                        read_buffer: Vec::new(),
+                        read_pos: 0,
+                        read_len: 0,
+                    }))
+                }
+            }
+        })
+    }
+
     /// Acepta una conexión, esperando como mucho `limite`.
     ///
     /// Devuelve `Ok(None)` si no llegó ninguna en ese plazo. Existe para que un
