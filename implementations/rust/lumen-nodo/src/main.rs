@@ -218,7 +218,7 @@ fn main() -> ExitCode {
             eprintln!("NO ARRANCA: role=edge no acepta conexiones entrantes");
             return ExitCode::from(PERFIL_INVALIDO);
         }
-        return escuchar(&perfil, &mut destino, &args);
+        return escuchar(&perfil, destino, &args);
     }
 
     println!("nada que hacer: usa --escuchar, --enviar <addr> \"^NS(k)=v\" o --verificar");
@@ -226,7 +226,11 @@ fn main() -> ExitCode {
 }
 
 /// Arranca el nodo servidor: escucha y aplica lo que llega.
-fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String]) -> ExitCode {
+fn escuchar(
+    perfil: &Profile,
+    mut destino: host_mvm::DestinoMvm,
+    args: &[String],
+) -> ExitCode {
     let (mut servidor, huella) = match nodo::escuchar(perfil, perfil.pin.as_deref()) {
         Ok(x) => x,
         Err(e) => {
@@ -387,6 +391,15 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
         None
     };
 
+    // ── Estado compartido entre workers de conexión ──────────────
+    // El destino se serializa por acceso; auth/lectura/verificación van en
+    // paralelo. Las series distintas no comparten cadena.
+    let destino = host_mvm::DestinoCompartido::nuevo(destino);
+    let firmante = std::sync::Arc::new(firmante);
+    let registro = std::sync::Arc::new(registro);
+    let auth_servidor = std::sync::Arc::new(auth_servidor);
+    let raiz = std::sync::Arc::new(raiz);
+
     loop {
         // ── Anunciar periódicamente y recoger pares ───────────────
         if let Some(ref mut d) = descubrimiento {
@@ -429,44 +442,63 @@ fn escuchar(perfil: &Profile, destino: &mut host_mvm::DestinoMvm, args: &[String
         // ── Aceptar conexiones (con timeout corto para no bloquear
         //    el bucle de anuncios) ──────────────────────────────────
         match servidor.aceptar_conexion_con_timeout(std::time::Duration::from_millis(200)) {
-            Ok(Some(mut transporte)) => {
+            Ok(Some(transporte)) => {
                 conexiones += 1;
-                println!("--- conexion #{conexiones} aceptada ---");
-                if let Err(e) = transporte.aceptar_stream() {
-                    println!("--- conexion #{conexiones} sin stream: {e} ---");
-                    continue;
-                }
-                let mut transporte: Box<dyn lumen::transport::Transport> =
-                    match auth_servidor.as_ref() {
-                        Some(auth) => match lumen::secure::server_accept_authenticated(
-                            Box::new(transporte),
-                            &[],
-                            auth,
-                        ) {
-                            Ok(t) => {
-                                println!(
-                                    "  auth OK (KEM={}, ML-DSA={})",
-                                    t.is_pqc(),
-                                    t.is_auth_pqc()
-                                );
-                                t
-                            }
-                            Err(e) => {
-                                println!(
-                                    "--- conexion #{conexiones} RECHAZADA por auth: {e} ---"
-                                );
-                                continue;
-                            }
-                        },
-                        None => Box::new(transporte),
-                    };
-                let mut log = |s: &str| println!("  {s}");
-                let r = nodo::atender(&mut *transporte, destino, firmar, firmante.as_ref(), registro.as_ref().map(|r| r as &dyn entrada::RegistroFlota), raiz.as_deref(), &mut log);
-                println!(
-                    "--- conexion #{conexiones} cerrada: {} aplicados, {} fallidos, \
-                     {} bytes, motivo: {} ---",
-                    r.frames_aplicados, r.frames_fallidos, r.bytes_entrantes, r.cierre
-                );
+                let n = conexiones;
+                println!("--- conexion #{n} aceptada ---");
+                let destino = destino.clone();
+                let firmante = firmante.clone();
+                let registro = registro.clone();
+                let auth_servidor = auth_servidor.clone();
+                let raiz = raiz.clone();
+                std::thread::spawn(move || {
+                    let mut transporte = transporte;
+                    if let Err(e) = transporte.aceptar_stream() {
+                        println!("--- conexion #{n} sin stream: {e} ---");
+                        return;
+                    }
+                    let mut transporte: Box<dyn lumen::transport::Transport> =
+                        match auth_servidor.as_ref() {
+                            Some(auth) => match lumen::secure::server_accept_authenticated(
+                                Box::new(transporte),
+                                &[],
+                                auth,
+                            ) {
+                                Ok(t) => {
+                                    println!(
+                                        "  auth OK (KEM={}, ML-DSA={})",
+                                        t.is_pqc(),
+                                        t.is_auth_pqc()
+                                    );
+                                    t
+                                }
+                                Err(e) => {
+                                    println!("--- conexion #{n} RECHAZADA por auth: {e} ---");
+                                    return;
+                                }
+                            },
+                            None => Box::new(transporte),
+                        };
+                    let mut destino = destino;
+                    let mut log = |s: &str| println!("  [{n}] {s}");
+                    let r = nodo::atender(
+                        &mut *transporte,
+                        &mut destino,
+                        firmar,
+                        firmante.as_ref().as_ref(),
+                        registro
+                            .as_ref()
+                            .as_ref()
+                            .map(|r| r as &dyn entrada::RegistroFlota),
+                        raiz.as_ref().as_deref(),
+                        &mut log,
+                    );
+                    println!(
+                        "--- conexion #{n} cerrada: {} aplicados, {} fallidos, \
+                         {} bytes, motivo: {} ---",
+                        r.frames_aplicados, r.frames_fallidos, r.bytes_entrantes, r.cierre
+                    );
+                });
             }
             Ok(None) => {}
             Err(e) => {

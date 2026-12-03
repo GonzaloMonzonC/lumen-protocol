@@ -164,6 +164,59 @@ impl crate::cadena::EstadoCadena for DestinoMvm {
     }
 }
 
+/// Destino compartido entre hilos de conexión.
+///
+/// Serializa **cada acceso** al `DestinoMvm` con un mutex. Eso permite que el
+/// handshake, la lectura y la verificación de firma de varias conexiones corran
+/// en paralelo, aunque las escrituras al almacén sigan serializadas por el
+/// motor (SQLite/LMDB tienen un solo escritor).
+///
+/// Para series distintas no hay contención de cadena: cada `^CADENA(ns,serie)`
+/// es independiente. Dos conexiones escribiendo **la misma serie** deben
+/// ordenarse fuera de este wrapper (sharding/afinidad por serie); hoy el nodo
+/// no lo hace y el llamador debe asumirlo.
+#[derive(Clone)]
+pub struct DestinoCompartido(std::sync::Arc<std::sync::Mutex<DestinoMvm>>);
+
+impl DestinoCompartido {
+    pub fn nuevo(destino: DestinoMvm) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(destino)))
+    }
+
+    fn candado(&self) -> std::sync::MutexGuard<'_, DestinoMvm> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Destino for DestinoCompartido {
+    fn set(&mut self, ns: &str, subs: &[String], valor: &str) -> Result<usize, String> {
+        self.candado().set(ns, subs, valor)
+    }
+
+    fn acepta_escrituras(&self) -> bool {
+        self.candado().acepta_escrituras()
+    }
+}
+
+impl crate::cadena::EstadoCadena for DestinoCompartido {
+    fn ultima(&self, serie: &crate::cadena::Serie) -> Option<u64> {
+        self.candado().ultima(serie)
+    }
+
+    fn hash_ultimo(&self, serie: &crate::cadena::Serie) -> Option<String> {
+        self.candado().hash_ultimo(serie)
+    }
+
+    fn guardar(
+        &mut self,
+        serie: &crate::cadena::Serie,
+        numero: u64,
+        hash: &str,
+    ) -> Result<(), String> {
+        self.candado().guardar(serie, numero, hash)
+    }
+}
+
 /// Registro de flota leído de la PDB.
 ///
 /// Formato: `^FLOTA(<ns>, <barco>, "clave")` = clave pública Ed25519 del barco
