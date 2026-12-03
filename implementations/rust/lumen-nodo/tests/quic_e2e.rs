@@ -186,7 +186,7 @@ fn el_barco_manda_su_bitacora_por_quic_y_el_hub_la_verifica() {
 
     let config = lumen::quic::pinned_client_config(&huella).expect("cliente con pin");
     let mut cliente_endpoint =
-        lumen::quic::QuicEndpoint::client_with_config(Some(config)).expect("endpoint cliente");
+        lumen::quic::QuicEndpoint::client_with_config(config).expect("endpoint cliente");
     let transporte = cliente_endpoint.connect(&addr).expect("conectar por QUIC");
     println!("[OK  ] cliente conectado por TLS 1.3");
 

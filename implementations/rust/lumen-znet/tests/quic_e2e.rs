@@ -74,7 +74,7 @@ fn un_mensaje_ddp_viaja_por_quic_de_verdad() {
     thread::sleep(Duration::from_millis(300));
 
     // 3.b Cliente: conecta y manda un mensaje DDP.
-    let mut cliente = QuicEndpoint::client().expect("el cliente QUIC debe crearse");
+    let mut cliente = QuicEndpoint::client_insecure().expect("el cliente QUIC debe crearse");
 
     let mut transporte = cliente
         .connect(&addr_str)

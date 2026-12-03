@@ -194,6 +194,13 @@ mod tests {
     }
 
     #[test]
+    fn comparacion_de_firmas_es_estricta() {
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(!constant_time_eq(b"abc", b"abd"));
+        assert!(!constant_time_eq(b"abc", b"ab"));
+    }
+
+    #[test]
     fn acepta_firma_valida_con_nonce() {
         let key = "clave-de-prueba";
         let ts = now_secs().to_string();

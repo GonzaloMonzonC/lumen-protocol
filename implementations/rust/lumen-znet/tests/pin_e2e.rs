@@ -59,7 +59,7 @@ fn un_nodo_con_pin_solo_acepta_a_quien_tiene_su_huella() {
     thread::sleep(Duration::from_millis(300));
 
     let cfg_buena = pinned_client_config(&huella).expect("config con pin bueno");
-    let mut ep = QuicEndpoint::client_with_config(Some(cfg_buena)).expect("cliente");
+    let mut ep = QuicEndpoint::client_with_config(cfg_buena).expect("cliente");
     let mut transporte = ep
         .connect(&addr)
         .expect("con el pin correcto DEBE conectar");
@@ -102,7 +102,7 @@ fn un_nodo_con_pin_solo_acepta_a_quien_tiene_su_huella() {
     thread::sleep(Duration::from_millis(300));
     let huella_mala = "0".repeat(64);
     let cfg_mala = pinned_client_config(&huella_mala).expect("config con pin malo");
-    let mut ep2 = QuicEndpoint::client_with_config(Some(cfg_mala)).expect("cliente 2");
+    let mut ep2 = QuicEndpoint::client_with_config(cfg_mala).expect("cliente 2");
     let intento = ep2.connect(&addr2);
     assert!(
         intento.is_err(),

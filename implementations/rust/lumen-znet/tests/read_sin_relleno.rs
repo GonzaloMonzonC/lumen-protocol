@@ -56,7 +56,7 @@ fn leer_un_frame_pequeno_no_devuelve_relleno() {
     });
 
     thread::sleep(Duration::from_millis(300));
-    let mut cliente = QuicEndpoint::client().expect("cliente");
+    let mut cliente = QuicEndpoint::client_insecure().expect("cliente");
     let mut t = cliente.connect(&addr).expect("connect");
     t.write_all(CARGA).expect("write");
     t.flush().expect("flush");
@@ -92,7 +92,7 @@ fn dos_lecturas_seguidas_no_reptien_ni_inventan_bytes() {
     });
 
     thread::sleep(Duration::from_millis(300));
-    let mut cliente = QuicEndpoint::client().expect("cliente");
+    let mut cliente = QuicEndpoint::client_insecure().expect("cliente");
     let mut t = cliente.connect(&addr).expect("connect");
     t.write_all(b"ABCD").expect("write 1");
     t.flush().expect("flush");

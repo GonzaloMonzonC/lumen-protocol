@@ -417,9 +417,9 @@ pub fn conectar_como_cliente(perfil: &Profile) -> Result<QuicEndpoint, String> {
                 .as_deref()
                 .ok_or_else(|| "identity=pin sin huella".to_string())?;
             let cfg = pinned_client_config(hex).map_err(|e| format!("pin invalido: {e}"))?;
-            QuicEndpoint::client_with_config(Some(cfg)).map_err(|e| e.to_string())
+            QuicEndpoint::client_with_config(cfg).map_err(|e| e.to_string())
         }
-        Identity::None => QuicEndpoint::client().map_err(|e| e.to_string()),
+        Identity::None => QuicEndpoint::client_insecure().map_err(|e| e.to_string()),
         Identity::Pubkey => Err("identity=pubkey no implementado".into()),
     }
 }

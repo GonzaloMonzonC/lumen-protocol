@@ -188,7 +188,7 @@ fn cinco_barcos_replican_al_mismo_hub_a_la_vez() {
         let nombre = nombre.clone();
         lanzados.push(std::thread::spawn(move || {
             let config = lumen::quic::pinned_client_config(&huella).expect("pin");
-            let mut ep = lumen::quic::QuicEndpoint::client_with_config(Some(config))
+            let mut ep = lumen::quic::QuicEndpoint::client_with_config(config)
                 .expect("endpoint");
             let t = ep.connect(&addr).expect("conectar");
             let mut znet = Znet::new();

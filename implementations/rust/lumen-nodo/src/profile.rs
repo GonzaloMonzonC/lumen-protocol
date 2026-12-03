@@ -300,6 +300,17 @@ impl Profile {
             }
             Identity::None => {}
         }
+
+        // En WAN no se negocia: sin identidad no hay verificación de
+        // certificado, y eso en Internet es un MITM esperando. En LAN se
+        // permite como túnel de desarrollo, pero con aviso (`warnings()`).
+        if self.identity == Identity::None && self.mode == Mode::Wan {
+            return Err(ProfileError::Incoherent(
+                "identity=none en mode=wan: el cliente QUIC acepta CUALQUIER certificado; \
+                 usa identity=pin (huella del par) o quédate en mode=lan/offline"
+                    .into(),
+            ));
+        }
         if self.sign == Sign::HashChain {
             // La cadena vive en ^CADENA; aceptarla por red no tendría sentido
             // y además el propio namespace de estado está protegido.
@@ -707,6 +718,25 @@ mod tests {
             avisos.iter().any(|a| a.contains("CUALQUIER certificado")),
             "debe seguir avisando de identity=none: {avisos:?}"
         );
+    }
+
+    #[test]
+    fn identity_none_en_wan_no_arranca() {
+        let mut p = minimal_profile();
+        p.mode = Mode::Wan;
+        p.listen = Some("0.0.0.0:9443".parse().unwrap());
+        let e = p.validate().unwrap_err();
+        assert!(matches!(e, ProfileError::Incoherent(_)));
+    }
+
+    #[test]
+    fn identity_none_en_lan_arranca_con_aviso() {
+        let p = minimal_profile(); // Lan + None
+        assert!(p.validate().is_ok());
+        assert!(p
+            .warnings()
+            .iter()
+            .any(|w| w.contains("CUALQUIER certificado")));
     }
 
     #[test]

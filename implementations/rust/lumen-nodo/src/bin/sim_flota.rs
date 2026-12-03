@@ -657,7 +657,7 @@ fn reunir(a: &[String]) {
 
     // Conectar al otro nodo, igual que hace un barco.
     let cfg = lumen::quic::pinned_client_config(huella).expect("pin");
-    let mut ep = lumen::quic::QuicEndpoint::client_with_config(Some(cfg)).expect("cliente");
+    let mut ep = lumen::quic::QuicEndpoint::client_with_config(cfg).expect("cliente");
     let t = match ep.connect(addr) {
         Ok(t) => t,
         Err(e) => {
@@ -870,7 +870,7 @@ fn barco(a: &[String]) {
     const VENTANA: usize = 256;
 
     let cfg = lumen::quic::pinned_client_config(huella).expect("pin");
-    let mut ep = lumen::quic::QuicEndpoint::client_with_config(Some(cfg)).expect("cliente");
+    let mut ep = lumen::quic::QuicEndpoint::client_with_config(cfg).expect("cliente");
     let t = ep.connect(addr).expect("conectar al hub");
     let mut znet = Znet::new();
     znet.init();

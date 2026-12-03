@@ -20,13 +20,14 @@
 //!
 //! ## Security Warning
 //!
-//! **The default QUIC client does NOT verify server certificates.**
-//! This is suitable ONLY for local development and testing on trusted
-//! networks.  For production use, provide a `rustls::ClientConfig`
-//! with proper certificate verification via `QuicClient::with_config()`.
+//! **No hay default inseguro.** El cliente QUIC exige una `ClientConfig`
+//! explícita: o [`pinned_client_config`] (huella del par, `identity=pin`) o
+//! [`insecure_client_config`] / [`QuicEndpoint::client_insecure`], cuyo nombre
+//! dice exactamente lo que hace (acepta CUALQUIER certificado, solo
+//! desarrollo/tests).
 //!
-//! The `SkipCertVerifier` is marked `#[deprecated]` and will be
-//! removed in v0.2 in favor of mandatory certificate validation.
+//! `SkipCertVerifier` es privado: no se puede alcanzar sin pasar por una de
+//! esas dos funciones.
 
 use std::io;
 use std::net::SocketAddr;
@@ -136,7 +137,11 @@ pub fn default_server_config() -> io::Result<ServerConfig> {
     Ok(server)
 }
 
-pub fn default_client_config() -> io::Result<ClientConfig> {
+/// Config de cliente QUIC **sin verificación de certificado**.
+///
+/// El nombre es el contrato: si esto aparece en un camino de producción, es
+/// un bug. Para producción usa [`pinned_client_config`] (`identity=pin`).
+pub fn insecure_client_config() -> io::Result<ClientConfig> {
     let mut crypto = rustls::ClientConfig::builder()
         .with_root_certificates(rustls::RootCertStore::empty())
         .with_no_client_auth();
@@ -269,7 +274,7 @@ impl rustls::client::danger::ServerCertVerifier for PinnedVerifier {
 
 /// Config de cliente que verifica el certificado contra un pin.
 ///
-/// A diferencia de `default_client_config()`, aquí un certificado distinto
+/// A diferencia de `insecure_client_config()`, aquí un certificado distinto
 /// hace fallar el handshake. Es el camino que debe usarse cuando
 /// `identity=pin` (ADR-002).
 pub fn pinned_client_config(huella_hex: &str) -> io::Result<ClientConfig> {
@@ -384,14 +389,20 @@ impl QuicEndpoint {
         Ok(Self { endpoint, runtime })
     }
 
-    pub fn client() -> io::Result<Self> {
-        Self::client_with_config(None)
+    /// Cliente QUIC **sin verificación de certificado**. Solo desarrollo/tests.
+    ///
+    /// Equivale a `client_with_config(insecure_client_config())`, pero con un
+    /// nombre que no se puede confundir con el camino bueno.
+    pub fn client_insecure() -> io::Result<Self> {
+        Self::client_with_config(insecure_client_config()?)
     }
 
-    /// Cliente QUIC con una configuración TLS concreta (p.ej. `pinned_client_config`
-    /// para `identity=pin`). Con `None` usa la config por defecto, que **no
-    /// verifica certificados** y solo sirve para desarrollo.
-    pub fn client_with_config(config: Option<ClientConfig>) -> io::Result<Self> {
+    /// Cliente QUIC con una configuración TLS **obligatoria** (p.ej.
+    /// [`pinned_client_config`] para `identity=pin`).
+    ///
+    /// No hay default inseguro a propósito: el llamador elige explícitamente
+    /// entre pin y [`QuicEndpoint::client_insecure`].
+    pub fn client_with_config(config: ClientConfig) -> io::Result<Self> {
         let runtime = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(workers_quic())
@@ -402,10 +413,7 @@ impl QuicEndpoint {
         );
 
         let _guard = runtime.enter();
-        let client_config = match config {
-            Some(c) => c,
-            None => default_client_config()?,
-        };
+        let client_config = config;
         let socket_addr: SocketAddr = "0.0.0.0:0".parse().unwrap();
         let socket = std::net::UdpSocket::bind(socket_addr)
             .map_err(|e| io::Error::new(io::ErrorKind::AddrInUse, format!("UDP bind: {e}")))?;
@@ -632,8 +640,9 @@ pub struct QuicTransport {
 }
 
 impl QuicTransport {
-    pub fn connect(addr: &str) -> io::Result<Self> {
-        let mut endpoint = QuicEndpoint::client()?;
+    /// Conexión QUIC **sin verificación de certificado**. Solo tests.
+    pub fn connect_insecure(addr: &str) -> io::Result<Self> {
+        let mut endpoint = QuicEndpoint::client_insecure()?;
         endpoint.connect(addr)
     }
 
@@ -817,7 +826,7 @@ mod tests {
 
     #[test]
     fn client_config_creates() {
-        assert!(default_client_config().is_ok());
+        assert!(insecure_client_config().is_ok());
     }
 
     #[test]
@@ -1114,7 +1123,7 @@ mod tests_pin {
         let cliente_ok = std::thread::spawn({
             let addr = addr.clone();
             move || -> bool {
-                let mut ep = match QuicEndpoint::client() {
+                let mut ep = match QuicEndpoint::client_insecure() {
                     Ok(e) => e,
                     Err(_) => return false,
                 };
@@ -1140,7 +1149,7 @@ mod tests_pin {
         std::thread::sleep(std::time::Duration::from_millis(300));
         let huella_mala = "0".repeat(64);
         let cfg_malo = pinned_client_config(&huella_mala).expect("config con huella mala");
-        let mut ep2 = QuicEndpoint::client().unwrap();
+        let mut ep2 = QuicEndpoint::client_insecure().unwrap();
         ep2.endpoint.set_default_client_config(cfg_malo);
         let resultado = ep2.connect(&addr2);
         assert!(
