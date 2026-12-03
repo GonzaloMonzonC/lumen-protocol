@@ -70,6 +70,10 @@ pub enum ErrorIdentidad {
     SinRaiz,
     /// La clave del par no está firmada por la raíz configurada.
     NoPerteneceALaFlota { clave: String },
+    /// La flota exige v2 (raíz ML-DSA configurada) y el certificado es v1.
+    CertificadoV1SinMlDsa,
+    /// El certificado es v2 y falta la raíz ML-DSA para verificarlo.
+    RaizMlDsaRequerida,
     /// Texto en hex mal formado.
     HexInvalido(String),
 }
@@ -86,6 +90,14 @@ impl std::fmt::Display for ErrorIdentidad {
             ErrorIdentidad::NoPerteneceALaFlota { clave } => write!(
                 f,
                 "la clave {clave} NO esta firmada por la raiz del armador: no pertenece a esta flota"
+            ),
+            ErrorIdentidad::CertificadoV1SinMlDsa => write!(
+                f,
+                "certificado v1 (solo Ed25519) rechazado: esta flota exige v2 con ML-DSA"
+            ),
+            ErrorIdentidad::RaizMlDsaRequerida => write!(
+                f,
+                "certificado v2 con ML-DSA, pero falta raiz_armador_ml_dsa para verificarlo"
             ),
             ErrorIdentidad::HexInvalido(m) => write!(f, "hex invalido: {m}"),
         }
@@ -328,8 +340,11 @@ pub struct CertificadoFlota {
     pub barco: String,
     /// Clave pública del barco, en hex.
     pub clave_barco: String,
-    /// Firma de la raíz sobre el mensaje canónico.
+    /// Firma de la raíz sobre el mensaje canónico (Ed25519).
     pub firma_raiz: String,
+    /// Firma ML-DSA-65 de la raíz sobre el mismo mensaje canónico.
+    /// `None` = certificado v1 (solo Ed25519).
+    pub firma_ml_dsa_raiz: Option<String>,
 }
 
 impl CertificadoFlota {
@@ -345,15 +360,45 @@ impl CertificadoFlota {
         .into_bytes()
     }
 
-    /// Crea el certificado firmándolo con la clave del armador.
+    /// Mensaje canónico v2 (incluye la versión explícita).
+    pub fn mensaje_canonico_v2(armador: &str, barco: &str, clave_barco_hex: &str) -> Vec<u8> {
+        format!(
+            "LUMEN-FLOTA/v2\narmador:{armador}\nbarco:{barco}\nclave:{clave_barco_hex}"
+        )
+        .into_bytes()
+    }
+
+    /// Crea un certificado v2: la raíz firma con Ed25519 **y** ML-DSA-65.
     pub fn emitir(
         raiz: &Identidad,
         armador: &str,
         barco: &str,
         clave_barco_hex: &str,
     ) -> Result<Self, ErrorIdentidad> {
-        // La clave del barco debe ser una clave Ed25519 válida: si no, se
-        // estaría firmando basura y el error aparecería al conectar.
+        let clave = hex_a_bytes(clave_barco_hex)?;
+        if clave.len() != CLAVE_PUBLICA_LEN {
+            return Err(ErrorIdentidad::ClaveInvalida(format!(
+                "clave del barco de {} bytes, se esperaban {CLAVE_PUBLICA_LEN}",
+                clave.len()
+            )));
+        }
+        let msg = Self::mensaje_canonico_v2(armador, barco, clave_barco_hex);
+        Ok(Self {
+            armador: armador.to_string(),
+            barco: barco.to_string(),
+            clave_barco: clave_barco_hex.to_lowercase(),
+            firma_raiz: raiz.firmar_hex(&msg),
+            firma_ml_dsa_raiz: Some(raiz.firmar_ml_dsa_hex(&msg)),
+        })
+    }
+
+    /// Crea un certificado v1 (solo Ed25519), para compatibilidad/pruebas.
+    pub fn emitir_v1(
+        raiz: &Identidad,
+        armador: &str,
+        barco: &str,
+        clave_barco_hex: &str,
+    ) -> Result<Self, ErrorIdentidad> {
         let clave = hex_a_bytes(clave_barco_hex)?;
         if clave.len() != CLAVE_PUBLICA_LEN {
             return Err(ErrorIdentidad::ClaveInvalida(format!(
@@ -367,29 +412,85 @@ impl CertificadoFlota {
             barco: barco.to_string(),
             clave_barco: clave_barco_hex.to_lowercase(),
             firma_raiz: raiz.firmar_hex(&msg),
+            firma_ml_dsa_raiz: None,
         })
     }
 
-    /// Verifica que este certificado lo emitió la raíz dada.
+    /// Verifica solo la firma Ed25519 de la raíz.
+    ///
+    /// Para un certificado v2 esto **no** comprueba la firma ML-DSA; usa
+    /// `verificar_con_raiz_completa` en cualquier camino de seguridad.
     pub fn verificar_con_raiz(&self, raiz_clave_publica_hex: &str) -> Result<(), ErrorIdentidad> {
-        let msg = Self::mensaje_canonico(&self.armador, &self.barco, &self.clave_barco);
+        let msg = if self.firma_ml_dsa_raiz.is_some() {
+            Self::mensaje_canonico_v2(&self.armador, &self.barco, &self.clave_barco)
+        } else {
+            Self::mensaje_canonico(&self.armador, &self.barco, &self.clave_barco)
+        };
         verificar_hex(raiz_clave_publica_hex, &msg, &self.firma_raiz)
             .map_err(|_| ErrorIdentidad::NoPerteneceALaFlota {
                 clave: self.clave_barco.clone(),
             })
     }
 
-    /// Serializa a texto plano `armador|barco|clave|firma` (legible en M).
-    pub fn a_texto(&self) -> String {
-        format!(
-            "{}|{}|{}|{}",
-            self.armador, self.barco, self.clave_barco, self.firma_raiz
-        )
+    /// Verificación completa: Ed25519 + ML-DSA-65 cuando el certificado es v2.
+    ///
+    /// - v1 + raíz ML-DSA configurada → se rechaza (no hay downgrade).
+    /// - v2 sin raíz ML-DSA → se rechaza (no se puede comprobar la firma PQC).
+    /// - v2 + raíz ML-DSA → se comprueban **ambas** firmas.
+    pub fn verificar_con_raiz_completa(
+        &self,
+        raiz_clave_publica_hex: &str,
+        raiz_ml_dsa_hex: Option<&str>,
+    ) -> Result<(), ErrorIdentidad> {
+        match (&self.firma_ml_dsa_raiz, raiz_ml_dsa_hex) {
+            (None, Some(_)) => Err(ErrorIdentidad::CertificadoV1SinMlDsa),
+            (None, None) => self.verificar_con_raiz(raiz_clave_publica_hex),
+            (Some(_), None) => Err(ErrorIdentidad::RaizMlDsaRequerida),
+            (Some(firma_ml), Some(root_ml)) => {
+                self.verificar_con_raiz(raiz_clave_publica_hex)?;
+                let msg =
+                    Self::mensaje_canonico_v2(&self.armador, &self.barco, &self.clave_barco);
+                verificar_ml_dsa_hex(root_ml, &msg, firma_ml)
+                    .map_err(|_| ErrorIdentidad::FirmaNoVerifica)
+            }
+        }
     }
 
-    /// Parsea el texto plano.
+    /// Serializa a texto plano. v2 lleva prefijo y cinco campos tras él;
+    /// v1 conserva `armador|barco|clave|firma`.
+    pub fn a_texto(&self) -> String {
+        match &self.firma_ml_dsa_raiz {
+            Some(ml) => format!(
+                "LUMEN-FLOTA/v2|{}|{}|{}|{}|{}",
+                self.armador, self.barco, self.clave_barco, self.firma_raiz, ml
+            ),
+            None => format!(
+                "{}|{}|{}|{}",
+                self.armador, self.barco, self.clave_barco, self.firma_raiz
+            ),
+        }
+    }
+
+    /// Parsea v1 (4 campos) o v2 (`LUMEN-FLOTA/v2|` + 5 campos).
     pub fn desde_texto(texto: &str) -> Result<Self, ErrorIdentidad> {
-        let c: Vec<&str> = texto.trim().split('|').collect();
+        let texto = texto.trim();
+        if let Some(resto) = texto.strip_prefix("LUMEN-FLOTA/v2|") {
+            let c: Vec<&str> = resto.split('|').collect();
+            if c.len() != 5 {
+                return Err(ErrorIdentidad::FirmaInvalida(format!(
+                    "certificado v2 con {} campos, se esperaban 5",
+                    c.len()
+                )));
+            }
+            return Ok(Self {
+                armador: c[0].to_string(),
+                barco: c[1].to_string(),
+                clave_barco: c[2].to_string(),
+                firma_raiz: c[3].to_string(),
+                firma_ml_dsa_raiz: Some(c[4].to_string()),
+            });
+        }
+        let c: Vec<&str> = texto.split('|').collect();
         if c.len() != 4 {
             return Err(ErrorIdentidad::FirmaInvalida(format!(
                 "certificado con {} campos, se esperaban 4",
@@ -401,6 +502,7 @@ impl CertificadoFlota {
             barco: c[1].to_string(),
             clave_barco: c[2].to_string(),
             firma_raiz: c[3].to_string(),
+            firma_ml_dsa_raiz: None,
         })
     }
 }
@@ -419,6 +521,18 @@ pub fn verificar_miembro(
     // 1. ¿La raíz del armador emitió este certificado?
     certificado.verificar_con_raiz(raiz_clave_publica_hex)?;
     // 2. ¿Esta firma la hizo la clave de ese certificado?
+    verificar_hex(&certificado.clave_barco, mensaje, firma_hex)
+}
+
+/// Variante completa: exige también la firma ML-DSA de la raíz en certificados v2.
+pub fn verificar_miembro_completa(
+    certificado: &CertificadoFlota,
+    raiz_clave_publica_hex: &str,
+    raiz_ml_dsa_hex: Option<&str>,
+    mensaje: &[u8],
+    firma_hex: &str,
+) -> Result<(), ErrorIdentidad> {
+    certificado.verificar_con_raiz_completa(raiz_clave_publica_hex, raiz_ml_dsa_hex)?;
     verificar_hex(&certificado.clave_barco, mensaje, firma_hex)
 }
 
@@ -692,5 +806,81 @@ mod tests {
             verificar_miembro(&cert, &raiz.clave_publica_hex(), msg, &firma),
             Err(ErrorIdentidad::NoPerteneceALaFlota { .. })
         ));
+    }
+
+    #[test]
+    fn certificado_v2_verifica_ed_y_ml_dsa() {
+        let raiz = Identidad::generar();
+        let barco = Identidad::generar();
+        let cert =
+            CertificadoFlota::emitir(&raiz, "Armadora", "B-2", &barco.clave_publica_hex()).unwrap();
+        assert!(cert.firma_ml_dsa_raiz.is_some());
+        assert!(cert
+            .verificar_con_raiz_completa(
+                &raiz.clave_publica_hex(),
+                Some(&raiz.clave_publica_ml_dsa_hex())
+            )
+            .is_ok());
+    }
+
+    #[test]
+    fn certificado_v2_sin_raiz_ml_se_rechaza() {
+        let raiz = Identidad::generar();
+        let barco = Identidad::generar();
+        let cert =
+            CertificadoFlota::emitir(&raiz, "Armadora", "B-2", &barco.clave_publica_hex()).unwrap();
+        assert_eq!(
+            cert.verificar_con_raiz_completa(&raiz.clave_publica_hex(), None)
+                .unwrap_err(),
+            ErrorIdentidad::RaizMlDsaRequerida
+        );
+    }
+
+    #[test]
+    fn certificado_v1_se_rechaza_si_la_flota_exige_ml_dsa() {
+        let raiz = Identidad::generar();
+        let barco = Identidad::generar();
+        let cert =
+            CertificadoFlota::emitir_v1(&raiz, "Armadora", "B-2", &barco.clave_publica_hex())
+                .unwrap();
+        assert_eq!(
+            cert.verificar_con_raiz_completa(
+                &raiz.clave_publica_hex(),
+                Some(&raiz.clave_publica_ml_dsa_hex())
+            )
+            .unwrap_err(),
+            ErrorIdentidad::CertificadoV1SinMlDsa
+        );
+    }
+
+    #[test]
+    fn certificado_v2_con_firma_ml_manipulada_se_rechaza() {
+        let raiz = Identidad::generar();
+        let barco = Identidad::generar();
+        let mut cert =
+            CertificadoFlota::emitir(&raiz, "Armadora", "B-2", &barco.clave_publica_hex()).unwrap();
+        let mut f = cert.firma_ml_dsa_raiz.take().unwrap();
+        let primero = f.remove(0);
+        f.insert(0, if primero == '0' { '1' } else { '0' });
+        cert.firma_ml_dsa_raiz = Some(f);
+        assert_eq!(
+            cert.verificar_con_raiz_completa(
+                &raiz.clave_publica_hex(),
+                Some(&raiz.clave_publica_ml_dsa_hex())
+            )
+            .unwrap_err(),
+            ErrorIdentidad::FirmaNoVerifica
+        );
+    }
+
+    #[test]
+    fn certificado_v2_ida_y_vuelta_por_texto() {
+        let raiz = Identidad::generar();
+        let barco = Identidad::generar();
+        let cert =
+            CertificadoFlota::emitir(&raiz, "Armadora", "B-2", &barco.clave_publica_hex()).unwrap();
+        let texto = cert.a_texto();
+        assert!(texto.starts_with("LUMEN-FLOTA/v2|"));
+        assert_eq!(CertificadoFlota::desde_texto(&texto).unwrap(), cert);
     }
 }

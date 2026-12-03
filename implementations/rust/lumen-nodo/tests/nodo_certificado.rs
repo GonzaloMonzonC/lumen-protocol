@@ -41,6 +41,7 @@ fn el_nodo_acepta_el_certificado_y_dice_de_quien_es() {
         None,
         None,
         Some(&raiz),
+        Some(&armador.clave_publica_ml_dsa_hex()),
         &mut |s: &str| lineas.push(s.to_string()),
     );
 
@@ -72,6 +73,7 @@ fn un_certificado_de_otra_raiz_se_rechaza() {
     let resp = nodo::procesar(
         tipo, &payload, &mut host, false, None, None,
         Some(&raiz),
+        Some(&armador.clave_publica_ml_dsa_hex()),
         &mut |s: &str| lineas.push(s.to_string()),
     );
 
@@ -101,6 +103,7 @@ fn sin_raiz_configurada_el_certificado_no_se_acepta() {
     let _ = nodo::procesar(
         tipo, &payload, &mut host, false, None, None,
         None, // sin raiz
+        None,
         &mut |s: &str| lineas.push(s.to_string()),
     );
 

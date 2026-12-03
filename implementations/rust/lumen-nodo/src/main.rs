@@ -448,6 +448,7 @@ fn escuchar(
     let registro = std::sync::Arc::new(registro);
     let auth_servidor = std::sync::Arc::new(auth_servidor);
     let raiz = std::sync::Arc::new(raiz);
+    let raiz_ml = std::sync::Arc::new(perfil.raiz_armador_ml_dsa.clone());
 
     loop {
         // ── Anunciar periódicamente y recoger pares ───────────────
@@ -500,6 +501,7 @@ fn escuchar(
                 let registro = registro.clone();
                 let auth_servidor = auth_servidor.clone();
                 let raiz = raiz.clone();
+                let raiz_ml = raiz_ml.clone();
                 std::thread::spawn(move || {
                     let mut transporte = transporte;
                     if let Err(e) = transporte.aceptar_stream() {
@@ -540,6 +542,7 @@ fn escuchar(
                             .as_ref()
                             .map(|r| r as &dyn entrada::RegistroFlota),
                         raiz.as_ref().as_deref(),
+                        raiz_ml.as_ref().as_deref(),
                         &mut log,
                     );
                     println!(
@@ -588,12 +591,20 @@ fn nueva_identidad() -> ExitCode {
 /// Genera una raíz de armador (una identidad más, pero con otro uso).
 fn nueva_raiz() -> ExitCode {
     let raiz = identidad::Identidad::generar();
-    println!("RAIZ DE ARMADOR (Ed25519)");
-    println!("clave_publica: {}", raiz.clave_publica_hex());
-    println!("semilla:       {}", raiz.semilla_hex());
+    println!("RAIZ DE ARMADOR (Ed25519 + ML-DSA-65)");
+    println!("clave_publica:        {}", raiz.clave_publica_hex());
+    println!("clave_publica_ml_dsa: {}", raiz.clave_publica_ml_dsa_hex());
+    println!("semilla:              {}", raiz.semilla_hex());
     println!();
-    println!("  reparte la clave_publica a tus barcos:");
-    println!("  ^SYS(\"NET\",\"raiz_armador\")=\"{}\"", raiz.clave_publica_hex());
+    println!("  reparte las claves publicas a tus barcos:");
+    println!(
+        "  ^SYS(\"NET\",\"raiz_armador\")=\"{}\"",
+        raiz.clave_publica_hex()
+    );
+    println!(
+        "  ^SYS(\"NET\",\"raiz_armador_ml_dsa\")=\"{}\"",
+        raiz.clave_publica_ml_dsa_hex()
+    );
     println!();
     println!("AVISO: la semilla de la raiz es SECRETA y es la llave de toda la flota.");
     println!("       Guardala offline. Si se filtra, hay que reemitir TODOS los");
@@ -656,12 +667,20 @@ fn verificar_certificado_cli(_ruta: &str, args: &[String]) -> ExitCode {
             return ExitCode::from(FALLO_ARRANQUE);
         }
     };
-    match cert.verificar_con_raiz(&raiz) {
+    let raiz_ml = valor_de(args, "--raiz-armador-ml-dsa");
+    let comprobacion = match raiz_ml.as_deref() {
+        Some(ml) => cert.verificar_con_raiz_completa(&raiz, Some(ml)),
+        None => cert.verificar_con_raiz(&raiz),
+    };
+    match comprobacion {
         Ok(()) => {
             println!("CERTIFICADO VALIDO");
             println!("  armador: {}", cert.armador);
             println!("  barco:   {}", cert.barco);
             println!("  clave:   {}", cert.clave_barco);
+            if cert.firma_ml_dsa_raiz.is_some() && raiz_ml.is_none() {
+                println!("  AVISO: certificado v2; pase --raiz-armador-ml-dsa para verificar la firma ML-DSA");
+            }
             ExitCode::from(OK)
         }
         Err(e) => {
@@ -1034,7 +1053,7 @@ fn imprimir_ayuda() {
   --registrar-barco       alta local en ^FLOTA: --barco <n> --clave-barco <hex> --certificado <linea> [--ml-dsa <hex>]
   -h, --ayuda             esta ayuda
 
-Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas raiz_armador shards lmdb_nosync listen interface grupo
+Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas raiz_armador raiz_armador_ml_dsa shards lmdb_nosync listen interface grupo
 Valores válidos (solo si el código existe):
   mode        lan | wan | offline
   role        hub | store | edge

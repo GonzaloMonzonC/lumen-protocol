@@ -171,6 +171,9 @@ pub struct Profile {
     /// Clave pública Ed25519 de la raíz del armador (64 hex). Opcional: sin
     /// ella el nodo se identifica pero no puede probar pertenencia a flota.
     pub raiz_armador: Option<String>,
+    /// Clave pública ML-DSA-65 de la raíz (3904 hex). Si está, la flota exige
+    /// certificados v2 y se rechazan los v1 (sin downgrade).
+    pub raiz_armador_ml_dsa: Option<String>,
     /// Número de almacenes independientes (shards) para repartir series.
     /// 1 = un único almacén; >1 = sharding por serie (ver `DestinoShard`).
     pub shards: usize,
@@ -230,6 +233,7 @@ pub fn minimal_profile() -> Profile {
         peer_pubkeys: None,
         peer_ml_dsas: None,
         raiz_armador: None,
+        raiz_armador_ml_dsa: None,
         shards: 1,
         lmdb_nosync: false,
         interface: None,
@@ -309,6 +313,24 @@ impl Profile {
                     {
                         return Err(ProfileError::Incoherent(
                             "raiz_armador mal formada: se esperan 64 hex (clave ed25519)".into(),
+                        ));
+                    }
+                }
+                if let Some(raiz_ml) = self.raiz_armador_ml_dsa.as_deref() {
+                    let raiz_ml = raiz_ml.trim();
+                    if raiz_ml.is_empty() {
+                        // none/empty ya se normaliza a None en set_field.
+                    } else if raiz_ml.len() != 3904
+                        || !raiz_ml.chars().all(|c| c.is_ascii_hexdigit())
+                    {
+                        return Err(ProfileError::Incoherent(
+                            "raiz_armador_ml_dsa mal formada: se esperan 3904 hex ml-dsa-65"
+                                .into(),
+                        ));
+                    }
+                    if self.raiz_armador.is_none() {
+                        return Err(ProfileError::Incoherent(
+                            "raiz_armador_ml_dsa sin raiz_armador ed25519".into(),
                         ));
                     }
                 }
@@ -489,6 +511,13 @@ impl Profile {
             w.push(
                 "lmdb_nosync=true: LMDB sin fsync; solo benchmarks/tests. Una caida del \
                  sistema puede perder las ultimas escrituras."
+                    .to_string(),
+            );
+        }
+        if self.raiz_armador.is_some() && self.raiz_armador_ml_dsa.is_none() {
+            w.push(
+                "flota solo v1 (Ed25519): configura raiz_armador_ml_dsa y reemite \
+                 certificados v2 para proteger la pertenencia con ML-DSA."
                     .to_string(),
             );
         }
@@ -716,6 +745,19 @@ impl Profile {
                     Some(v)
                 }
             }
+            "raiz_armador_ml_dsa" => {
+                self.raiz_armador_ml_dsa = if v.is_empty() || v == "none" {
+                    None
+                } else {
+                    if v.len() != 3904 || !v.chars().all(|c| c.is_ascii_hexdigit()) {
+                        return Err(ProfileError::Unknown {
+                            field: "raiz_armador_ml_dsa",
+                            value: format!("{v} (se esperan 3904 hex ml-dsa-65)"),
+                        });
+                    }
+                    Some(v)
+                }
+            }
             "interface" => {
                 self.interface = if v.is_empty() || v == "none" {
                     None
@@ -759,10 +801,11 @@ impl Profile {
     }
 
     /// Las claves que forman el perfil (para sembrar la PDB).
-    pub const FIELDS: [&'static str; 20] = [
+    pub const FIELDS: [&'static str; 21] = [
         "mode", "role", "discovery", "transport", "identity", "sign", "auth", "storage", "pin",
         "clave_publica", "peer_pubkey", "peer_ml_dsa", "peer_pubkeys", "peer_ml_dsas",
-        "raiz_armador", "shards", "lmdb_nosync", "listen", "interface", "grupo",
+        "raiz_armador", "raiz_armador_ml_dsa", "shards", "lmdb_nosync", "listen", "interface",
+        "grupo",
     ];
 
     /// Render legible, para el arranque.
@@ -775,7 +818,7 @@ impl Profile {
             0
         };
         format!(
-            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} peers={} shards={} lmdb_nosync={} interface={} grupo={} listen={}",
+            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} peers={} shards={} lmdb_nosync={} raiz_ml_dsa={} interface={} grupo={} listen={}",
             self.mode,
             self.role,
             self.discovery,
@@ -789,6 +832,7 @@ impl Profile {
             n_peers,
             self.shards,
             self.lmdb_nosync,
+            if self.raiz_armador_ml_dsa.is_some() { "presente" } else { "-" },
             self.interface.as_deref().unwrap_or("-"),
             self.grupo,
             self.listen
@@ -1090,6 +1134,10 @@ mod tests {
             ("peer_pubkeys", &"e".repeat(64)),
             ("peer_ml_dsas", &"f".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN)),
             ("raiz_armador", &"b".repeat(64)),
+            (
+                "raiz_armador_ml_dsa",
+                &"9".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN),
+            ),
             ("shards", "4"),
             ("lmdb_nosync", "true"),
         ];

@@ -87,6 +87,41 @@ pub fn verificar_entrada(
     registro: &dyn RegistroFlota,
     raiz_armador: &str,
 ) -> EntradaVerificada {
+    verificar_entrada_base(barco, ns, serie, muestras, registro, raiz_armador, None, false)
+}
+
+/// Variante estricta: en certificados v2 exige también la firma ML-DSA de la raíz.
+pub fn verificar_entrada_con_ml(
+    barco: &str,
+    ns: &str,
+    serie: &[String],
+    muestras: &[(u64, String)],
+    registro: &dyn RegistroFlota,
+    raiz_armador: &str,
+    raiz_ml_dsa: Option<&str>,
+) -> EntradaVerificada {
+    verificar_entrada_base(
+        barco,
+        ns,
+        serie,
+        muestras,
+        registro,
+        raiz_armador,
+        raiz_ml_dsa,
+        true,
+    )
+}
+
+fn verificar_entrada_base(
+    barco: &str,
+    ns: &str,
+    serie: &[String],
+    muestras: &[(u64, String)],
+    registro: &dyn RegistroFlota,
+    raiz_armador: &str,
+    raiz_ml_dsa: Option<&str>,
+    completa: bool,
+) -> EntradaVerificada {
     let mut out = EntradaVerificada {
         aceptadas: Vec::new(),
         firmas_ok: 0,
@@ -108,7 +143,12 @@ pub fn verificar_entrada(
         )));
         return out;
     };
-    if let Err(e) = cert.verificar_con_raiz(raiz_armador) {
+    let comprobacion = if completa {
+        cert.verificar_con_raiz_completa(raiz_armador, raiz_ml_dsa)
+    } else {
+        cert.verificar_con_raiz(raiz_armador)
+    };
+    if let Err(e) = comprobacion {
         out.problema = Some(ErrorCadena::MuestraIlegible(format!(
             "'{barco}' no pertenece a esta flota: {e}"
         )));

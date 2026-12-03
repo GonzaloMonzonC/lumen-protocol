@@ -51,6 +51,7 @@ pub fn atender<T: Transport + ?Sized, D: Destino + crate::cadena::EstadoCadena>(
     firmante: Option<&crate::identidad::Identidad>,
     registro: Option<&dyn crate::entrada::RegistroFlota>,
     perfil_raiz: Option<&str>,
+    perfil_raiz_ml: Option<&str>,
     log: &mut dyn FnMut(&str),
 ) -> ResumenConexion {
     let mut resumen = ResumenConexion::default();
@@ -106,7 +107,7 @@ pub fn atender<T: Transport + ?Sized, D: Destino + crate::cadena::EstadoCadena>(
             let payload = frame.payload.to_vec();
             buf.drain(..consumed);
 
-            let respuesta = procesar(tipo, &payload, destino, encadenar, firmante, registro, perfil_raiz, log);
+            let respuesta = procesar(tipo, &payload, destino, encadenar, firmante, registro, perfil_raiz, perfil_raiz_ml, log);
             resumen.frames_aplicados += 1;
 
             let (ft, fl, p) = ddp_to_frame(&respuesta);
@@ -131,6 +132,7 @@ pub fn procesar<D: Destino + crate::cadena::EstadoCadena>(
     firmante: Option<&crate::identidad::Identidad>,
     registro: Option<&dyn crate::entrada::RegistroFlota>,
     perfil_raiz: Option<&str>,
+    perfil_raiz_ml: Option<&str>,
     log: &mut dyn FnMut(&str),
 ) -> DdpMessage {
     // El frame LUMEN lleva su propio tipo; el DDP va dentro. Si no es DATA,
@@ -168,7 +170,7 @@ pub fn procesar<D: Destino + crate::cadena::EstadoCadena>(
                          raiz de armador: no puede verificar la pertenencia"
                             .into(),
                     )),
-                    Some(raiz) => match cert.verificar_con_raiz(raiz) {
+                    Some(raiz) => match cert.verificar_con_raiz_completa(raiz, perfil_raiz_ml) {
                         Ok(()) => {
                             log(&format!(
                                 "certificado OK: barco '{}' del armador '{}'",
@@ -191,9 +193,9 @@ pub fn procesar<D: Destino + crate::cadena::EstadoCadena>(
             }
 
             let resultado = if msg.body.first() == Some(&b'^') {
-                aplicar_payload_con(&msg.body, destino, encadenar, firmante, registro, perfil_raiz, log)
+                aplicar_payload_con(&msg.body, destino, encadenar, firmante, registro, perfil_raiz, perfil_raiz_ml, log)
             } else {
-                aplicar_muestra_recibida(&msg.body, destino, registro, perfil_raiz, log)
+                aplicar_muestra_recibida(&msg.body, destino, registro, perfil_raiz, perfil_raiz_ml, log)
             };
 
             match resultado {
@@ -236,6 +238,7 @@ fn aplicar_muestra_recibida<D: Destino + crate::cadena::EstadoCadena>(
     destino: &mut D,
     registro: Option<&dyn crate::entrada::RegistroFlota>,
     perfil_raiz: Option<&str>,
+    perfil_raiz_ml: Option<&str>,
     log: &mut dyn FnMut(&str),
 ) -> Result<Aplicado, ErrorAplicar> {
     let texto = std::str::from_utf8(body)
@@ -278,13 +281,14 @@ fn aplicar_muestra_recibida<D: Destino + crate::cadena::EstadoCadena>(
         return Err(ErrorAplicar::Formato("falta el nombre del barco".into()));
     };
 
-    let r = crate::entrada::verificar_entrada(
+    let r = crate::entrada::verificar_entrada_con_ml(
         barco,
         ns,
         campo_serie,
         &[(numero, resto.to_string())],
         reg,
         raiz,
+        perfil_raiz_ml,
     );
     if let Some(p) = r.problema {
         log(&format!("RECHAZADO por verificacion de flota: {p}"));
@@ -312,7 +316,7 @@ pub fn aplicar_payload<D: Destino + crate::cadena::EstadoCadena>(
     destino: &mut D,
     log: &mut dyn FnMut(&str),
 ) -> Result<Aplicado, ErrorAplicar> {
-    aplicar_payload_con(payload, destino, false, None, None, None, log)
+    aplicar_payload_con(payload, destino, false, None, None, None, None, log)
 }
 
 /// Igual que `aplicar_payload`, con encadenado y firma explícitos.
@@ -327,6 +331,7 @@ pub fn aplicar_payload_con<D: Destino + crate::cadena::EstadoCadena>(
     firmante: Option<&crate::identidad::Identidad>,
     registro: Option<&dyn crate::entrada::RegistroFlota>,
     perfil_raiz: Option<&str>,
+    perfil_raiz_ml: Option<&str>,
     log: &mut dyn FnMut(&str),
 ) -> Result<Aplicado, ErrorAplicar> {
     let w = parsear_set(payload)?;
@@ -355,13 +360,14 @@ pub fn aplicar_payload_con<D: Destino + crate::cadena::EstadoCadena>(
         // la muestra se valida en el frame, sin re-encadenar aquí.
         let numero: u64 = w.subs.last().and_then(|s| s.parse().ok()).unwrap_or(0);
         let lote = vec![(numero, w.valor.clone())];
-        let r = crate::entrada::verificar_entrada(
+        let r = crate::entrada::verificar_entrada_con_ml(
             &barco,
             &w.ns,
             &serie.clave,
             &lote,
             reg,
             raiz,
+            perfil_raiz_ml,
         );
         if let Some(p) = r.problema {
             log(&format!("RECHAZADO por verificacion de flota: {p}"));
@@ -528,13 +534,14 @@ pub fn auth_config_desde_flota(
         .as_deref()
         .filter(|r| !r.is_empty())
         .ok_or_else(|| "auth desde flota requiere raiz_armador".to_string())?;
+    let raiz_ml = perfil.raiz_armador_ml_dsa.as_deref();
 
     let mut peers = Vec::new();
     for (nombre, barco) in registro.barcos() {
         let Ok(cert) = crate::identidad::CertificadoFlota::desde_texto(&barco.certificado) else {
             continue;
         };
-        if cert.verificar_con_raiz(raiz).is_err() {
+        if cert.verificar_con_raiz_completa(raiz, raiz_ml).is_err() {
             continue;
         }
         if !barco.clave.eq_ignore_ascii_case(&cert.clave_barco) {
@@ -631,7 +638,7 @@ mod tests {
         };
         let mut d = DestinoMemoria::default();
         let mut logs = Vec::new();
-        let r = atender(&mut t, &mut d, false, None, None, None, &mut |s: &str| logs.push(s.to_string()));
+        let r = atender(&mut t, &mut d, false, None, None, None, None, &mut |s: &str| logs.push(s.to_string()));
 
         assert_eq!(r.frames_aplicados, 1);
         assert_eq!(r.frames_fallidos, 0);
@@ -659,7 +666,7 @@ mod tests {
             salida: Vec::new(),
         };
         let mut d = DestinoMemoria::default();
-        let r = atender(&mut t, &mut d, false, None, None, None, &mut |_: &str| {});
+        let r = atender(&mut t, &mut d, false, None, None, None, None, &mut |_: &str| {});
         assert_eq!(r.frames_aplicados, 2);
         assert_eq!(d.escrituras.len(), 2);
         assert_eq!(d.escrituras[0].0, "A");
@@ -674,7 +681,7 @@ mod tests {
             salida: Vec::new(),
         };
         let mut d = DestinoMemoria::default();
-        let r = atender(&mut t, &mut d, false, None, None, None, &mut |_: &str| {});
+        let r = atender(&mut t, &mut d, false, None, None, None, None, &mut |_: &str| {});
         assert_eq!(r.frames_aplicados, 1);
         assert!(d.escrituras.is_empty(), "no debe escribir nada");
         let ParseResult::Complete { frame, .. } = frame::parse(&t.salida) else {
@@ -729,7 +736,7 @@ mod tests {
             salida: Vec::new(),
         };
         let mut d = DestinoMemoria::default();
-        let r = atender(&mut t, &mut d, false, None, None, None, &mut |_: &str| {});
+        let r = atender(&mut t, &mut d, false, None, None, None, None, &mut |_: &str| {});
         assert_eq!(r.frames_aplicados, 0, "un frame truncado NO se aplica");
         assert!(d.escrituras.is_empty());
         assert_eq!(r.cierre, "par cerro");
@@ -748,7 +755,7 @@ mod tests {
             salida: Vec::new(),
         };
         let mut d = DestinoMemoria::default();
-        let r = atender(&mut t, &mut d, false, None, None, None, &mut |_: &str| {});
+        let r = atender(&mut t, &mut d, false, None, None, None, None, &mut |_: &str| {});
         assert!(d.escrituras.is_empty());
         assert_eq!(r.frames_aplicados, 0, "no debe contar frames inexistentes");
         assert!(
@@ -787,6 +794,7 @@ mod tests {
         p.identity = Identity::Pubkey;
         p.clave_publica = Some(hub.clave_publica_hex());
         p.raiz_armador = Some(raiz.clave_publica_hex());
+        p.raiz_armador_ml_dsa = Some(raiz.clave_publica_ml_dsa_hex());
         p.sign = Sign::HashChain;
 
         let cfg = auth_config_desde_flota(&p, &hub, &reg).expect("auth desde flota");
@@ -825,6 +833,7 @@ mod tests {
         p.identity = Identity::Pubkey;
         p.clave_publica = Some(hub.clave_publica_hex());
         p.raiz_armador = Some(raiz.clave_publica_hex());
+        p.raiz_armador_ml_dsa = Some(raiz.clave_publica_ml_dsa_hex());
         p.sign = Sign::HashChain;
 
         assert!(
