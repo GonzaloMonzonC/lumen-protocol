@@ -162,8 +162,12 @@ fn main() -> ExitCode {
     let acepta_entrantes = perfil.role != profile::Role::Edge;
     let solo_lectura = perfil.mode == profile::Mode::Offline;
 
-    let mut destino = match host_mvm::DestinoMvm::abrir(&ruta_estado, perfil.storage, solo_lectura)
-    {
+    let mut destino = match host_mvm::DestinoMvm::abrir_con_opciones(
+        &ruta_estado,
+        perfil.storage,
+        solo_lectura,
+        perfil.lmdb_nosync,
+    ) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("NO ARRANCA: {e}");
@@ -188,6 +192,16 @@ fn main() -> ExitCode {
         // Diagnóstico: autentica el canal con la semilla, pero no firma la
         // muestra (útil para probar el transporte contra un nodo sin flota).
         let sin_firmar = args.iter().any(|a| a == "--sin-firmar");
+        let lote = valor_de(&args, "--lote")
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(1);
+        if lote == 0 || lote > nodo::MAX_FRAMES_POR_CONEXION {
+            eprintln!(
+                "--lote debe estar entre 1 y {}",
+                nodo::MAX_FRAMES_POR_CONEXION
+            );
+            return ExitCode::from(PERFIL_INVALIDO);
+        }
         return match enviar(
             &perfil,
             &addr,
@@ -195,6 +209,7 @@ fn main() -> ExitCode {
             &mut destino,
             semilla_envio.as_deref(),
             !sin_firmar,
+            lote,
         ) {
             Ok(msg) => {
                 println!("respuesta: {msg}");
@@ -227,6 +242,7 @@ fn main() -> ExitCode {
                 perfil.storage,
                 perfil.shards,
                 solo_lectura,
+                perfil.lmdb_nosync,
             ) {
                 Ok(d) => d,
                 Err(e) => {
@@ -822,6 +838,7 @@ fn enviar(
     estado: &mut host_mvm::DestinoMvm,
     semilla: Option<&str>,
     firmar_muestra: bool,
+    lote: usize,
 ) -> Result<String, String> {
     use lumen::frame::{self, ParseResult};
     use lumen_nodo_lib::cadena::EstadoCadena;
@@ -830,48 +847,42 @@ fn enviar(
     // Validar la carga ANTES de salir: no mandamos basura a la red.
     let w = aplicar::parsear_set(carga_txt.as_bytes()).map_err(|e| e.to_string())?;
 
-    // ── Encadenar y firmar antes de enviar ───────────────────────
-    // `firmar_muestra=false` (--sin-firmar) permite probar el CANAL
-    // autenticado sin que el nodo destino necesite registro de flota.
-    let carga_bytes = if firmar_muestra {
-        match semilla {
-        Some(sem) => {
-            let id = identidad::Identidad::desde_hex(sem)
-                .map_err(|e| format!("semilla invalida: {e}"))?;
-            let (serie, numero) =
-                cadena::Serie::desde_subs(&w.ns, &w.subs).map_err(|e| e.to_string())?;
-            let prev = estado
-                .hash_ultimo(&serie)
-                .unwrap_or_default();
+    // ── Encadenar y firmar (N muestras consecutivas) ─────────────
+    let lote = lote.max(1);
+    let (serie, numero_base) =
+        cadena::Serie::desde_subs(&w.ns, &w.subs).map_err(|e| e.to_string())?;
+    let id = if firmar_muestra {
+        semilla
+            .map(|sem| {
+                identidad::Identidad::desde_hex(sem)
+                    .map_err(|e| format!("semilla invalida: {e}"))
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let mut cargas: Vec<Vec<u8>> = Vec::with_capacity(lote);
+    for j in 0..lote {
+        let numero = numero_base + j as u64;
+        let mut subs_j = w.subs.clone();
+        *subs_j.last_mut().expect("una muestra necesita subindices") = numero.to_string();
+        let carga = if let Some(id) = &id {
+            let prev = estado.hash_ultimo(&serie).unwrap_or_default();
             let m = cadena::encadenar(&prev, &w.valor).map_err(|e| e.to_string())?;
-            let msg = cadena::MuestraFirmada::mensaje_canonico(&w.ns, &w.subs, &m.hash);
+            let msg = cadena::MuestraFirmada::mensaje_canonico(&w.ns, &subs_j, &m.hash);
             let mf = cadena::MuestraFirmada {
                 cadena: m.clone(),
                 firma: id.firmar_hex(&msg),
             };
-            // Se guarda el estado local para que la siguiente muestra de esta
-            // serie encadene con esta (el barco lleva su propia cadena).
             estado
                 .guardar(&serie, numero, &m.hash)
                 .map_err(|e| format!("guardar estado: {e}"))?;
-            // Sobre completo que el nodo de flota sabe verificar:
-            //   NS|barco,campo,n|valor|prev|hash|firma
-            format!(
-                "{}|{}|{}",
-                w.ns,
-                w.subs.join(","),
-                mf.a_texto()
-            )
-            .into_bytes()
-        }
-        None => carga_txt.as_bytes().to_vec(),
-        }
-    } else {
-        // Sin firma se manda el SET completo (`^NS(k)=v`): el receptor lo
-        // aplica por la vía normal. Mandar solo el valor lo haría pasar por
-        // una muestra firmada y se rechazaría.
-        carga_txt.as_bytes().to_vec()
-    };
+            format!("{}|{}|{}", w.ns, subs_j.join(","), mf.a_texto()).into_bytes()
+        } else {
+            carga_txt.as_bytes().to_vec()
+        };
+        cargas.push(carga);
+    }
 
     let mut cliente = nodo::conectar_como_cliente(perfil, semilla)?;
     let transporte = cliente
@@ -895,44 +906,54 @@ fn enviar(
             Box::new(transporte)
         };
 
-    let msg = DdpMessage::new(msg_type::DATA, 1, 1, 0, carga_bytes);
-    let (ft, fl, p) = ddp_to_frame(&msg);
-    let mut out = vec![0u8; frame::build_size(p.len())];
-    let n = frame::build(ft, fl, &p, &mut out);
-    transporte
-        .write_all(&out[..n])
-        .and_then(|_| transporte.flush())
-        .map_err(|e| format!("escribir: {e}"))?;
+    let mut ultimo = String::new();
+    for (j, carga) in cargas.into_iter().enumerate() {
+        let msg = DdpMessage::new(msg_type::DATA, 1, 1, 0, carga);
+        let (ft, fl, p) = ddp_to_frame(&msg);
+        let mut out = vec![0u8; frame::build_size(p.len())];
+        let n = frame::build(ft, fl, &p, &mut out);
+        transporte
+            .write_all(&out[..n])
+            .and_then(|_| transporte.flush())
+            .map_err(|e| format!("escribir lote {j}: {e}"))?;
 
-    // Esperar la respuesta.
-    let mut buf = Vec::new();
-    let inicio = std::time::Instant::now();
-    loop {
-        if inicio.elapsed() > std::time::Duration::from_secs(15) {
-            return Err("timeout esperando respuesta".into());
-        }
-        let mut chunk = [0u8; 4096];
-        let m = transporte
-            .read(&mut chunk)
-            .map_err(|e| format!("leer: {e}"))?;
-        if m == 0 {
-            return Err("el par cerro antes de responder".into());
-        }
-        buf.extend_from_slice(&chunk[..m]);
-        if let ParseResult::Complete { frame, .. } = frame::parse(&buf) {
-            let r = frame_to_ddp(frame.frame_type, frame.payload)
-                .map_err(|e| format!("respuesta no es DDP: {e}"))?;
-            return match r.kind {
-                msg_type::SUCCESS => Ok("SUCCESS (aplicado por el par)".into()),
-                msg_type::FAILURE => Ok(format!(
-                    "FAILURE (rechazado): {}",
-                    String::from_utf8_lossy(&r.body)
-                )),
-                msg_type::EMPTY => Ok("EMPTY (frame ignorado)".into()),
-                other => Ok(format!("tipo 0x{other:02x}")),
-            };
-        }
+        let mut buf = Vec::new();
+        let inicio = std::time::Instant::now();
+        let texto = loop {
+            if inicio.elapsed() > std::time::Duration::from_secs(15) {
+                return Err(format!("timeout esperando respuesta del lote {j}"));
+            }
+            let mut chunk = [0u8; 4096];
+            let m = transporte
+                .read(&mut chunk)
+                .map_err(|e| format!("leer lote {j}: {e}"))?;
+            if m == 0 {
+                return Err(format!("el par cerro antes de responder al lote {j}"));
+            }
+            buf.extend_from_slice(&chunk[..m]);
+            if let ParseResult::Complete { frame, .. } = frame::parse(&buf) {
+                let r = frame_to_ddp(frame.frame_type, frame.payload)
+                    .map_err(|e| format!("respuesta no es DDP: {e}"))?;
+                break match r.kind {
+                    msg_type::SUCCESS => "SUCCESS (aplicado por el par)".to_string(),
+                    msg_type::FAILURE => {
+                        return Err(format!(
+                            "lote {j} rechazado: {}",
+                            String::from_utf8_lossy(&r.body)
+                        ))
+                    }
+                    msg_type::EMPTY => "EMPTY (frame ignorado)".to_string(),
+                    other => format!("tipo 0x{other:02x}"),
+                };
+            }
+        };
+        ultimo = texto;
     }
+    Ok(if lote == 1 {
+        ultimo
+    } else {
+        format!("{ultimo} ({lote} muestras)")
+    })
 }
 
 /// Valor de un `--flag <valor>`.
@@ -945,7 +966,7 @@ fn valor_de(args: &[String], flag: &str) -> Option<String> {
 
 /// Primer argumento que no empieza por `--` y no es valor de otro flag.
 fn valor_posicional(args: &[String]) -> Option<String> {
-    let con_valor = ["--pdb", "--set", "--almacen", "--enviar", "--serie"];
+    let con_valor = ["--pdb", "--set", "--almacen", "--enviar", "--serie", "--lote"];
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
@@ -969,6 +990,7 @@ fn imprimir_ayuda() {
   --seco                  valida el perfil y sale sin abrir sockets
   --escuchar              arranca el nodo: escucha y aplica lo que llega
   --enviar <addr> "<set>" manda una escritura a otro nodo y espera respuesta
+  --lote <N>              con --enviar: N muestras consecutivas en la misma conexión
   --sin-firmar            con --enviar: autentica el canal pero no firma la muestra
   --verificar             verifica la cadena de una serie (con --serie)
   --serie "^NS(clave)"    serie a verificar, sin el numero de muestra
@@ -978,7 +1000,7 @@ fn imprimir_ayuda() {
   --registrar-barco       alta local en ^FLOTA: --barco <n> --clave-barco <hex> --certificado <linea> [--ml-dsa <hex>]
   -h, --ayuda             esta ayuda
 
-Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas raiz_armador shards listen interface grupo
+Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas raiz_armador shards lmdb_nosync listen interface grupo
 Valores válidos (solo si el código existe):
   mode        lan | wan | offline
   role        hub | store | edge
@@ -989,6 +1011,7 @@ Valores válidos (solo si el código existe):
   auth        hmac | macaroon | dev
   storage     lmdb | sqlite
   shards      numero de almacenes independientes (1-64); reparte series por hash
+  lmdb_nosync true|false  solo LMDB: sin fsync por escritura (benchmarks; no produccion)
   pin         sha256 hex (64) del certificado del par, si identity=pin
   peer_pubkey clave ed25519 (64 hex) esperada del par; activa auth mutua del handshake
   peer_ml_dsa clave ML-DSA-65 (3904 hex) esperada del par; activa auth híbrida PQC

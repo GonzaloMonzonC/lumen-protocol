@@ -90,6 +90,36 @@ impl DestinoMvm {
         }
     }
 
+    /// Abre el destino con opciones de durabilidad.
+    ///
+    /// `lmdb_nosync` solo afecta a LMDB: desactiva el fsync por escritura.
+    /// Es para benchmarks/tests (mucho más rápido), **no** para producción:
+    /// una caída del sistema puede perder las últimas transacciones.
+    pub fn abrir_con_opciones(
+        ruta: &str,
+        motor: crate::profile::Storage,
+        solo_lectura: bool,
+        lmdb_nosync: bool,
+    ) -> Result<Self, String> {
+        match motor {
+            crate::profile::Storage::Sqlite => Self::abrir_sqlite(ruta, solo_lectura),
+            #[cfg(feature = "motor-lmdb")]
+            crate::profile::Storage::Lmdb => {
+                let host = MemoryHost::from_lmdb_con_durabilidad(ruta, lmdb_nosync)
+                    .map_err(|e| format!("no se pudo abrir el entorno LMDB {ruta}: {e}"))?;
+                Ok(Self {
+                    host,
+                    solo_lectura,
+                    motor: crate::profile::Storage::Lmdb,
+                })
+            }
+            #[cfg(not(feature = "motor-lmdb"))]
+            crate::profile::Storage::Lmdb => {
+                Err("storage=lmdb pero el binario se compilo sin 'motor-lmdb'".to_string())
+            }
+        }
+    }
+
     /// Qué motor está sirviendo de verdad.
     pub fn motor(&self) -> crate::profile::Storage {
         self.motor
@@ -245,6 +275,7 @@ impl DestinoShard {
         storage: crate::profile::Storage,
         n: usize,
         solo_lectura: bool,
+        lmdb_nosync: bool,
     ) -> Result<Self, String> {
         if n == 0 {
             return Err("shards debe ser >= 1".into());
@@ -253,7 +284,7 @@ impl DestinoShard {
         v.push(std::sync::Arc::new(std::sync::Mutex::new(primero)));
         for i in 1..n {
             let ruta_i = format!("{ruta}.shard{i}");
-            let d = DestinoMvm::abrir(&ruta_i, storage, solo_lectura)
+            let d = DestinoMvm::abrir_con_opciones(&ruta_i, storage, solo_lectura, lmdb_nosync)
                 .map_err(|e| format!("shard {i} ({ruta_i}): {e}"))?;
             v.push(std::sync::Arc::new(std::sync::Mutex::new(d)));
         }
@@ -615,6 +646,7 @@ mod tests {
             &ruta,
             crate::profile::Storage::Sqlite,
             4,
+            false,
             false,
         )
         .expect("abrir shards");

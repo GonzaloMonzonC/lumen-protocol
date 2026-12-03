@@ -174,6 +174,9 @@ pub struct Profile {
     /// Número de almacenes independientes (shards) para repartir series.
     /// 1 = un único almacén; >1 = sharding por serie (ver `DestinoShard`).
     pub shards: usize,
+    /// Solo LMDB: desactiva fsync por escritura (benchmarks/tests). En
+    /// producción debe quedar en false para no perder escrituras ante caída.
+    pub lmdb_nosync: bool,
     /// IP local de la tarjeta por la que anunciar (`discovery=multicast`).
     pub interface: Option<String>,
     /// Grupo multicast, `ip:puerto`.
@@ -228,6 +231,7 @@ pub fn minimal_profile() -> Profile {
         peer_ml_dsas: None,
         raiz_armador: None,
         shards: 1,
+        lmdb_nosync: false,
         interface: None,
         grupo: GRUPO_POR_DEFECTO.to_string(),
         listen: Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9443)),
@@ -481,6 +485,13 @@ impl Profile {
                     .to_string(),
             );
         }
+        if self.lmdb_nosync {
+            w.push(
+                "lmdb_nosync=true: LMDB sin fsync; solo benchmarks/tests. Una caida del \
+                 sistema puede perder las ultimas escrituras."
+                    .to_string(),
+            );
+        }
         if self.mode == Mode::Wan {
             w.push(
                 "mode=wan: QUIC funciona, pero atravesar NAT requiere ICE/STUN \
@@ -569,6 +580,13 @@ impl Profile {
                     return Err(unknown("shards", &v));
                 }
                 self.shards = n;
+            }
+            "lmdb_nosync" => {
+                self.lmdb_nosync = match v.as_str() {
+                    "true" | "1" | "si" | "sí" | "yes" => true,
+                    "false" | "0" | "no" => false,
+                    other => return Err(unknown("lmdb_nosync", other)),
+                }
             }
             "pin" => {
                 if v.is_empty() || v == "none" {
@@ -741,10 +759,10 @@ impl Profile {
     }
 
     /// Las claves que forman el perfil (para sembrar la PDB).
-    pub const FIELDS: [&'static str; 19] = [
+    pub const FIELDS: [&'static str; 20] = [
         "mode", "role", "discovery", "transport", "identity", "sign", "auth", "storage", "pin",
         "clave_publica", "peer_pubkey", "peer_ml_dsa", "peer_pubkeys", "peer_ml_dsas",
-        "raiz_armador", "shards", "listen", "interface", "grupo",
+        "raiz_armador", "shards", "lmdb_nosync", "listen", "interface", "grupo",
     ];
 
     /// Render legible, para el arranque.
@@ -757,7 +775,7 @@ impl Profile {
             0
         };
         format!(
-            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} peers={} shards={} interface={} grupo={} listen={}",
+            "mode={:?} role={:?} discovery={:?} transport={:?} identity={:?} sign={:?} auth={:?} storage={:?} peer_pubkey={} peer_ml_dsa={} peers={} shards={} lmdb_nosync={} interface={} grupo={} listen={}",
             self.mode,
             self.role,
             self.discovery,
@@ -770,6 +788,7 @@ impl Profile {
             if self.peer_ml_dsa.is_some() { "presente" } else { "-" },
             n_peers,
             self.shards,
+            self.lmdb_nosync,
             self.interface.as_deref().unwrap_or("-"),
             self.grupo,
             self.listen
@@ -1072,6 +1091,7 @@ mod tests {
             ("peer_ml_dsas", &"f".repeat(crate::profile::ML_DSA_PUBLIC_HEX_LEN)),
             ("raiz_armador", &"b".repeat(64)),
             ("shards", "4"),
+            ("lmdb_nosync", "true"),
         ];
         for (k, v) in casos {
             let mut p = minimal_profile();
