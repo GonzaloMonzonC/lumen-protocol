@@ -147,3 +147,57 @@ impl Transport for ShmTransport {
         Ok(())
     }
 }
+
+// ── Level 1: TCP transport ──────────────────────────────────────────────────
+
+/// TCP transport (LTA Level 1) — frames over a reliable byte stream.
+///
+/// El crate solo traía stdio y SHM; sin un transporte de red no había dónde
+/// aplicar el cifrado de trama. Este es el mínimo: un `TcpStream` con
+/// `TCP_NODELAY` para no añadir latencia a frames pequeños.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct TcpTransport {
+    stream: std::net::TcpStream,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl TcpTransport {
+    /// Envuelve un `TcpStream` ya conectado.
+    pub fn new(stream: std::net::TcpStream) -> io::Result<Self> {
+        stream.set_nodelay(true)?;
+        Ok(Self { stream })
+    }
+
+    /// Conecta a `addr`.
+    pub fn connect(addr: impl std::net::ToSocketAddrs) -> io::Result<Self> {
+        Self::new(std::net::TcpStream::connect(addr)?)
+    }
+
+    /// Dirección local del socket.
+    pub fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
+        self.stream.local_addr()
+    }
+
+    /// Dirección del par.
+    pub fn peer_addr(&self) -> io::Result<std::net::SocketAddr> {
+        self.stream.peer_addr()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Transport for TcpTransport {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        use std::io::Read;
+        self.stream.read(buf)
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        self.stream.write_all(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        use std::io::Write;
+        self.stream.flush()
+    }
+}

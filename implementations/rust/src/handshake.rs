@@ -262,7 +262,7 @@ fn read_exact(stream: &mut dyn Transport, buf: &mut [u8]) -> io::Result<()> {
 /// Reads the Hyb128 length prefix byte-by-byte until the header is complete,
 /// then reads exactly the required number of type + flags + payload bytes.
 /// Returns the full frame bytes ready for `frame::parse`.
-fn read_frame(stream: &mut dyn Transport) -> io::Result<Vec<u8>> {
+pub(crate) fn read_frame(stream: &mut dyn Transport) -> io::Result<Vec<u8>> {
     // Phase 1: read Hyb128 header byte-by-byte (max 11 bytes)
     let mut header = [0u8; hyb128::MAX_ENCODED_LEN];
     let mut header_len = 0;
