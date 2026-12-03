@@ -275,6 +275,7 @@ fn auth_e2e_por_tcp() {
             &server_auth,
         )
         .map_err(|e| format!("server auth: {e}"))?;
+        assert!(t.is_pqc(), "el servidor debe negociar KEM híbrido");
 
         let req = read_one_frame(&mut *t);
         let (ft, flags, payload) = desglose(&req).into_iter().next().unwrap();
@@ -296,6 +297,7 @@ fn auth_e2e_por_tcp() {
     let tcp = TcpTransport::new(stream).unwrap();
     let mut t = secure::client_connect_authenticated(Box::new(tcp), &["compression"], &client_auth)
         .expect("el cliente autenticado debe conectar");
+    assert!(t.is_pqc(), "el cliente debe negociar KEM híbrido");
 
     let mut out = vec![0u8; frame::build_size(SECRET.len())];
     let n = frame::build(TYPE_REQUEST, 0, SECRET.as_bytes(), &mut out);
@@ -418,6 +420,7 @@ fn auth_rechaza_firma_del_servidor_falsa() {
             ),
             id_pk: Some(hexs(&server_vk.to_bytes())),
             sig: Some(hexs(&sig.to_bytes())),
+            kem_ct: None,
         };
         let json = serde_json::to_vec(&ack).map_err(|e| e.to_string())?;
         let mut buf = vec![0u8; frame::build_size(json.len())];

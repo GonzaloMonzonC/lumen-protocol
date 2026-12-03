@@ -8,6 +8,7 @@ pub mod fixtures;
 pub mod frame;
 pub mod handshake;
 pub mod hyb128;
+pub mod kem;
 pub mod macaroon;
 pub mod mux;
 #[cfg(feature = "quic")]

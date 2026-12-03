@@ -25,6 +25,8 @@ quinn = { version = "0.11", optional = true }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "sync", "macros"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std"] }
 rcgen = { version = "0.13", optional = true }
+ml-kem = "0.2"
+kem = "0.3.0-pre.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

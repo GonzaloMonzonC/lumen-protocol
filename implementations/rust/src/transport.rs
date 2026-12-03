@@ -36,6 +36,14 @@ pub trait Transport: Send + Sync {
 
     /// Flush any buffered writes.
     fn flush(&mut self) -> io::Result<()>;
+
+    /// ¿El canal usa un KEM post-cuántico? Por defecto, no.
+    ///
+    /// Es informativo: `SecureTransport` lo pone a `true` cuando el handshake
+    /// negoció X25519 + ML-KEM-768.
+    fn is_pqc(&self) -> bool {
+        false
+    }
 }
 
 // ── Built-in transports ─────────────────────────────────────────────────────

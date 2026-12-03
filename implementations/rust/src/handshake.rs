@@ -307,8 +307,10 @@ pub(crate) fn read_frame(stream: &mut dyn Transport) -> io::Result<Vec<u8>> {
 pub struct EncryptedHandshake {
     /// The initialized cipher ready to encrypt/decrypt frames.
     pub cipher: crate::crypto::Cipher,
-    /// The peer's public key (for logging / pinning).
+    /// The peer's X25519 public key (for logging / pinning).
     pub peer_public_key: [u8; 32],
+    /// ¿Se negoció KEM híbrido X25519 + ML-KEM-768?
+    pub pqc: bool,
 }
 
 // ── JSON message types ──────────────────────────────────────────────────────
@@ -324,6 +326,9 @@ pub struct ProbeMsg {
     /// Clave pública Ed25519 del cliente (64 hex), si ofrece `auth`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id_pk: Option<String>,
+    /// Clave pública ML-KEM-768 del cliente (base64), si ofrece KEM híbrido.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kem_pk: Option<String>,
 }
 
 /// PROBE_ACK payload: server capabilities + optional X25519 public key.
@@ -340,6 +345,9 @@ pub struct ProbeAckMsg {
     /// Firma Ed25519 del servidor sobre el transcript (128 hex).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sig: Option<String>,
+    /// Ciphertext ML-KEM-768 (base64) encapsulado a la clave del cliente.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kem_ct: Option<String>,
 }
 
 // ── Client side ─────────────────────────────────────────────────────────────
@@ -385,6 +393,7 @@ pub fn client_encrypted_handshake(
         caps,
         pk: pk_b64,
         id_pk: None,
+        kem_pk: None,
     };
     let probe_json =
         serde_json::to_vec(&probe).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -443,6 +452,7 @@ pub fn client_encrypted_handshake(
             Ok(Some(EncryptedHandshake {
                 cipher,
                 peer_public_key: pk_bytes,
+                pqc: false,
             }))
         }
         _ => Ok(None),
@@ -523,6 +533,7 @@ pub fn server_encrypted_handshake(
                     Some(EncryptedHandshake {
                         cipher,
                         peer_public_key: pk_bytes,
+                        pqc: false,
                     }),
                     Some(b64),
                 )
@@ -550,6 +561,7 @@ pub fn server_encrypted_handshake(
         pk: server_pk_b64,
         id_pk: None,
         sig: None,
+        kem_ct: None,
     };
     let ack_json =
         serde_json::to_vec(&ack).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -622,6 +634,8 @@ pub struct ServerAuthHandshake {
     pub client_id: [u8; 32],
     /// Transcript exacto que el cliente debe haber firmado.
     pub transcript: Vec<u8>,
+    /// ¿Se negoció KEM híbrido X25519 + ML-KEM-768?
+    pub pqc: bool,
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -667,6 +681,31 @@ pub fn transcript_auth(
     .into_bytes()
 }
 
+/// Transcript v2: incluye el material KEM para que la firma lo cubra.
+///
+/// Sin esto, un MITM podría sustituir la clave/ciphertext KEM en ambos
+/// sentidos y dejar la firma Ed25519 válida sobre el X25519, rompiendo la
+/// confidencialidad sin romper la autenticación.
+pub fn transcript_auth_v2(
+    client_eph: &[u8; 32],
+    server_eph: &[u8; 32],
+    client_kem_pk: &[u8],
+    server_kem_ct: &[u8],
+    client_id: &[u8; 32],
+    server_id: &[u8; 32],
+) -> Vec<u8> {
+    format!(
+        "LUMEN-AUTH/v2\n{}\n{}\n{}\n{}\n{}\n{}",
+        hex_encode(client_eph),
+        hex_encode(server_eph),
+        hex_encode(client_kem_pk),
+        hex_encode(server_kem_ct),
+        hex_encode(client_id),
+        hex_encode(server_id)
+    )
+    .into_bytes()
+}
+
 /// Cliente: PROBE con identidad, verifica la firma del servidor y manda AUTH.
 ///
 /// El frame AUTH viaja en claro (solo lleva clave pública y firma), igual que
@@ -682,6 +721,8 @@ pub fn client_authenticated_handshake(
 
     let keypair = Keypair::generate();
     let client_id = auth.public_key();
+    let kem = crate::kem::generate();
+    let kem_pk = crate::kem::ek_bytes(&kem);
 
     let mut caps: Vec<String> = capabilities.iter().map(|s| s.to_string()).collect();
     if !caps.iter().any(|c| c == "encryption") {
@@ -690,12 +731,16 @@ pub fn client_authenticated_handshake(
     if !caps.iter().any(|c| c == "auth") {
         caps.push("auth".into());
     }
+    if !caps.iter().any(|c| c == "kem:x25519mlkem768") {
+        caps.push("kem:x25519mlkem768".into());
+    }
 
     let probe = ProbeMsg {
         v: 1,
         caps,
         pk: Some(base64::engine::general_purpose::STANDARD.encode(keypair.public.as_bytes())),
         id_pk: Some(hex_encode(&client_id)),
+        kem_pk: Some(base64::engine::general_purpose::STANDARD.encode(&kem_pk)),
     };
     let probe_json =
         serde_json::to_vec(&probe).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -753,12 +798,38 @@ pub fn client_authenticated_handshake(
         ));
     }
 
-    let transcript = transcript_auth(
-        keypair.public.as_bytes(),
-        &server_eph,
-        &client_id,
-        &server_id,
-    );
+    // KEM híbrido: si el servidor lo ofrece, el secreto de sesión mezcla
+    // X25519 y ML-KEM-768, y el transcript v2 firma también el material KEM.
+    let kem_ct: Option<Vec<u8>> = if ack.caps.iter().any(|c| c == "kem:x25519mlkem768") {
+        match ack.kem_ct.as_deref() {
+            Some(ct_b64) => Some(
+                base64::engine::general_purpose::STANDARD
+                    .decode(ct_b64)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?,
+            ),
+            None => None,
+        }
+    } else {
+        None
+    };
+    let pqc = kem_ct.is_some();
+
+    let transcript = match &kem_ct {
+        Some(ct) => transcript_auth_v2(
+            keypair.public.as_bytes(),
+            &server_eph,
+            &kem_pk,
+            ct,
+            &client_id,
+            &server_id,
+        ),
+        None => transcript_auth(
+            keypair.public.as_bytes(),
+            &server_eph,
+            &client_id,
+            &server_id,
+        ),
+    };
 
     let sig_bytes: [u8; 64] = hex_decode::<64>(
         ack.sig
@@ -783,12 +854,20 @@ pub fn client_authenticated_handshake(
         ));
     }
     let peer_public = x25519_dalek::PublicKey::from(server_eph);
-    let shared_secret = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
+    let x25519_ss = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             "DH del servidor no contributivo",
         )
     })?;
+    let shared_secret = match &kem_ct {
+        Some(ct) => {
+            let mlkem_ss = crate::kem::decapsulate(&kem.dk, ct)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            crate::kem::derive_hybrid(&x25519_ss, &mlkem_ss)
+        }
+        None => x25519_ss,
+    };
     let cipher = crate::crypto::Cipher::new(&shared_secret, crate::crypto::Role::Initiator);
 
     // Firma propia y envío del AUTH (en claro, antes de envolver el transporte).
@@ -808,6 +887,7 @@ pub fn client_authenticated_handshake(
     Ok(EncryptedHandshake {
         cipher,
         peer_public_key: server_eph,
+        pqc,
     })
 }
 
@@ -877,18 +957,48 @@ pub fn server_authenticated_handshake(
 
     let keypair = crate::crypto::Keypair::generate();
     let server_id = auth.public_key();
-    let transcript = transcript_auth(
-        &client_eph,
-        keypair.public.as_bytes(),
-        &client_id,
-        &server_id,
-    );
+
+    // KEM híbrido: si el cliente lo ofrece, se encapsula un secreto ML-KEM-768
+    // y se mezcla con el X25519. El transcript v2 firma el material KEM.
+    let pqc = probe.caps.iter().any(|c| c == "kem:x25519mlkem768") && probe.kem_pk.is_some();
+    let kem_material: Option<(Vec<u8>, Vec<u8>, [u8; 32])> = if pqc {
+        let ek_b64 = probe.kem_pk.as_deref().unwrap();
+        let ek = base64::engine::general_purpose::STANDARD
+            .decode(ek_b64)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let (ct, ss_kem) = crate::kem::encapsulate(&ek)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        Some((ek, ct, ss_kem))
+    } else {
+        None
+    };
+
+    let transcript = match &kem_material {
+        Some((ek, ct, _)) => transcript_auth_v2(
+            &client_eph,
+            keypair.public.as_bytes(),
+            ek,
+            ct,
+            &client_id,
+            &server_id,
+        ),
+        None => transcript_auth(
+            &client_eph,
+            keypair.public.as_bytes(),
+            &client_id,
+            &server_id,
+        ),
+    };
     let server_sig = auth.signing_key.sign(&transcript);
 
     let peer_public = x25519_dalek::PublicKey::from(client_eph);
-    let shared_secret = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
+    let x25519_ss = keypair.derive_shared_secret(&peer_public).ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidData, "DH del cliente no contributivo")
     })?;
+    let shared_secret = match &kem_material {
+        Some((_, _, ss_kem)) => crate::kem::derive_hybrid(&x25519_ss, ss_kem),
+        None => x25519_ss,
+    };
     let cipher = crate::crypto::Cipher::new(&shared_secret, crate::crypto::Role::Responder);
 
     let mut ack_caps: Vec<String> = capabilities.iter().map(|s| s.to_string()).collect();
@@ -897,12 +1007,19 @@ pub fn server_authenticated_handshake(
             ack_caps.push(cap.into());
         }
     }
+    if pqc && !ack_caps.iter().any(|c| c == "kem:x25519mlkem768") {
+        ack_caps.push("kem:x25519mlkem768".into());
+    }
+    let kem_ct_b64 = kem_material
+        .as_ref()
+        .map(|(_, ct, _)| base64::engine::general_purpose::STANDARD.encode(ct));
     let ack = ProbeAckMsg {
         v: 1,
         caps: ack_caps,
         pk: Some(base64::engine::general_purpose::STANDARD.encode(keypair.public.as_bytes())),
         id_pk: Some(hex_encode(&server_id)),
         sig: Some(hex_encode(&server_sig.to_bytes())),
+        kem_ct: kem_ct_b64,
     };
     let ack_json =
         serde_json::to_vec(&ack).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -917,6 +1034,7 @@ pub fn server_authenticated_handshake(
             peer_public_key: client_eph,
             client_id,
             transcript,
+            pqc,
         },
         ack_buf,
     ))
@@ -978,6 +1096,7 @@ mod tests {
             caps: vec!["compression".into(), "encryption".into()],
             pk: Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into()),
             id_pk: None,
+            kem_pk: None,
         };
         let json = serde_json::to_string(&probe).unwrap();
         assert!(json.contains("encryption"));

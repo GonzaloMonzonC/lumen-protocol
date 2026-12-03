@@ -54,6 +54,8 @@ pub struct SecureTransport {
     /// Frame descifrado pendiente de servir al llamador.
     read_buf: Vec<u8>,
     read_pos: usize,
+    /// ¿Se negoció KEM híbrido X25519 + ML-KEM-768?
+    pqc: bool,
 }
 
 impl SecureTransport {
@@ -64,7 +66,14 @@ impl SecureTransport {
             cipher,
             read_buf: Vec::new(),
             read_pos: 0,
+            pqc: false,
         }
+    }
+
+    /// Marca el canal como post-cuántico (informativo para logs y tests).
+    pub fn with_pqc(mut self, pqc: bool) -> Self {
+        self.pqc = pqc;
+        self
     }
 
     /// Devuelve el transporte interno (pierde el estado de cifrado).
@@ -150,6 +159,10 @@ impl Transport for SecureTransport {
     fn flush(&mut self) -> io::Result<()> {
         self.inner.flush()
     }
+
+    fn is_pqc(&self) -> bool {
+        self.pqc
+    }
 }
 
 // ── Handshake + envoltura ───────────────────────────────────────────────────
@@ -171,7 +184,10 @@ pub fn client_connect(
     let handshake =
         handshake::client_encrypted_handshake(&mut *inner, capabilities, enable_encryption)?;
     match handshake {
-        Some(h) => Ok((Box::new(SecureTransport::new(inner, h.cipher)), true)),
+        Some(h) => Ok((
+            Box::new(SecureTransport::new(inner, h.cipher).with_pqc(h.pqc)),
+            true,
+        )),
         None => Ok((inner, false)),
     }
 }
@@ -189,7 +205,10 @@ pub fn server_accept(
     transport.write_all(&ack)?;
     transport.flush()?;
     match handshake {
-        Some(h) => Ok((Box::new(SecureTransport::new(transport, h.cipher)), true)),
+        Some(h) => Ok((
+            Box::new(SecureTransport::new(transport, h.cipher).with_pqc(h.pqc)),
+            true,
+        )),
         None => Ok((transport, false)),
     }
 }
@@ -207,7 +226,9 @@ pub fn client_connect_authenticated(
 ) -> io::Result<Box<dyn Transport>> {
     let mut inner = transport;
     let hs = handshake::client_authenticated_handshake(&mut *inner, capabilities, auth)?;
-    Ok(Box::new(SecureTransport::new(inner, hs.cipher)))
+    Ok(Box::new(
+        SecureTransport::new(inner, hs.cipher).with_pqc(hs.pqc),
+    ))
 }
 
 /// Servidor: handshake cifrado **autenticado** con Ed25519.
@@ -223,7 +244,9 @@ pub fn server_accept_authenticated(
     transport.write_all(&ack)?;
     transport.flush()?;
     handshake::verify_client_auth(&mut *transport, &hs, &auth.peer_public)?;
-    Ok(Box::new(SecureTransport::new(transport, hs.cipher)))
+    Ok(Box::new(
+        SecureTransport::new(transport, hs.cipher).with_pqc(hs.pqc),
+    ))
 }
 
 // ── Tests unitarios ─────────────────────────────────────────────────────────
