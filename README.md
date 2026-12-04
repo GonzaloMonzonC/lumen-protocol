@@ -222,6 +222,21 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 
 ---
 
+## External reference gateway (non-normative)
+
+A LUMEN node can be consumed through an OpenAI-compatible gateway implemented by the separate
+[mvm-nas](https://github.com/GonzaloMonzonC/mvm-nas) project. It is **not part of this repository**
+and it is not a fifth protocol layer. It exposes a subset of the OpenAI API (`GET /v1/models`,
+`POST /v1/chat/completions`), model aliases, workspace/session memory over PDB/MVM, API keys with
+roles and optional quotas. Memory remains PDB/MVM state; RAG is only a retrieval adapter.
+Current limits: `stream:true` returns one SSE event, the gateway does not execute MCP/tools,
+stored history is skipped when the client sends `assistant` turns, the free tier is unstable,
+and there is no public PKI. See
+[`mvm-nas/docs/servidor-llm/`](https://github.com/GonzaloMonzonC/mvm-nas/tree/main/docs/servidor-llm)
+for the current contract and deployment notes.
+
+---
+
 ## Protocol in one diagram
 
 ```
@@ -502,7 +517,8 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | **[README_EXT.md](README_EXT.md)** | Protocol spec, all benchmarks, architecture deep-dive (EN) |
 | **[RFC_LUMEN.md](RFC_LUMEN.md)** | Formal IETF-style protocol RFC |
 | **[SPEC_DEV.md](SPEC_DEV.md)** | Developer reference specification |
-| **[HERMES_INTEGRATION.md](HERMES_INTEGRATION.md)** | Hermes Agent setup guide |
+| [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) | Hermes Agent setup guide |
+| **[mvm-nas reference gateway](https://github.com/GonzaloMonzonC/mvm-nas/tree/main/docs/servidor-llm)** | External (non-normative) OpenAI-compatible gateway: contract, limits and deployment |
 | **[docs/architecture/COGNITIVE_OS_EN.md](docs/architecture/COGNITIVE_OS_EN.md)** | Cognitive OS architecture, 98 tool reference |
 | **[docs/security/post-quantum.md](docs/security/post-quantum.md)** | 🔐 PQC status (ES/EN): hybrid handshake, ML-DSA, TLS limits and verification |
 | **[docs/architecture/RAG-EMBEDDINGS_EN.md](docs/architecture/RAG-EMBEDDINGS_EN.md)** | 🔍 **Semantic search in M-Light**: `$DEVICE("rag:embed")` — vectors as data, cosine in a 1.2 MB engine, measured thresholds and why chunking beats the model |

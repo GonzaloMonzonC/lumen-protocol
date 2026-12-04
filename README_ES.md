@@ -113,6 +113,21 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 
 ---
 
+## Gateway externo de referencia (no normativo)
+
+Un nodo LUMEN puede consumirse mediante un gateway OpenAI-compatible implementado en el proyecto
+separado [mvm-nas](https://github.com/GonzaloMonzonC/mvm-nas). **No forma parte de este repositorio**
+ni es una quinta capa del protocolo. Expone un subconjunto de la API de OpenAI
+(`GET /v1/models`, `POST /v1/chat/completions`), alias de modelo, memoria por workspace/sesión sobre
+PDB/MVM, API keys con roles y cuotas opcionales. La memoria sigue siendo estado PDB/MVM; RAG es solo
+un adaptador de recuperación. Límites actuales: `stream:true` devuelve un único evento SSE, el
+gateway no ejecuta MCP/tools, el historial se omite si el cliente envía turnos `assistant`, el tier
+free es inestable y no hay PKI pública. Ver
+[`mvm-nas/docs/servidor-llm/`](https://github.com/GonzaloMonzonC/mvm-nas/tree/main/docs/servidor-llm)
+para el contrato y las notas de despliegue.
+
+---
+
 ## Estado y hoja de ruta (resumen)
 
 ✅ **Construido y funcionando**: framing Hyb128 (1/3/5B), diccionario estático 128 keys, diccionario de sesión LRU, compresión binaria, **98 tools MCP**, **SHM zero-copy Nivel 2**, plugin `lumen-shm-bridge` para Hermes, **M-Light** (evaluador M, ~70% MSM STU), **MVM** (procesos M autónomos), cifrado ChaCha20-Poly1305, X25519, macaroons, canales MUX, **QUIC (L4)**, objetivo WASM (22 KB gzipped), Cognitive OS Rust (loop de agente, PdbHost nativo redb, HttpLlmEngine, persistencia `^PROCESSES`, 15/15 tests).
@@ -133,6 +148,7 @@ La tabla completa (incluyendo los 12 spec/code mismatches, todos resueltos salvo
 | [docs/research/BENCHMARKS.md](docs/research/BENCHMARKS.md) | Benchmarks consolidados (3.407 llamadas/seg) |
 | [RFC_LUMEN.md](RFC_LUMEN.md) | RFC del protocolo en formato IETF |
 | [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) | Guía de integración con Hermes Agent |
+| **[Gateway de referencia mvm-nas](https://github.com/GonzaloMonzonC/mvm-nas/tree/main/docs/servidor-llm)** | Gateway OpenAI-compatible externo (no normativo): contrato, límites y despliegue |
 | [README_EXT.md](README_EXT.md) | Spec del protocolo, benchmarks, arquitectura (EN) |
 
 ---
