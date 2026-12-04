@@ -75,9 +75,27 @@ A document that only lists strengths is a brochure.
 | Not built | Reality |
 |---|---|
 | Automatic merge of two valid branches | Conflicts are detected, signed and preserved. Reconciliation is an operator decision, by design. |
-| Certificate revocation / expiry | Certificates are issued and verified; they are not yet revocable. |
+| Certificate revocation / expiry | Fleet revocation exists via `^FLOTA` and takes effect on reload; there is no CRL and no managed TLS expiry yet. |
 | Partial replication at scale | The unit is the series. Range sharding is not built. |
 | Sub-millisecond durable writes | Signed **and** durable is ~553 µs p50 (Windows PC, measured 2026-11-27). **This is not an HFT engine and does not claim to be.** |
+
+---
+
+## 🔐 Post-quantum cryptography
+
+LUMEN's protected paths are already **hybrid PQC**, not a future promise:
+
+- **Key exchange:** X25519 + **ML-KEM-768** (FIPS 203) in the authenticated LUMEN handshake;
+  **X25519MLKEM768** is the preferred TLS 1.3 group in QUIC.
+- **Authentication:** Ed25519 + **ML-DSA-65** (FIPS 204) in the handshake, fleet certificate v2,
+  block seals and every signed sample. When ML-DSA is required, there is **no downgrade**.
+- **TLS certificate:** self-signed **ML-DSA-65** certificate and server key, trusted by SHA-256 pin
+  or by the LUMEN application auth layer.
+
+**Not done yet:** no public X.509 PKI/CA chain, no managed TLS expiry or revocation, and no CRL.
+The ML-DSA TLS certificate is **not a public browser certificate**. DDP/HMAC remains symmetric.
+
+Full status, threat model, limits and verification commands: **[docs/post-quantum.md](docs/post-quantum.md)** (ES/EN).
 
 ---
 
@@ -370,7 +388,8 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | Macaroons (capability auth) | ✅ | Rust: macaroon.rs — HMAC-SHA256, auto expiry check, caveat attenuation |
 | MUX channels | ✅ | Rust: mux.rs — 5 sub-commands, MuxRegistry with state machine |
 | Multi-agent sessions | ✅ | Python: thinking server — session_init, session_list, per-session isolation |
-| QUIC transport (L4) | ✅ | Rust: `quic.rs` — server/client endpoints, TLS 1.3, bidirectional streams, 7 tests |
+| QUIC transport (L4) | ✅ | Rust: `quic.rs` — server/client endpoints, TLS 1.3, ML-DSA-65 certificate, `X25519MLKEM768`, 7 tests |
+| Post-quantum cryptography (hybrid) | ✅ | X25519+ML-KEM-768, Ed25519+ML-DSA-65; samples, seals and fleet v2; TLS ML-DSA cert is self-signed/pin — [docs/post-quantum.md](docs/post-quantum.md) |
 | Python 3.10+ impl | ✅ | Full protocol, MCP servers, e2e suite (89/89) |
 | TypeScript impl | ✅ | Node.js + browser, zero-copy SHM via koffi |
 | PHP 8.1+ impl | ✅ | Core protocol. E2E: 217/217 |
@@ -431,6 +450,7 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | **[SPEC_DEV.md](SPEC_DEV.md)** | Developer reference specification |
 | **[HERMES_INTEGRATION.md](HERMES_INTEGRATION.md)** | Hermes Agent setup guide |
 | **[docs/COGNITIVE_OS.md](docs/COGNITIVE_OS.md)** | Cognitive OS architecture, 98 tool reference |
+| **[docs/post-quantum.md](docs/post-quantum.md)** | 🔐 PQC status (ES/EN): hybrid handshake, ML-DSA, TLS limits and verification |
 | **[docs/RAG-EMBEDDINGS.md](docs/RAG-EMBEDDINGS.md)** | 🔍 **Semantic search in M-Light**: `$DEVICE("rag:embed")` — vectors as data, cosine in a 1.2 MB engine, measured thresholds and why chunking beats the model |
 | **[docs/RAG-MVM-NATIVA.md](docs/RAG-MVM-NATIVA.md)** | 🐧 Native MVM: the engine as a Linux `.so`, C API (`lm_compile_json`), WASM vs native trade-offs and the two differences that break a port |
 | **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** | Consolidated benchmarks (3,407 calls/sec) |
