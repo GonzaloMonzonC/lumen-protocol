@@ -18,6 +18,7 @@
 | [enterprise-stress-test-2026-06-20-ref.md](enterprise-stress-test-2026-06-20-ref.md) | Enterprise Stress Test Results — Token-Efficient Tools (June 20, 2026) | EN |
 | [enterprise-stress-testing-2026-06-20.md](enterprise-stress-testing-2026-06-20.md) | Enterprise Stress Testing — LUMEN MCP Servers | EN |
 | [ESTADO-REAL-POR-AFIRMACION.md](ESTADO-REAL-POR-AFIRMACION.md) | Estado real por afirmación — LUMEN | ES |
+| [ESTADO-REAL-POR-AFIRMACION_EN.md](ESTADO-REAL-POR-AFIRMACION_EN.md) | Real status by claim — LUMEN | EN |
 | [ESTUDIO-kanban-compartido-nodos.md](ESTUDIO-kanban-compartido-nodos.md) | Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad) | ES |
 | [ESTUDIO-lumen-puente-saas-nodos.md](ESTUDIO-lumen-puente-saas-nodos.md) | Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos | ES |
 | [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía | ES |

@@ -151,7 +151,7 @@ curl -s -X POST http://localhost:8081/vm/execute -H "Content-Type: application/j
 
 Full LLM contract (`llm:call`, `llm:fork`, `llm:await`, `llm:chain`,
 `llm:all`, `smith:orchestrate`, `^PERSONALITY` configuration, providers,
-pitfalls): **[docs/operations/GUIA_VM_API.md §11](docs/operations/GUIA_VM_API.md)**.
+pitfalls): **[docs/operations/GUIA_VM_API_EN.md §11](docs/operations/GUIA_VM_API_EN.md)**.
 
 > Tip: capture results with `S r=$DEVICE(...)` (an assignment), not
 > `W $DEVICE(...)` — `W` writes to the output stream, `S` leaves the value on
@@ -226,6 +226,6 @@ Follow **[INSTALL.md](INSTALL.md)** (or `INSTALL_ES.md`).
 | Doc | Content |
 |-----|---------|
 | **[INSTALL.md](INSTALL.md) / [INSTALL_ES.md](INSTALL_ES.md)** | LUMEN + Hermes Agent (MCP servers) |
-| **[docs/operations/GUIA_VM_API.md](docs/operations/GUIA_VM_API.md)** | vm_api deep dive: endpoints, `/vm/execute` contract, HMAC, audit, **LLM agents (§11)** |
+| **[docs/operations/GUIA_VM_API_EN.md](docs/operations/GUIA_VM_API_EN.md)** | vm_api deep dive: endpoints, `/vm/execute` contract, HMAC, audit, **LLM agents (§11)** |
 | **[docs/architecture/EXTENSIBILIDAD-MVM.md](docs/architecture/EXTENSIBILIDAD-MVM.md)** | MVM device HTTP + roadmap F2/F3 |
 | **[docs/INDEX.md](docs/INDEX.md)** | Full documentation map |

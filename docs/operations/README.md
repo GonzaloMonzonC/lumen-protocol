@@ -18,6 +18,7 @@
 | [DDP-DURABILIDAD-MEDIDA-NAS.md](DDP-DURABILIDAD-MEDIDA-NAS.md) | Durabilidad unificada — medida real en la NAS | ES |
 | [DDP-SYNC-VS-NOSYNC-NAS-PC.md](DDP-SYNC-VS-NOSYNC-NAS-PC.md) | Sync vs nosync — NAS frente a PC, medido | ES |
 | [GUIA_VM_API.md](GUIA_VM_API.md) | 🚀 GUÍA: MVM Web Engine + DDP Server (`vm_api.py`) | ES |
+| [GUIA_VM_API_EN.md](GUIA_VM_API_EN.md) | 🚀 GUIDE: MVM Web Engine + DDP Server (`vm_api.py`) | EN |
 | [lumen-ws-dashboard.md](lumen-ws-dashboard.md) | LUMEN WebSocket Transport — Dashboard Protocol Extension | EN |
 | [lumen_thinking_usage.md](lumen_thinking_usage.md) | Lumen Thinking Tools — Usage Guide | EN |
 | [MAPSIZE-EN-EL-PERFIL.md](MAPSIZE-EN-EL-PERFIL.md) | `MAPSIZE` en el perfil — una sola fuente de verdad | ES |

@@ -14,7 +14,7 @@
 <p align="center">
   <strong>Open metal:</strong> binary transports, PDB/MVM cognitive state, 98 MCP tools, agent runtime, signed facts and fleet identity.
   <br>
-  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Start here (ES)</strong></a> · <a href="docs/architecture/COGNITIVE_OS.md"><strong>🧠 Cognitive OS docs</strong></a> · <a href="docs/protocol/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
+  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Start here (ES)</strong></a> · <a href="docs/architecture/COGNITIVE_OS_EN.md"><strong>🧠 Cognitive OS docs</strong></a> · <a href="docs/protocol/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
   <a href="INSTALL.md"><strong>🚀 Install in Hermes Agent</strong></a>
   <br>
   <strong>✅ PDB/MVM + 98 MCP tools + 312 node/ledger tests green · works with Hermes</strong>
@@ -67,7 +67,7 @@ Four questions decide it. Short answers, with the evidence:
 | Question | Answer | Proof |
 |---|---|---|
 | **"Can I replace JSON-RPC without rewriting my agent stack?"** | Yes. Binary wire, static/session dictionaries, zero-copy SHM and QUIC; bindings for Python, TypeScript, Rust, PHP, C# and WASM. | **12.4% smaller aggregate** on a mixed workload, up to 58% on key-heavy payloads |
-| **"Can an agent remember, run and coordinate?"** | Yes. PDB gives hierarchical cognitive state; MVM runs autonomous processes; 98 MCP tools cover filesystem, web, thinking, PDB and Poli. | [`docs/architecture/COGNITIVE_OS.md`](docs/architecture/COGNITIVE_OS.md) · [`implementations/mcp-servers/`](implementations/mcp-servers/) |
+| **"Can an agent remember, run and coordinate?"** | Yes. PDB gives hierarchical cognitive state; MVM runs autonomous processes; 98 MCP tools cover filesystem, web, thinking, PDB and Poli. | [`docs/architecture/COGNITIVE_OS_EN.md`](docs/architecture/COGNITIVE_OS_EN.md) · [`implementations/mcp-servers/`](implementations/mcp-servers/) |
 | **"Can several nodes work without stepping on each other?"** | Yes. Fleet identity, task contracts, team turns and partition reconvergence are part of the substrate, not an add-on. | [312 tests](implementations/rust/lumen-nodo/) · [`docs/protocol/LEDGER.md`](docs/protocol/LEDGER.md) |
 | **"Can another node prove a fact without trusting the writer?"** | Yes. Signed facts, hash chain, block seals and a fleet root the writer cannot forge; a 975-byte inclusion proof is enough for one record. | [`merkle_hechos.rs`](implementations/rust/lumen-nodo/tests/merkle_hechos.rs) |
 
@@ -305,7 +305,7 @@ Production-ready MCP servers built with LUMEN. Ready to use with Hermes Agent.
 
 > **98 tools across 5 MCP servers, 0 API keys required. 9× faster than Hermes built-ins on filesystem ops.**
 
-> **🧠 PDB** — 23 tools, a hierarchical KV+SQL database with MUMPS (1966) heritage. No schemas, no migrations, 15 μs per GET. Includes $LOCK, ^IDX auto-indexes, ON SET/ON KILL triggers, ^GLOBAL→file global mapping, automatic partitioning, WAL journaling (concurrent readers + writer), DBFIX, and an M REPL. It is where the agent keeps its persistent memory. [More in COGNITIVE_OS.md →](docs/architecture/COGNITIVE_OS.md)
+> **🧠 PDB** — 23 tools, a hierarchical KV+SQL database with MUMPS (1966) heritage. No schemas, no migrations, 15 μs per GET. Includes $LOCK, ^IDX auto-indexes, ON SET/ON KILL triggers, ^GLOBAL→file global mapping, automatic partitioning, WAL journaling (concurrent readers + writer), DBFIX, and an M REPL. It is where the agent keeps its persistent memory. [More in COGNITIVE_OS.md →](docs/architecture/COGNITIVE_OS_EN.md)
 
 ---
 
@@ -374,11 +374,11 @@ without per-write fsync, or 47 s batching commits every 64 — versus **23 minut
 sample. Split-brain is handled by design: two branches coexist and the conflict is recorded with both
 hashes, instead of the second fact being silently discarded. Everything is a configurable profile —
 retention, signature granularity, durability, conflict policy, map size — because *a ship wants
-durability and a drone wants speed*. [Replication index →](docs/protocol/DDP-INDICE.md) · [What is and isn't proven →](docs/research/ESTADO-REAL-POR-AFIRMACION.md)
+durability and a drone wants speed*. [Replication index →](docs/protocol/DDP-INDICE_EN.md) · [What is and isn't proven →](docs/research/ESTADO-REAL-POR-AFIRMACION_EN.md)
 
 **A neighbor that audits, not a system that replaces.** Because the MVM ships as a container, you can deploy it *next to* any existing system — the same pod, the same Kubernetes cluster — and its agents watch it continuously: record how it behaves, detect failures, talk to other agents or external systems (via `$DEVICE` HTTP/webhooks) to correlate problems, and leave logs with full traceability (who, when, what, in what order). One container adds constant auditing, maintenance alerts and an A2A bridge to whatever you already run — without touching a line of it.
 
-**Why this runs in a different latency division.** The routine above is ~10 lines / ~180 tokens; the same flow in Python or JavaScript is 30+ lines and ~550 tokens. The MVM is Rust compiled to native — no interpreter to load before the first line — and compiles to WASM at 22 KB (Python-in-browser is ~7 MB). Measured: **3.6 µs to compile a statement and 4.6 µs to run one** in the native engine (median of 5 passes, i7-10510U, 2026) · 15 μs/GET in PDB · 58K GET/s · 27K insert/s · 3,407 calls/s · 9× faster than Hermes built-ins · **12.4% average wire reduction (up to 58% on key-heavy payloads)**. **The FFI boundary, not the engine, is the bottleneck: calling from Python is ~18× slower than native** — so a Rust service sits in a different league from one that calls across the wire. [Benchmarks →](docs/research/BENCHMARKS.md) · [What is and isn't proven →](docs/research/ESTADO-REAL-POR-AFIRMACION.md)
+**Why this runs in a different latency division.** The routine above is ~10 lines / ~180 tokens; the same flow in Python or JavaScript is 30+ lines and ~550 tokens. The MVM is Rust compiled to native — no interpreter to load before the first line — and compiles to WASM at 22 KB (Python-in-browser is ~7 MB). Measured: **3.6 µs to compile a statement and 4.6 µs to run one** in the native engine (median of 5 passes, i7-10510U, 2026) · 15 μs/GET in PDB · 58K GET/s · 27K insert/s · 3,407 calls/s · 9× faster than Hermes built-ins · **12.4% average wire reduction (up to 58% on key-heavy payloads)**. **The FFI boundary, not the engine, is the bottleneck: calling from Python is ~18× slower than native** — so a Rust service sits in a different league from one that calls across the wire. [Benchmarks →](docs/research/BENCHMARKS.md) · [What is and isn't proven →](docs/research/ESTADO-REAL-POR-AFIRMACION_EN.md)
 
 **Meet Astrid — the reference agent.** Everything above (routines as the system, M written by machines, the neighbor that audits) is not theory: Astrid is a real agent born in this MVM — her identity lives in `^PERSONALITY`, her routines in an [MIT repo of her own](https://github.com/GonzaloMonzonC/astrid) that depends on this one. She runs the loop **OBSERVAR → CONTRASTAR → PREGUNTAR → ACTUAR → REGISTRAR → EXPONER**, audits PDB globals and supervises MVM processes, and every phase leaves a public artifact — her repo is the tutorial. Clone her to build your agent. Sibling reference agents (other faculties) are planned.
 
@@ -416,7 +416,7 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 
 > **What is proven and what is not?** This README states what exists. For the claim-by-claim
 > detail — including what is **not** implemented — see
-> **[docs/research/ESTADO-REAL-POR-AFIRMACION.md](docs/research/ESTADO-REAL-POR-AFIRMACION.md)**:
+> **[docs/research/ESTADO-REAL-POR-AFIRMACION_EN.md](docs/research/ESTADO-REAL-POR-AFIRMACION_EN.md)**:
 > every capability with its evidence (file, executed test or measurement), and a clear
 > distinction between what is design and what does not exist yet.
 
@@ -496,17 +496,17 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 
 | Doc | Content |
 |-----|---------|
-| **[docs/INDEX.md](docs/INDEX.md)** | 📍 Documentation map — start here (updated 2026-07-15) |
-| **[docs/architecture/PLAN_EVOLUCION.md](docs/architecture/PLAN_EVOLUCION.md)** | Evolution plan: PDB + M-Light + MVM roadmap by ROI |
+| **[docs/INDEX.md](docs/INDEX.md)** | 📍 Documentation map — start here (updated 2026-12-04) |
+| **[docs/architecture/PLAN_EVOLUCION_EN.md](docs/architecture/PLAN_EVOLUCION_EN.md)** | Evolution plan: PDB + M-Light + MVM roadmap by ROI |
 | **[docs/architecture/AGENT_USE_CASES.md](docs/architecture/AGENT_USE_CASES.md)** | Agent-to-agent use cases: shared Namespaces, hibernation and node migration |
 | **[README_EXT.md](README_EXT.md)** | Protocol spec, all benchmarks, architecture deep-dive (EN) |
 | **[RFC_LUMEN.md](RFC_LUMEN.md)** | Formal IETF-style protocol RFC |
 | **[SPEC_DEV.md](SPEC_DEV.md)** | Developer reference specification |
 | **[HERMES_INTEGRATION.md](HERMES_INTEGRATION.md)** | Hermes Agent setup guide |
-| **[docs/architecture/COGNITIVE_OS.md](docs/architecture/COGNITIVE_OS.md)** | Cognitive OS architecture, 98 tool reference |
+| **[docs/architecture/COGNITIVE_OS_EN.md](docs/architecture/COGNITIVE_OS_EN.md)** | Cognitive OS architecture, 98 tool reference |
 | **[docs/security/post-quantum.md](docs/security/post-quantum.md)** | 🔐 PQC status (ES/EN): hybrid handshake, ML-DSA, TLS limits and verification |
-| **[docs/architecture/RAG-EMBEDDINGS.md](docs/architecture/RAG-EMBEDDINGS.md)** | 🔍 **Semantic search in M-Light**: `$DEVICE("rag:embed")` — vectors as data, cosine in a 1.2 MB engine, measured thresholds and why chunking beats the model |
-| **[docs/architecture/RAG-MVM-NATIVA.md](docs/architecture/RAG-MVM-NATIVA.md)** | 🐧 Native MVM: the engine as a Linux `.so`, C API (`lm_compile_json`), WASM vs native trade-offs and the two differences that break a port |
+| **[docs/architecture/RAG-EMBEDDINGS_EN.md](docs/architecture/RAG-EMBEDDINGS_EN.md)** | 🔍 **Semantic search in M-Light**: `$DEVICE("rag:embed")` — vectors as data, cosine in a 1.2 MB engine, measured thresholds and why chunking beats the model |
+| **[docs/architecture/RAG-MVM-NATIVA_EN.md](docs/architecture/RAG-MVM-NATIVA_EN.md)** | 🐧 Native MVM: the engine as a Linux `.so`, C API (`lm_compile_json`), WASM vs native trade-offs and the two differences that break a port |
 | **[docs/research/BENCHMARKS.md](docs/research/BENCHMARKS.md)** | Consolidated benchmarks (3,407 calls/sec) |
 | **[docs/research/enterprise-stress-testing-2026-06-20.md](docs/research/enterprise-stress-testing-2026-06-20.md)** | 6 enterprise scenarios, 20K calls/sec |
 | **[docs/research/token-efficient-tools-2026-06-20.md](docs/research/token-efficient-tools-2026-06-20.md)** | 5 token-efficient tools (90% output savings) |
@@ -517,7 +517,7 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | **[implementations/mcp-servers/](implementations/mcp-servers/)** | MCP server implementations |
 | **[implementations/mcp-servers/docs/TOOLS_GUIDE.md](implementations/mcp-servers/docs/TOOLS_GUIDE.md)** | Tool reference with schemas |
 | **[implementations/mcp-servers/pdb/m_light.py](implementations/mcp-servers/pdb/m_light.py)** | M-Light: MUMPS evaluator for PDB |
-| **[docs/architecture/ROADMAP_MLIGHT.md](docs/architecture/ROADMAP_MLIGHT.md)** | M-Light MSM Compatibility Roadmap |
+| **[docs/architecture/ROADMAP_MLIGHT_EN.md](docs/architecture/ROADMAP_MLIGHT_EN.md)** | M-Light MSM Compatibility Roadmap |
 | **[docs/operations/lumen_thinking_usage.md](docs/operations/lumen_thinking_usage.md)** | Thinking server usage guide |
 | **[examples/m-vs-python/](examples/m-vs-python/)** | The same 15-rule engine in M and Python: 64 vs 133 lines, 0 vs 8 imports — and 11× slower on bulk work. Verified case by case. |
 

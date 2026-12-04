@@ -21,13 +21,14 @@
 
 | Carpeta | Alcance | Docs |
 |---|---|---|
-| **[Arquitectura](architecture/README_ES.md)** | El sustrato cognitivo: wire, PDB, MVM, especificaciones, evolución y casos de uso de agentes. | 15 |
-| **[Protocolo y ledger](protocol/README_ES.md)** | Transporte, replicación DDP, hechos firmados, pruebas Merkle, split-brain y comportamiento de flota. | 26 |
-| **[Seguridad](security/README_ES.md)** | Criptografía post-cuántica, identidades TLS, defensas de flota y hallazgos criptográficos por plataforma. | 4 |
-| **[Operaciones](operations/README_ES.md)** | Operar el motor: VM API, procedimientos de nodo, medidas en NAS, durabilidad, builds y cierres de bugs. | 20 |
-| **[Investigación y benchmarks](research/README_ES.md)** | Benchmarks, pruebas de estrés, estudios, propuestas de diseño y los papers generados. | 19 |
+| **[Arquitectura](architecture/README_ES.md)** | El sustrato cognitivo: wire, PDB, MVM, especificaciones, evolución y casos de uso de agentes. | 20 |
+| **[Protocolo y ledger](protocol/README_ES.md)** | Transporte, replicación DDP, hechos firmados, pruebas Merkle, split-brain y comportamiento de flota. | 27 |
+| **[Seguridad](security/README_ES.md)** | Criptografía post-cuántica, identidades TLS, defensas de flota y hallazgos criptográficos por plataforma. | 5 |
+| **[Operaciones](operations/README_ES.md)** | Operar el motor: VM API, procedimientos de nodo, medidas en NAS, durabilidad, builds y cierres de bugs. | 21 |
+| **[Investigación y benchmarks](research/README_ES.md)** | Benchmarks, pruebas de estrés, estudios, propuestas de diseño y los papers generados. | 20 |
 | **[Decisiones de arquitectura](adr/README_ES.md)** | Los ADR que registran decisiones de diseño irreversibles. | 3 |
 | **[Histórico](history/README_ES.md)** | Notas de sesión, mapas antiguos y planes superados. Se conservan para trazabilidad, no como guía vigente. | 4 |
+| **[Papers](research/papers/README_ES.md)** | Artefactos del paper (Markdown, HTML, DOCX y PDF) en un solo lugar. | 4 |
 
 ## Traducciones
 

@@ -17,6 +17,7 @@
 | [DDP-EPOCH-CUSTODIA.md](DDP-EPOCH-CUSTODIA.md) | Cadena de custodia del epoch | ES |
 | [DDP-FLOTA-E2E.md](DDP-FLOTA-E2E.md) | DDP de punta a punta — verificación de flota | ES |
 | [DDP-INDICE.md](DDP-INDICE.md) | DDP de hechos — índice | ES |
+| [DDP-INDICE_EN.md](DDP-INDICE_EN.md) | DDP of facts — index | EN |
 | [DDP-LUMEN-SPEC.md](DDP-LUMEN-SPEC.md) | DDP de LUMEN — especificación | ES |
 | [DDP-QUIC-E2E.md](DDP-QUIC-E2E.md) | DDP sobre QUIC real — verificado | ES |
 | [DDP-SPLIT-BRAIN-DISENO.md](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain — diseño | ES |

@@ -21,13 +21,14 @@
 
 | Folder | Scope | Docs |
 |---|---|---|
-| **[Architecture](architecture/README.md)** | The cognitive substrate: wire, PDB, MVM, specs, evolution and agent use cases. | 15 |
-| **[Protocol & ledger](protocol/README.md)** | Transport, DDP replication, signed facts, Merkle proofs, split-brain and fleet behaviour. | 26 |
-| **[Security](security/README.md)** | Post-quantum cryptography, TLS identities, fleet defences and platform-specific crypto findings. | 4 |
-| **[Operations](operations/README.md)** | Running the engine: VM API, node procedures, NAS measurements, durability, builds and bug closures. | 20 |
-| **[Research & benchmarks](research/README.md)** | Benchmarks, stress tests, studies, design proposals and the papers generated from the work. | 19 |
+| **[Architecture](architecture/README.md)** | The cognitive substrate: wire, PDB, MVM, specs, evolution and agent use cases. | 20 |
+| **[Protocol & ledger](protocol/README.md)** | Transport, DDP replication, signed facts, Merkle proofs, split-brain and fleet behaviour. | 27 |
+| **[Security](security/README.md)** | Post-quantum cryptography, TLS identities, fleet defences and platform-specific crypto findings. | 5 |
+| **[Operations](operations/README.md)** | Running the engine: VM API, node procedures, NAS measurements, durability, builds and bug closures. | 21 |
+| **[Research & benchmarks](research/README.md)** | Benchmarks, stress tests, studies, design proposals and the papers generated from the work. | 20 |
 | **[Architecture decisions](adr/README.md)** | The ADRs that record irreversible design choices. | 3 |
 | **[History](history/README.md)** | Session notes, old maps and superseded plans. Kept for traceability, not as current guidance. | 4 |
+| **[Papers](research/papers/README.md)** | Paper artifacts (Markdown, HTML, DOCX and PDF) in one place. | 4 |
 
 ## Translations
 
