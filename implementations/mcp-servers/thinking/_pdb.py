@@ -7,7 +7,7 @@ Todo módulo de thinking/ que necesite la BD del PDB debe pasar por aquí:
     conn = _pdb.pdb_connect(readonly=True)
     path = _pdb.PDB_PATH               # ruta canónica (env-aware)
 
-Prohibido sqlite3.connect() directo — ver docs/PLAN_EVOLUCION.md §2.1.
+Prohibido sqlite3.connect() directo — ver docs/architecture/PLAN_EVOLUCION.md §2.1.
 """
 import sys
 from pathlib import Path

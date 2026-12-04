@@ -1,0 +1,36 @@
+# Protocol & ledger
+
+> Transport, DDP replication, signed facts, Merkle proofs, split-brain and fleet behaviour.
+
+[Español](README_ES.md) · [Global documentation index](../INDEX.md)
+
+## Documents
+
+| Document | Contents | Language |
+|---|---|---|
+| [CABLEADO-RECONVERGENCIA.md](CABLEADO-RECONVERGENCIA.md) | Cableado — las cuatro piezas ahora se llaman | ES |
+| [CIERRE-RECONVERGENCIA.md](CIERRE-RECONVERGENCIA.md) | Cierre de la reconvergencia — y el bug que apareció al cerrarla | ES |
+| [CONSULTA-zalo-lisa-transporte.md](CONSULTA-zalo-lisa-transporte.md) | Consulta a Zalo y Lisa — formato canónico y transporte entre nodos | ES |
+| [COTA-DE-EPOCH.md](COTA-DE-EPOCH.md) | Cota de epoch — lo que la custodia sola no puede parar | ES |
+| [DDP-BARCO-CODIGO-REAL.md](DDP-BARCO-CODIGO-REAL.md) | Replicación de hechos — perfil de barco en código real | ES |
+| [DDP-CONFIGURABLE-PERFILES.md](DDP-CONFIGURABLE-PERFILES.md) | DDP configurable — perfiles y banco de escenarios | ES |
+| [DDP-EPOCH-CUSTODIA.md](DDP-EPOCH-CUSTODIA.md) | Cadena de custodia del epoch | ES |
+| [DDP-FLOTA-E2E.md](DDP-FLOTA-E2E.md) | DDP de punta a punta — verificación de flota | ES |
+| [DDP-INDICE.md](DDP-INDICE.md) | DDP de hechos — índice | ES |
+| [DDP-LUMEN-SPEC.md](DDP-LUMEN-SPEC.md) | DDP de LUMEN — especificación | ES |
+| [DDP-QUIC-E2E.md](DDP-QUIC-E2E.md) | DDP sobre QUIC real — verificado | ES |
+| [DDP-SPLIT-BRAIN-DISENO.md](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain — diseño | ES |
+| [DDP_LLM_ACCESS.md](DDP_LLM_ACCESS.md) | DDP API — Routines + Data Access for LLMs | EN |
+| [DIGEST-RECALCULABLE.md](DIGEST-RECALCULABLE.md) | Digest recalculable — detectar que dos réplicas materializaron distinto | ES |
+| [FLOTA-EN-RECEPCION.md](FLOTA-EN-RECEPCION.md) | Verificación de flota en la recepción del hub | ES |
+| [FLOTA-REPLICANDO.md](FLOTA-REPLICANDO.md) | Flota replicando — barcos que escriben y convergen en un hub | ES |
+| [HECHO-DE-CONFLICTO.md](HECHO-DE-CONFLICTO.md) | Hecho de conflicto — de detección en memoria a evidencia persistente | ES |
+| [LEDGER.md](LEDGER.md) | The LUMEN ledger — facts that can be proven | EN |
+| [lumen-universal-protocol-strategy.md](lumen-universal-protocol-strategy.md) | LUMEN Universal Protocol Strategy | EN |
+| [MERKLE-PRUEBA-INCLUSION.md](MERKLE-PRUEBA-INCLUSION.md) | Prueba de inclusión (Merkle) — demostrar un hecho sin entregar el registro | ES |
+| [NODO-REAL-FLOTA-E2E.md](NODO-REAL-FLOTA-E2E.md) | El nodo real verifica flota de punta a punta | ES |
+| [PARTICION-DIAGNOSTICO.md](PARTICION-DIAGNOSTICO.md) | Partición y reconvergencia: estado real | ES |
+| [PROPUESTA-transporte-entre-nodos.md](PROPUESTA-transporte-entre-nodos.md) | Propuesta — transporte entre nodos LUMEN (no HTTP pelado) | ES |
+| [RECONVERGENCIA-DISENO.md](RECONVERGENCIA-DISENO.md) | Reconvergencia del split-brain — diseño | ES |
+| [REVISION-cadena-decisiones.md](REVISION-cadena-decisiones.md) | Revisión de la cadena de decisiones — Poli, Astrid, Smith y Zalo | ES |
+| [TIPADO-DE-HECHOS.md](TIPADO-DE-HECHOS.md) | Tipado de hechos — la pieza que hace real la reconvergencia | ES |

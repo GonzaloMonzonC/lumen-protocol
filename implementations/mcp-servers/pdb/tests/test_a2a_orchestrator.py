@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Conformance A2A (criterios 1-10 de docs/CASOS_USO_AGENTES.md).
+"""Conformance A2A (criterios 1-10 de docs/architecture/CASOS_USO_AGENTES.md).
 
 Simula node-a y node-b como contextos lógicos sobre la misma PDB (la
 replicación DDP real multi-PDB es la Fase E; aquí se prueban las primitivas

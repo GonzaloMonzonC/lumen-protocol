@@ -74,7 +74,7 @@ The thinking server now supports **multi-agent coordination** with 3 new tools (
 - **Wiki CRUD via HTTP**: `GET/POST /model` endpoints for dashboard-based knowledge editing.
 - **Persistent Messages**: `_agent_messages` survive Hermes restarts (saved to `.thinking_state.json`).
 
-See [`docs/COGNITIVE_OS.md`](../../docs/COGNITIVE_OS.md) for full architecture and benchmarks.
+See [`docs/architecture/COGNITIVE_OS.md`](../../docs/architecture/COGNITIVE_OS.md) for full architecture and benchmarks.
 
 ## Quick Start
 

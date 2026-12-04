@@ -3,7 +3,7 @@
 //! # Qué es esto
 //!
 //! El protocolo DDP de LUMEN y su transporte. **DDP es de LUMEN**: no se busca
-//! compatibilidad binaria con Micronetics MSM. Ver `docs/DDP-LUMEN-SPEC.md`.
+//! compatibilidad binaria con Micronetics MSM. Ver `docs/protocol/DDP-LUMEN-SPEC.md`.
 //!
 //! # De dónde viene
 //!
@@ -65,7 +65,7 @@ pub const DDP_HEADER_LEN: usize = 6;
 /// Tipos de mensaje DDP de LUMEN.
 ///
 /// Estos valores **son el protocolo**, no una deducción: DDP es de LUMEN y no se
-/// busca compatibilidad binaria con Micronetics MSM. Ver `docs/DDP-LUMEN-SPEC.md`.
+/// busca compatibilidad binaria con Micronetics MSM. Ver `docs/protocol/DDP-LUMEN-SPEC.md`.
 pub mod msg_type {
     /// Mensaje de datos normal, con carga útil.
     pub const DATA: u8 = 0x01;

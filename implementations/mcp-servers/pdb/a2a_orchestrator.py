@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Orquestador A2A — hito 1 de docs/CASOS_USO_AGENTES.md.
+"""Orquestador A2A — hito 1 de docs/architecture/CASOS_USO_AGENTES.md.
 
 Convierte las primitivas ya existentes (PDB, MVM, DDP, macaroons) en ownership,
 routing, hibernación y migración seguras entre nodos, sin intervención humana.

@@ -53,7 +53,7 @@ end to end, and what is readable is auditable.**
 
 ## Step 3 — and what it loses
 
-Timings after the 2026-11-27 inline-cache fix (see `docs/BENCHMARKS.md`). `medir.py` times the
+Timings after the 2026-11-27 inline-cache fix (see `docs/research/BENCHMARKS.md`). `medir.py` times the
 **full process** for both sides, and the M column runs `perf_m.py` (engine only — not
 `verificar.py`, which would add the Python reference run to M's time):
 

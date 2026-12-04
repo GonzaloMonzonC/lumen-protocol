@@ -8,7 +8,7 @@
 
 El servidor `pdb` tiene **66 handlers** implementados y exponía **19**. Las otras 47 existían en el código y el agente **no podía usarlas ni saber que existían**.
 
-Hay un documento previo (`docs/token-efficient-tools-2026-06-20.md`) que apunta a **curaduría deliberada por coste de tokens**. Si la curaduría es intencional, el defecto no es esconder 47: es **esconder la escritura de un pipeline cuya lectura sí está expuesta**, y no decirlo en ningún sitio. Un agente no podía saber que `pdb_embed` existía y que no podía usarlo.
+Hay un documento previo (`docs/research/token-efficient-tools-2026-06-20.md`) que apunta a **curaduría deliberada por coste de tokens**. Si la curaduría es intencional, el defecto no es esconder 47: es **esconder la escritura de un pipeline cuya lectura sí está expuesta**, y no decirlo en ningún sitio. Un agente no podía saber que `pdb_embed` existía y que no podía usarlo.
 
 La solución no es abrir las 66 al agente (le infla el contexto y le da `pdb_dbfix`), ni dejarlas cerradas (el operador no puede trabajar). Son **dos perfiles**.
 

@@ -1,5 +1,5 @@
 {
-  "_comentario": "Perfil de replicacion LUMEN. Todas las claves son obligatorias salvo las marcadas como opcionales. Ver docs/DDP-CONFIGURABLE-PERFILES.md",
+  "_comentario": "Perfil de replicacion LUMEN. Todas las claves son obligatorias salvo las marcadas como opcionales. Ver docs/protocol/DDP-CONFIGURABLE-PERFILES.md",
   "retencion_modo": "ventana",
   "retencion_horas": 168,
   "replicacion": "flota",

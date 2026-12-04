@@ -1,0 +1,13 @@
+# Architecture decisions
+
+> The ADRs that record irreversible design choices.
+
+[Español](README_ES.md) · [Global documentation index](../INDEX.md)
+
+## Documents
+
+| Document | Contents | Language |
+|---|---|---|
+| [ADR-001-lumen-tasks-proyeccion.md](ADR-001-lumen-tasks-proyeccion.md) | ADR-001 — `lumen_tasks` como proyección separada de `tasks` | ES |
+| [ADR-002-perfil-de-nodo.md](ADR-002-perfil-de-nodo.md) | ADR-002 — Perfil de nodo: un binario, varias filas | ES |
+| [ADR-003-identidad-de-flota.md](ADR-003-identidad-de-flota.md) | ADR-003 — Identidad de flota y prueba de bitácora | ES |

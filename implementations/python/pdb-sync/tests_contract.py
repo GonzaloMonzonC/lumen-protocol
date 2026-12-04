@@ -5,7 +5,7 @@ Regla 1: prohibido sqlite3.connect() fuera de pdb_tools.py / thinking/_pdb.py.
 Regla 2: prohibidas rutas hardcodeadas ~/Documents/GitHub o C:/Users.
 
 Exentos: bench/, tests/, y scripts one-off (test*, debug_*, fix_*, replace_*).
-La lista de exentos solo puede ENCOGER (ratchet) — ver docs/PLAN_EVOLUCION.md §2.1.
+La lista de exentos solo puede ENCOGER (ratchet) — ver docs/architecture/PLAN_EVOLUCION.md §2.1.
 """
 import sys
 from pathlib import Path

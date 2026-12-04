@@ -1,0 +1,29 @@
+# Research & benchmarks
+
+> Benchmarks, stress tests, studies, design proposals and the papers generated from the work.
+
+[Español](README_ES.md) · [Global documentation index](../INDEX.md)
+
+## Documents
+
+| Document | Contents | Language |
+|---|---|---|
+| [BENCHMARKS.md](BENCHMARKS.md) | LUMEN — Performance Benchmarks | EN |
+| [BRIEF-web-oss.md](BRIEF-web-oss.md) | Brief — Rediseño de lumen.cadences.app como sitio oficial OSS de lumen-protocol | ES |
+| [DDP-ESCENARIOS-estudio.md](DDP-ESCENARIOS-estudio.md) | Escenarios DDP — estudio | ES |
+| [DDP-ESCENARIOS-PAPERS.md](DDP-ESCENARIOS-PAPERS.md) | DDP para los escenarios de los papers — qué hay, qué falta | ES |
+| [DDP-PROTOTIPOS-A-vs-B.md](DDP-PROTOTIPOS-A-vs-B.md) | Prototipos A vs B — resultado con las manos | ES |
+| [DEMOCRATIZACION-LUMEN-HOME-RADIO.md](DEMOCRATIZACION-LUMEN-HOME-RADIO.md) | LUMEN para la democratización de la IA | ES |
+| [DISENO-P0-2-telemetria.md](DISENO-P0-2-telemetria.md) | P0-2 — Telemetría por tool: diseño y plan | ES |
+| [enterprise-stress-test-2026-06-20-ref.md](enterprise-stress-test-2026-06-20-ref.md) | Enterprise Stress Test Results — Token-Efficient Tools (June 20, 2026) | EN |
+| [enterprise-stress-testing-2026-06-20.md](enterprise-stress-testing-2026-06-20.md) | Enterprise Stress Testing — LUMEN MCP Servers | EN |
+| [ESTADO-REAL-POR-AFIRMACION.md](ESTADO-REAL-POR-AFIRMACION.md) | Estado real por afirmación — LUMEN | ES |
+| [ESTUDIO-kanban-compartido-nodos.md](ESTUDIO-kanban-compartido-nodos.md) | Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad) | ES |
+| [ESTUDIO-lumen-puente-saas-nodos.md](ESTUDIO-lumen-puente-saas-nodos.md) | Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos | ES |
+| [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía | ES |
+| [P0-2-RESULTADO.md](P0-2-RESULTADO.md) | P0-2 — Resultado: telemetría por tool | ES |
+| [POLL-SIN-AMBIGUEDAD.md](POLL-SIN-AMBIGUEDAD.md) | `poll()` sin ambigüedad — `Vacio \| Cerrado` | ES |
+| [PROPUESTA-P0-1-perfiles-catalogo.md](PROPUESTA-P0-1-perfiles-catalogo.md) | P0-1 — Perfiles de catálogo: propuesta basada en el código real | ES |
+| [SIMULACION-FLOTA-20-NODOS.md](SIMULACION-FLOTA-20-NODOS.md) | Simulación de flota — 20 nodos reales | ES |
+| [token-efficient-tools-2026-06-20.md](token-efficient-tools-2026-06-20.md) | Token-Efficient Tools — LUMEN Cognitive OS | EN |
+| [VALIDACION-puente-saas-nodos.md](VALIDACION-puente-saas-nodos.md) | Validación con Zalo y Poli — LUMEN como puente SaaS ↔ nodos | ES |

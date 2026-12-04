@@ -1,0 +1,30 @@
+# Operations
+
+> Running the engine: VM API, node procedures, NAS measurements, durability, builds and bug closures.
+
+[Español](README_ES.md) · [Global documentation index](../INDEX.md)
+
+## Documents
+
+| Document | Contents | Language |
+|---|---|---|
+| [BUG-CONTAR-SERIE.md](BUG-CONTAR-SERIE.md) | El bug de `contar_serie` / `leer_serie` — cerrado de raíz | ES |
+| [BUG-func-yield-return.md](BUG-func-yield-return.md) | RESUELTO — una `$$FUNC` que cede perdía su valor de retorno | ES |
+| [BUILD-I686-SO-VERIFICADO.md](BUILD-I686-SO-VERIFICADO.md) | Compilación .SO verificada (2026-10-01) - paso a paso | ES |
+| [build-wasm.md](build-wasm.md) | Build de WASM | ES |
+| [COSTE-VERIFICACION-MEDIDO.md](COSTE-VERIFICACION-MEDIDO.md) | Coste real de verificar — el cuello de un ledger | ES |
+| [COSTE-VERIFICACION-NAS-VS-PC.md](COSTE-VERIFICACION-NAS-VS-PC.md) | Coste de verificar — PC frente a NAS (ARMv7) | ES |
+| [DDP-DURABILIDAD-CONFIGURABLE.md](DDP-DURABILIDAD-CONFIGURABLE.md) | Durabilidad configurable — sync / nosync / lote | ES |
+| [DDP-DURABILIDAD-MEDIDA-NAS.md](DDP-DURABILIDAD-MEDIDA-NAS.md) | Durabilidad unificada — medida real en la NAS | ES |
+| [DDP-SYNC-VS-NOSYNC-NAS-PC.md](DDP-SYNC-VS-NOSYNC-NAS-PC.md) | Sync vs nosync — NAS frente a PC, medido | ES |
+| [GUIA_VM_API.md](GUIA_VM_API.md) | 🚀 GUÍA: MVM Web Engine + DDP Server (`vm_api.py`) | ES |
+| [lumen-ws-dashboard.md](lumen-ws-dashboard.md) | LUMEN WebSocket Transport — Dashboard Protocol Extension | EN |
+| [lumen_thinking_usage.md](lumen_thinking_usage.md) | Lumen Thinking Tools — Usage Guide | EN |
+| [MAPSIZE-EN-EL-PERFIL.md](MAPSIZE-EN-EL-PERFIL.md) | `MAPSIZE` en el perfil — una sola fuente de verdad | ES |
+| [MAPSIZE-POR-AMBITO.md](MAPSIZE-POR-AMBITO.md) | `MAPSIZE` — por qué un número fijo no sirve | ES |
+| [NAS-LOTE-Y-QUIC-MEDIDO.md](NAS-LOTE-Y-QUIC-MEDIDO.md) | Lote y QUIC medidos en la NAS | ES |
+| [PROCEDIMIENTO-nodo-asus.md](PROCEDIMIENTO-nodo-asus.md) | PROCEDIMIENTO — conectar el Asus como nodo a cadences.app | ES |
+| [PUMP-ESTADO.md](PUMP-ESTADO.md) | `pump_estado()` — cierra la ambigüedad también en el ciclo completo | ES |
+| [QUIC-SERVIDOR-PARALELO.md](QUIC-SERVIDOR-PARALELO.md) | Servidor QUIC paralelo — de 10 a 40 barcos | ES |
+| [RAM-HUB-MEDIDA.md](RAM-HUB-MEDIDA.md) | RAM del hub — medida, y la conclusión no era la esperada | ES |
+| [VERIFICACION-POR-LOTES-NAS.md](VERIFICACION-POR-LOTES-NAS.md) | Verificación por lotes en la NAS — y por qué los sellos la hacen innecesaria | ES |

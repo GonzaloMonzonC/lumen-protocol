@@ -3594,7 +3594,7 @@ HANDLERS = {
 #
 # El server exponía 19 de 66 handlers: 47 existían en el código y el agente no
 # podía usarlas NI SABER que existían. Hay un doc previo
-# (docs/token-efficient-tools-2026-06-20.md) que apunta a curaduría deliberada
+# (docs/research/token-efficient-tools-2026-06-20.md) que apunta a curaduría deliberada
 # por coste de tokens, así que el defecto no es esconder 47: es esconder la
 # ESCRITURA de un pipeline cuya lectura sí está expuesta, y no decirlo.
 #

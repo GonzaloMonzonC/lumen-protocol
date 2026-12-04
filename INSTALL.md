@@ -159,7 +159,7 @@ curl http://localhost:8081/ddp/health       # → {"ok": true, "ddp": "local", "
 
 Optional auth: `export DDP_HMAC_KEY=<secret>` (unset = local mode, no signature
 required). Full endpoint map, the `/vm/execute` contract, audit trail and
-troubleshooting: **[docs/GUIA_VM_API.md](docs/GUIA_VM_API.md)**.
+troubleshooting: **[docs/operations/GUIA_VM_API.md](docs/operations/GUIA_VM_API.md)**.
 
 ---
 

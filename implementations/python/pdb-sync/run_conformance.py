@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""run_conformance.py — Suite de conformidad Spec M-Agent (docs/spec-m-agent.md §9).
+"""run_conformance.py — Suite de conformidad Spec M-Agent (docs/architecture/spec-m-agent.md §9).
 
 Un motor PDB/M-Light es conforme si pasa todas las categorías offline.
 Uso:

@@ -82,7 +82,7 @@ hermes config set plugins.enabled "[lumen-shm-bridge]"
 | Think throughput | 3,407 calls/sec | — |
 | Errors | 0 / 530+ calls | — |
 
-Full benchmarks at [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+Full benchmarks at [`docs/research/BENCHMARKS.md`](docs/research/BENCHMARKS.md).
 
 ---
 

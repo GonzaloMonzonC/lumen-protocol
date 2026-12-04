@@ -16,7 +16,7 @@
   <br>
   <a href="QUICKSTART_ES.md"><strong>🚀 Empezar aquí</strong></a> · <a href="QUICKSTART.md">Quickstart (EN)</a> · <a href="https://lumen.cadences.app"><strong>🌐 Web</strong></a> &nbsp;|&nbsp;
   <a href="INSTALL.md"><strong>🚀 Instalar en Hermes Agent</strong></a> &nbsp;|&nbsp;
-  <a href="docs/COGNITIVE_OS.md"><strong>🧠 Docs del Cognitive OS</strong></a> &nbsp;|&nbsp;
+  <a href="docs/architecture/COGNITIVE_OS.md"><strong>🧠 Docs del Cognitive OS</strong></a> &nbsp;|&nbsp;
   <strong>✅ SHM zero-copy Nivel 2 · hasta 58% menos tráfico · 4 servidores MCP · funciona con Hermes</strong>
 </p>
 
@@ -75,7 +75,7 @@ Todo lo demás — el protocolo binario, los globals MUMPS, la máquina virtual 
 eso sea barato.
 
 > Dónde vive el ledger: [`lumen-nodo`](implementations/rust/lumen-nodo/) — **312 tests**, todos en
-> verde. El detalle completo está en [`docs/LEDGER.md`](docs/LEDGER.md).
+> verde. El detalle completo está en [`docs/protocol/LEDGER.md`](docs/protocol/LEDGER.md).
 
 ---
 
@@ -83,7 +83,7 @@ eso sea barato.
 
 JSON-RPC sobre stdio es el estándar MCP. Funciona. Pero a escala, duele — y la tabla completa está en el [README principal (EN)](README.md). En una línea: **el wire JSON pierde contra el binario en tamaño, copias de kernel, streaming, seguridad y fiabilidad en Windows**; LUMEN gana en los cinco frentes con implementaciones en Rust, TypeScript, Python, PHP, C# y WASM.
 
-Benchmarks reales: `tools/list` con 106 tools pasa de 39.7 KB (JSON-RPC) a 24.8 KB (LUMEN, **-37%**); un stream de 10K tokens de LLM, de 1009 KB a 543 KB (**-46%**); un loop de agente de 30 turnos, de 6.4 KB a 3.3 KB (**-48%**). Ver [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
+Benchmarks reales: `tools/list` con 106 tools pasa de 39.7 KB (JSON-RPC) a 24.8 KB (LUMEN, **-37%**); un stream de 10K tokens de LLM, de 1009 KB a 543 KB (**-46%**); un loop de agente de 30 turnos, de 6.4 KB a 3.3 KB (**-48%**). Ver [docs/research/BENCHMARKS.md](docs/research/BENCHMARKS.md)
 
 ---
 
@@ -127,10 +127,10 @@ La tabla completa (incluyendo los 12 spec/code mismatches, todos resueltos salvo
 
 | Doc | Contenido |
 |-----|-----------|
-| [docs/INDEX.md](docs/INDEX.md) | 📍 Mapa de documentación — empieza aquí |
-| [docs/COGNITIVE_OS.md](docs/COGNITIVE_OS.md) | Arquitectura del Cognitive OS, referencia de 98 tools |
-| [docs/PLAN_EVOLUCION.md](docs/PLAN_EVOLUCION.md) | Plan de evolución PDB + M-Light + MVM por ROI |
-| [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Benchmarks consolidados (3.407 llamadas/seg) |
+| [docs/INDEX_ES.md](docs/INDEX_ES.md) | 📍 Mapa de documentación — empieza aquí |
+| [docs/architecture/COGNITIVE_OS.md](docs/architecture/COGNITIVE_OS.md) | Arquitectura del Cognitive OS, referencia de 98 tools |
+| [docs/architecture/PLAN_EVOLUCION.md](docs/architecture/PLAN_EVOLUCION.md) | Plan de evolución PDB + M-Light + MVM por ROI |
+| [docs/research/BENCHMARKS.md](docs/research/BENCHMARKS.md) | Benchmarks consolidados (3.407 llamadas/seg) |
 | [RFC_LUMEN.md](RFC_LUMEN.md) | RFC del protocolo en formato IETF |
 | [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) | Guía de integración con Hermes Agent |
 | [README_EXT.md](README_EXT.md) | Spec del protocolo, benchmarks, arquitectura (EN) |
