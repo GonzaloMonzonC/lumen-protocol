@@ -57,10 +57,70 @@ def net_nonce(agent_id):
     msg = f"{agent_id}:{ts}:{NET_SECRET}"
     return hmac.new(NET_SECRET.encode(), msg.encode(), hashlib.sha256).hexdigest()[:16]
 
-def net_verify(agent_id, nonce, ts):
-    """Verificar nonce HMAC."""
+
+def _parse_ts(ts):
+    """Convierte el `ts` del protocolo a datetime UTC, o None si es invalido."""
+    if isinstance(ts, datetime):
+        dt = ts
+    elif isinstance(ts, str):
+        try:
+            dt = datetime.fromisoformat(ts.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _ts_window():
+    """Ventana de validez de un timestamp, configurable por entorno."""
+    try:
+        n = int(os.environ.get("PDB_NET_TS_WINDOW", "300"))
+    except ValueError:
+        n = 300
+    return max(1, n)
+
+
+def _clock_skew():
+    """Margen para relojes ligeramente adelantados (no aceptar futuro lejano)."""
+    try:
+        n = int(os.environ.get("PDB_NET_CLOCK_SKEW", "30"))
+    except ValueError:
+        n = 30
+    return max(0, n)
+
+
+def net_verify(agent_id, nonce, ts, ahora=None, ventana_segundos=None):
+    """Verificar nonce HMAC y **frescura** del timestamp.
+
+    Sin la comprobacion de `ts`, un mensaje firmado valido se podia reenviar
+    indefinidamente. Ahora:
+      - `ts` debe ser ISO-8601 parseable;
+      - no puede ser anterior a `ventana_segundos` (por defecto 300 s);
+      - no puede estar mas de `_clock_skew()` en el futuro.
+    Despues se compara el HMAC en tiempo constante.
+    """
     if not NET_SECRET:
         return False   # sin clave no se puede verificar: rechazar, no aceptar
+    evento = _parse_ts(ts)
+    if evento is None:
+        return False
+    ahora = ahora or datetime.now(timezone.utc)
+    if isinstance(ahora, str):
+        ahora = _parse_ts(ahora)
+        if ahora is None:
+            return False
+    if ahora.tzinfo is None:
+        ahora = ahora.replace(tzinfo=timezone.utc)
+    ahora = ahora.astimezone(timezone.utc)
+
+    ventana = _ts_window() if ventana_segundos is None else max(1, int(ventana_segundos))
+    edad = (ahora - evento).total_seconds()
+    if edad > ventana or edad < -_clock_skew():
+        return False
+
     msg = f"{agent_id}:{ts}:{NET_SECRET}"
     expected = hmac.new(NET_SECRET.encode(), msg.encode(), hashlib.sha256).hexdigest()[:16]
     return hmac.compare_digest(expected, nonce)
