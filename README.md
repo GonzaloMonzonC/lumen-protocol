@@ -14,7 +14,7 @@
 <p align="center">
   <strong>Open metal:</strong> binary transports, PDB/MVM cognitive state, 98 MCP tools, agent runtime, signed facts and fleet identity.
   <br>
-  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Empezar aquí</strong></a> · <a href="docs/COGNITIVE_OS.md"><strong>🧠 Cognitive OS docs</strong></a> · <a href="docs/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
+  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Start here (ES)</strong></a> · <a href="docs/COGNITIVE_OS.md"><strong>🧠 Cognitive OS docs</strong></a> · <a href="docs/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
   <a href="INSTALL.md"><strong>🚀 Install in Hermes Agent</strong></a>
   <br>
   <strong>✅ PDB/MVM + 98 MCP tools + 312 node/ledger tests green · works with Hermes</strong>
@@ -143,7 +143,7 @@ Full status, threat model, limits and verification commands: **[docs/post-quantu
 
 Three bets. Three walls the industry will hit:
 
-**1. The I/O collapse (the JSON-RPC problem).** While a human talks to an LLM, JSON latency is invisible. When 10 agents debate, extract data, review schemas and run retrospectives, the system becomes I/O-bound — the wire, not the model, is the bottleneck. The inevitable future of multi-agent orchestration is **binary transport and shared zero-copy memory at the edge**. LUMEN ships it: **12,4% smaller on a realistic mixed workload (up to 58% on key-heavy payloads)**, Level 2 SHM (mmap ring buffers, zero kernel copies, sub-ms latency). *Measured with `examples/cost-calculator/cost_calculator.py`; see the full table below. Bytes on the wire, not latency.*
+**1. The I/O collapse (the JSON-RPC problem).** While a human talks to an LLM, JSON latency is invisible. When 10 agents debate, extract data, review schemas and run retrospectives, the system becomes I/O-bound — the wire, not the model, is the bottleneck. The inevitable future of multi-agent orchestration is **binary transport and shared zero-copy memory at the edge**. LUMEN ships it: **12.4% smaller on a realistic mixed workload (up to 58% on key-heavy payloads)**, Level 2 SHM (mmap ring buffers, zero kernel copies, sub-ms latency). *Measured with `examples/cost-calculator/cost_calculator.py`; see the full table below. Bytes on the wire, not latency.*
 
 **2. The end of the "RAG memory" patch.** Giving agents memory by force-injecting vector databases into stateless architectures is a patch — vectors are an index, not a memory. The real future of artificial cognition is **transactional, structured, hierarchical state that acts as native cognitive memory**: a virtual machine on disk where decisions, dictionaries and behavioral patterns live intrinsically in the infrastructure. That is **PDB + MVM**: MUMPS (1966) heritage globals, `$LOCK`, `^IDX` auto-indexes, `ON SET`/`ON KILL` triggers, WAL journaling, 15 μs/GET — and an M Virtual Machine running autonomous, persistent processes.
 
@@ -161,7 +161,7 @@ headline; the wire, state and runtime are what make it usable by agents.
 | Poli + Smith | The open agent of LUMEN (memory, personalities, M logic) and its multi-personality orchestrator | ✅ **This repo** |
 | MCP servers (98 tools) | Filesystem, web, thinking, PDB, Poli — ready for Hermes Agent | ✅ **This repo** |
 | **`lumen-nodo` — the trust layer** | **Blockchain-style signed facts, hash chain + block seals, Merkle inclusion proofs, fleet identity (Ed25519+ML-DSA certificates), partition reconvergence, explicit conflict facts, epoch bound + quarantine, peer discovery** | ✅ **This repo — [312 tests](implementations/rust/lumen-nodo/)** |
-| **The tríada A·I·E** — [Astrid](https://github.com/GonzaloMonzonC/astrid) · [Iris](https://github.com/GonzaloMonzonC/iris) · [Elena](https://github.com/GonzaloMonzonC/elena) | Three MIT agents, one protocol: Astrid audits & anchors (*is it true?*) · Iris proposes falsifiable hypotheses (*what if…?*) · Elena signs decision cards (*what do we do — now?*). Clone the three: a working research society | ✅ Own repos (MIT) |
+| **The triad A·I·E** — [Astrid](https://github.com/GonzaloMonzonC/astrid) · [Iris](https://github.com/GonzaloMonzonC/iris) · [Elena](https://github.com/GonzaloMonzonC/elena) | Three MIT agents, one protocol: Astrid audits & anchors (*is it true?*) · Iris proposes falsifiable hypotheses (*what if…?*) · Elena signs decision cards (*what do we do — now?*). Clone the three: a working research society | ✅ Own repos (MIT) |
 | [ECOS — Edge Cognitive Operating System](https://ecos.cadenceslab.com) | Multi-agent teams, memory consolidation, voice, Lab — built on LUMEN | 🔒 Proprietary layer |
 | Cadences Lab | The company running its agent ecosystem on LUMEN | 🔒 Proprietary |
 
@@ -172,13 +172,13 @@ headline; the wire, state and runtime are what make it usable by agents.
 - **Poli — the open agent** — the agent that lives inside the MVM: memory, personalities and M logic (`implementations/mcp-servers/poli/`).
 - **Smith — multi-personality orchestration** — detects domains, activates expert profiles in parallel, synthesizes a unified answer (`implementations/rust/lumen-m-light/src/smith.rs`).
 - **Astrid — the reference agent** — first native of Poli with open code: her identity lives in `^PERSONALITY`, her routines in her own MIT repo that depends on lumen-protocol. She demonstrates the faculties in real operation and serves as the living tutorial: clone her to build your own agent ([github.com/GonzaloMonzonC/astrid](https://github.com/GonzaloMonzonC/astrid)).
-- **The tríada A·I·E — three MIT agents, one protocol** — [Astrid](https://github.com/GonzaloMonzonC/astrid) anchors evidence (*is it true?*) → [Iris](https://github.com/GonzaloMonzonC/iris) proposes falsifiable hypotheses (*what if…?*) → [Elena](https://github.com/GonzaloMonzonC/elena) closes with signed decision cards (*what do we do — now?*). Clone the three and run the full research cycle — evidence, hypotheses and decisions, all on the record.
+- **The triad A·I·E — three MIT agents, one protocol** — [Astrid](https://github.com/GonzaloMonzonC/astrid) anchors evidence (*is it true?*) → [Iris](https://github.com/GonzaloMonzonC/iris) proposes falsifiable hypotheses (*what if…?*) → [Elena](https://github.com/GonzaloMonzonC/elena) closes with signed decision cards (*what do we do — now?*). Clone the three and run the full research cycle — evidence, hypotheses and decisions, all on the record.
 - **MCP servers (98 tools)** — filesystem (13), web (2), thinking (49), PDB (23), Poli (11); zero API keys.
 - **`lumen-nodo` — the trust layer** — signed facts, hash chain + block seals, Merkle inclusion proofs, fleet identity and partition reconvergence. This is the part that makes facts portable between nodes; it is not required to use the wire, PDB or MVM locally.
 - **Multi-node collaboration (thinking, 11 tools)** — task contracts and team turns for several nodes working the same project without stepping on each other: `contract_create/get/claim/handoff/list` (objective, inputs, outputs, criteria; handoff leaves a checkpoint) and `team_open/get/claim/handoff/member/list` (a turn with a crew of 1..N nodes, exclusive command, ordered turn line). Exclusivity is enforced by the store, not by convention.
 - **Bindings** — Rust (reference), TypeScript, Python, PHP, C#/.NET, WASM (22 KB gzipped).
 
-**What you can do here today:** replace your JSON-RPC MCP wire with a binary one (**12,4% smaller on a mixed workload, up to 58% on key-heavy payloads** — [table below](#protocol-in-one-diagram)), give your agent a persistent hierarchical brain (PDB), run autonomous M processes at the edge (MVM), and even run the open agent Poli with its multi-personality orchestrator Smith — all with zero API keys. **Or build your own agent: start from Astrid**, the MIT reference agent that audits PDB and supervises MVM processes — your template to a LUMEN-native agent. Her sisters **[Iris](https://github.com/GonzaloMonzonC/iris)** and **[Elena](https://github.com/GonzaloMonzonC/elena)** complete the tríada: three open doors into the same protocol. **The engine under all of it: a single ~4 MB native artifact.**
+**What you can do here today:** replace your JSON-RPC MCP wire with a binary one (**12.4% smaller on a mixed workload, up to 58% on key-heavy payloads** — [table below](#protocol-in-one-diagram)), give your agent a persistent hierarchical brain (PDB), run autonomous M processes at the edge (MVM), and even run the open agent Poli with its multi-personality orchestrator Smith — all with zero API keys. **Or build your own agent: start from Astrid**, the MIT reference agent that audits PDB and supervises MVM processes — your template to a LUMEN-native agent. Her sisters **[Iris](https://github.com/GonzaloMonzonC/iris)** and **[Elena](https://github.com/GonzaloMonzonC/elena)** complete the triad: three open doors into the same protocol. **The engine under all of it: a single ~4 MB native artifact.**
 
 ---
 
@@ -248,17 +248,17 @@ measured on the same run:
 
 | Scenario | JSON-RPC | LUMEN | Savings |
 |---|---:|---:|---:|
-| `heartbeat` (single ping) | 50 B | 21 B | **58,0%** |
-| `token_stream` (10K tokens) | 1009.6 KB | 543.7 KB | **46,2%** |
-| `multi_agent` (10 agents × 100 reqs) | 193.8 KB | 111.1 KB | **42,7%** |
-| `tools/list` (100 tools) | 39.7 KB | 24.8 KB | **37,5%** |
-| `tools/list` (500 tools) | 199.2 KB | 124.9 KB | **37,3%** |
-| `file_context` (50 files × 100 KB) | 5.07 MB | 4.89 MB | **3,6%** |
-| **AGGREGATE (all of the above)** | **6.48 MB** | **5.67 MB** | **12,4%** |
+| `heartbeat` (single ping) | 50 B | 21 B | **58.0%** |
+| `token_stream` (10K tokens) | 1009.6 KB | 543.7 KB | **46.2%** |
+| `multi_agent` (10 agents × 100 reqs) | 193.8 KB | 111.1 KB | **42.7%** |
+| `tools/list` (100 tools) | 39.7 KB | 24.8 KB | **37.5%** |
+| `tools/list` (500 tools) | 199.2 KB | 124.9 KB | **37.3%** |
+| `file_context` (50 files × 100 KB) | 5.07 MB | 4.89 MB | **3.6%** |
+| **AGGREGATE (all of the above)** | **6.48 MB** | **5.67 MB** | **12.4%** |
 
 > **Read the aggregate, not the best row.** Savings depend entirely on how much of the payload is
 > repeated keys — a heartbeat is 58% smaller, but a payload that is mostly raw file bytes barely
-> moves (3,6%). Weighted across the whole mix the honest number is **12,4%**.
+> moves (3.6%). Weighted across the whole mix the honest number is **12.4%**.
 >
 > Reproduce: `python examples/cost-calculator/cost_calculator.py`. **Bytes on the wire, not latency.**
 
@@ -305,7 +305,7 @@ Production-ready MCP servers built with LUMEN. Ready to use with Hermes Agent.
 
 > **98 tools across 5 MCP servers, 0 API keys required. 9× faster than Hermes built-ins on filesystem ops.**
 
-> **🧠 PDB** — 23 tools, a hierarchical KV+SQL database with MUMPS (1966) heritage. No schemas, no migrations, 15 μs per GET. Includes $LOCK, ^IDX auto-indexes, ON SET/ON KILL triggers, ^GLOBAL→file global mapping, automatic partitioning, WAL journaling (concurrent readers + writer), DBFIX, and an M REPL. It is where the agent keeps its persistent memory. [More in COGNITIVE_OS.md →](docs/COGNITIVE_OS.md#-pdb-process-database--la-memoria-del-agente)
+> **🧠 PDB** — 23 tools, a hierarchical KV+SQL database with MUMPS (1966) heritage. No schemas, no migrations, 15 μs per GET. Includes $LOCK, ^IDX auto-indexes, ON SET/ON KILL triggers, ^GLOBAL→file global mapping, automatic partitioning, WAL journaling (concurrent readers + writer), DBFIX, and an M REPL. It is where the agent keeps its persistent memory. [More in COGNITIVE_OS.md →](docs/COGNITIVE_OS.md)
 
 ---
 
@@ -378,7 +378,7 @@ durability and a drone wants speed*. [Replication index →](docs/DDP-INDICE.md)
 
 **A neighbor that audits, not a system that replaces.** Because the MVM ships as a container, you can deploy it *next to* any existing system — the same pod, the same Kubernetes cluster — and its agents watch it continuously: record how it behaves, detect failures, talk to other agents or external systems (via `$DEVICE` HTTP/webhooks) to correlate problems, and leave logs with full traceability (who, when, what, in what order). One container adds constant auditing, maintenance alerts and an A2A bridge to whatever you already run — without touching a line of it.
 
-**Why this runs in a different latency division.** The routine above is ~10 lines / ~180 tokens; the same flow in Python or JavaScript is 30+ lines and ~550 tokens. The MVM is Rust compiled to native — no interpreter to load before the first line — and compiles to WASM at 22 KB (Python-in-browser is ~7 MB). Measured: **3.6 µs to compile a statement and 4.6 µs to run one** in the native engine (median of 5 passes, i7-10510U, 2026) · 15 μs/GET in PDB · 58K GET/s · 27K insert/s · 3,407 calls/s · 9× faster than Hermes built-ins · **12,4% average wire reduction (up to 58% on key-heavy payloads)**. **The FFI boundary, not the engine, is the bottleneck: calling from Python is ~18× slower than native** — so a Rust service sits in a different league from one that calls across the wire. [Benchmarks →](docs/BENCHMARKS.md) · [What is and isn't proven →](docs/ESTADO-REAL-POR-AFIRMACION.md)
+**Why this runs in a different latency division.** The routine above is ~10 lines / ~180 tokens; the same flow in Python or JavaScript is 30+ lines and ~550 tokens. The MVM is Rust compiled to native — no interpreter to load before the first line — and compiles to WASM at 22 KB (Python-in-browser is ~7 MB). Measured: **3.6 µs to compile a statement and 4.6 µs to run one** in the native engine (median of 5 passes, i7-10510U, 2026) · 15 μs/GET in PDB · 58K GET/s · 27K insert/s · 3,407 calls/s · 9× faster than Hermes built-ins · **12.4% average wire reduction (up to 58% on key-heavy payloads)**. **The FFI boundary, not the engine, is the bottleneck: calling from Python is ~18× slower than native** — so a Rust service sits in a different league from one that calls across the wire. [Benchmarks →](docs/BENCHMARKS.md) · [What is and isn't proven →](docs/ESTADO-REAL-POR-AFIRMACION.md)
 
 **Meet Astrid — the reference agent.** Everything above (routines as the system, M written by machines, the neighbor that audits) is not theory: Astrid is a real agent born in this MVM — her identity lives in `^PERSONALITY`, her routines in an [MIT repo of her own](https://github.com/GonzaloMonzonC/astrid) that depends on this one. She runs the loop **OBSERVAR → CONTRASTAR → PREGUNTAR → ACTUAR → REGISTRAR → EXPONER**, audits PDB globals and supervises MVM processes, and every phase leaves a public artifact — her repo is the tutorial. Clone her to build your agent. Sibling reference agents (other faculties) are planned.
 
@@ -387,7 +387,7 @@ durability and a drone wants speed*. [Replication index →](docs/DDP-INDICE.md)
 ## Transport levels
 
 ```
-Level 1 — Stream           (stdio, TCP, WebSocket; Hyb128 frames, 12,4% avg / 58% peak savings)
+Level 1 — Stream           (stdio, TCP, WebSocket; Hyb128 frames, 12.4% avg / 58% peak savings)
 Level 2 — SHM/mmap 🔥      (local IPC, zero-copy ring buffers, sub-ms latency)
 Level 3 — Datagram         (UDP + multicast, service discovery, fire-and-forget)
 Level 4 — QUIC             (WAN, HTTP/3, production)
@@ -414,11 +414,11 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 
 ## Status & Roadmap
 
-> **¿Qué está probado y qué no?** Este README dice lo que hay. Para el detalle
-> afirmación por afirmación —incluidas las que **no** están implementadas— ver
+> **What is proven and what is not?** This README states what exists. For the claim-by-claim
+> detail — including what is **not** implemented — see
 > **[docs/ESTADO-REAL-POR-AFIRMACION.md](docs/ESTADO-REAL-POR-AFIRMACION.md)**:
-> cada capacidad con su evidencia (fichero, test ejecutado o medición), y marcado
-> lo que es diseño y lo que no existe.
+> every capability with its evidence (file, executed test or measurement), and a clear
+> distinction between what is design and what does not exist yet.
 
 ### ✅ Built & Working
 
