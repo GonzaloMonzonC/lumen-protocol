@@ -31,6 +31,7 @@
 
 use std::io;
 use std::net::SocketAddr;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use quinn::{
@@ -83,6 +84,7 @@ impl rustls::client::danger::ServerCertVerifier for SkipCertVerifier {
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
         vec![
+            rustls::SignatureScheme::ML_DSA_65,
             rustls::SignatureScheme::RSA_PKCS1_SHA256,
             rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
             rustls::SignatureScheme::ED25519,
@@ -90,19 +92,89 @@ impl rustls::client::danger::ServerCertVerifier for SkipCertVerifier {
     }
 }
 
+struct PerfilTlsMlDsa {
+    subject: x509_cert::name::Name,
+}
+
+impl x509_cert::builder::profile::BuilderProfile for PerfilTlsMlDsa {
+    fn get_issuer(&self, _subject: &x509_cert::name::Name) -> x509_cert::name::Name {
+        self.subject.clone()
+    }
+
+    fn get_subject(&self) -> x509_cert::name::Name {
+        self.subject.clone()
+    }
+
+    fn build_extensions(
+        &self,
+        _spk: x509_cert::spki::SubjectPublicKeyInfoRef<'_>,
+        _issuer_spk: x509_cert::spki::SubjectPublicKeyInfoRef<'_>,
+        _tbs: &x509_cert::certificate::TbsCertificate,
+    ) -> x509_cert::builder::Result<Vec<x509_cert::ext::Extension>> {
+        Ok(Vec::new())
+    }
+}
+
+/// Certificado TLS autofirmado con clave y firma **ML-DSA-65**.
+///
+/// `rustls` solo acepta certificados v3; se añade BasicConstraints para que el
+/// builder emita v3. El certificado es autofirmado y el cliente lo valida por
+/// pin o por la capa LUMEN (no hay cadena pública).
 pub fn generate_self_signed_cert(
-    subject_alt_names: &[String],
+    _subject_alt_names: &[String],
 ) -> io::Result<(
     rustls::pki_types::CertificateDer<'static>,
     rustls::pki_types::PrivateKeyDer<'static>,
 )> {
-    let cert = rcgen::generate_simple_self_signed(subject_alt_names.to_vec()).map_err(|e| {
-        io::Error::new(io::ErrorKind::Other, format!("cert generation failed: {e}"))
-    })?;
-    let cert_der = cert.cert.into();
-    let key_der = cert.key_pair.serialize_der();
-    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(key_der.into());
-    Ok((cert_der, key))
+    use der::Encode;
+    use ml_dsa::{
+        B32 as MlDsaSeed, Keypair as MlDsaKeypair, MlDsa65, Signature as MlDsaSignature,
+        SigningKey as MlDsaSigningKey,
+    };
+    use ml_dsa::pkcs8::EncodePrivateKey;
+    use x509_cert::builder::{Builder, CertificateBuilder};
+    use x509_cert::serial_number::SerialNumber;
+    use x509_cert::spki::SubjectPublicKeyInfo;
+    use x509_cert::time::Validity;
+
+    let mut seed = [0u8; 32];
+    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut seed);
+    let signer = MlDsaSigningKey::<MlDsa65>::from_seed(&MlDsaSeed::from(seed));
+    let subject = x509_cert::name::Name::from_str("C=ES,O=Lumen,CN=lumen.local")
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("nombre TLS: {e}")))?;
+    let perfil = PerfilTlsMlDsa { subject };
+    let spki = SubjectPublicKeyInfo::from_key(&signer.verifying_key())
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("SPKI TLS: {e}")))?;
+    let builder = CertificateBuilder::new(
+        perfil,
+        SerialNumber::from(1u32),
+        Validity::from_now(std::time::Duration::from_secs(365 * 24 * 3600))
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("validez TLS: {e}")))?,
+        spki,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("builder TLS: {e}")))?;
+    let mut builder = builder;
+    builder
+        .add_extension(&x509_cert::ext::pkix::BasicConstraints {
+            ca: true,
+            path_len_constraint: None,
+        })
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("extension TLS: {e}")))?;
+    let cert = builder
+        .build::<_, MlDsaSignature<MlDsa65>>(&signer)
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("certificado TLS: {e}")))?;
+    let cert_der = cert
+        .to_der()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("DER TLS: {e}")))?;
+    let key_der = signer
+        .to_pkcs8_der()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("PKCS8 TLS: {e}")))?;
+    Ok((
+        rustls::pki_types::CertificateDer::from(cert_der),
+        rustls::pki_types::PrivateKeyDer::Pkcs8(
+            rustls::pki_types::PrivatePkcs8KeyDer::from(key_der.as_bytes().to_vec()),
+        ),
+    ))
 }
 
 
@@ -863,16 +935,18 @@ mod tests {
         let mut c2s: Vec<u8> = Vec::new();
         let mut s2c: Vec<u8> = Vec::new();
 
-        for _ in 0..8 {
-            client.write_tls(&mut c2s).unwrap();
+        for _ in 0..20 {
+            while client.write_tls(&mut c2s).unwrap() > 0 {}
             if !c2s.is_empty() {
-                server.read_tls(&mut Cursor::new(&c2s)).unwrap();
+                let mut cur = Cursor::new(&c2s);
+                while server.read_tls(&mut cur).unwrap() > 0 {}
                 c2s.clear();
                 server.process_new_packets().unwrap();
             }
-            server.write_tls(&mut s2c).unwrap();
+            while server.write_tls(&mut s2c).unwrap() > 0 {}
             if !s2c.is_empty() {
-                client.read_tls(&mut Cursor::new(&s2c)).unwrap();
+                let mut cur = Cursor::new(&s2c);
+                while client.read_tls(&mut cur).unwrap() > 0 {}
                 s2c.clear();
                 client.process_new_packets().unwrap();
             }

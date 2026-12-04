@@ -24,10 +24,11 @@ socket2 = "0.5"
 quinn = { version = "0.11", optional = true, default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "sync", "macros"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
-rcgen = { version = "0.13", optional = true }
 ml-kem = "0.2"
 kem = "0.3.0-pre.0"
 ml-dsa = "0.1.2"
+x509-cert = { version = "0.3.1", optional = true, features = ["builder", "std"] }
+der = { version = "0.8", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -35,7 +36,7 @@ libc = "0.2"
 [features]
 default = []
 wasm = ["wasm-bindgen"]
-quic = ["quinn", "tokio", "rustls", "rcgen"]
+quic = ["quinn", "tokio", "rustls", "x509-cert", "der"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
