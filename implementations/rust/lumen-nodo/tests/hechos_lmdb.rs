@@ -21,6 +21,7 @@ fn hecho(nodo: &str, seq: u64, valor: &str, prev: &str) -> Hecho {
         prev_hash: prev.into(),
         ts: seq,
         firma: None,
+        firma_ml_dsa: None,
         ..Default::default()
     }
 }

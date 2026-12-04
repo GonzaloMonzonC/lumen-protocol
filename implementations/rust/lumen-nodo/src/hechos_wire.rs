@@ -533,11 +533,21 @@ pub fn firmar_bloque(serie: &mut [Hecho], bloque: usize, id: &Identidad) -> usiz
         let hashes: Vec<String> = serie[inicio..fin].iter().map(|h| h.hash()).collect();
         let sello = crate::cadena::sello_bloque(&sello_previo, &hashes);
         let ultima = &mut serie[fin - 1];
-        let msg = crate::cadena::SelloFirmado::mensaje_canonico_v2(
-            NS_BLOQUES, &ultima.serie, (inicio / bloque) as u64, &sello,
-        );
+        let msg = if ultima.version >= 2 {
+            crate::cadena::SelloFirmado::mensaje_canonico_v2(
+                NS_BLOQUES, &ultima.serie, (inicio / bloque) as u64, &sello,
+            )
+        } else {
+            crate::cadena::SelloFirmado::mensaje_canonico(
+                NS_BLOQUES, &ultima.serie, (inicio / bloque) as u64, &sello,
+            )
+        };
         ultima.firma = Some(id.firmar(&msg));
-        ultima.firma_ml_dsa = Some(id.firmar_ml_dsa_hex(&msg));
+        ultima.firma_ml_dsa = if ultima.version >= 2 {
+            Some(id.firmar_ml_dsa_hex(&msg))
+        } else {
+            None
+        };
         firmados += 1;
         sello_previo = sello;
         inicio = fin;

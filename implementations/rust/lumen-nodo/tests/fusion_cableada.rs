@@ -41,6 +41,7 @@ fn hecho(serie: &str, seq: u64, inst: &str, epoch: u64, valor: &str) -> Hecho {
         tipo: TipoHecho::Idempotente,
         ts: 0,
         firma: None,
+        firma_ml_dsa: None,
     }
 }
 

@@ -202,8 +202,10 @@ fn cinco_barcos_replican_al_mismo_hub_a_la_vez() {
                 let _ = znet.reply(c, lumen_znet::ZnetReply::Data(m.body));
             }
             let n = qz.flush(&mut znet).expect("flush");
-            // Mantener vivo hasta que el hub acabe de leer.
-            std::thread::sleep(Duration::from_millis(150));
+            // Mantener vivo hasta que el hub acabe de leer. Con sellos ML-DSA
+            // el último hecho del bloque pesa ~6,6 KB más; 150 ms no bastaban
+            // en el banco paralelo.
+            std::thread::sleep(Duration::from_millis(1000));
             drop(qz);
             (nombre, n)
         }));
