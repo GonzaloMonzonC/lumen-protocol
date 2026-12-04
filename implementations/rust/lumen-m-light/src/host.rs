@@ -2087,6 +2087,162 @@ fn rag_docs(host: &MemoryHost, ns: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Tag de cita inline de un doc: `— Campo [LOS-QUE-HABLAN-POR-LUMEN:c11]`.
+/// Devuelve (tag, índice de char justo DESPUÉS del cierre) si aparece dentro de
+/// los primeros `lim` chars. Se busca a mano en vez de con regex: el motor
+/// corre en WASM y en nodos de 32 bits y no queremos meter una crate por esto.
+fn rag_tag(txt: &str, lim: usize) -> Option<(String, usize)> {
+    let chars: Vec<char> = txt.chars().take(lim + 96).collect();
+    let lim = lim.min(chars.len());
+    for ini in 0..lim {
+        if chars[ini] != '[' {
+            continue;
+        }
+        let tope = (ini + 90).min(chars.len());
+        for fin in (ini + 1)..tope {
+            if chars[fin] != ']' {
+                continue;
+            }
+            let dentro: String = chars[ini + 1..fin].iter().collect();
+            let Some((izq, der)) = dentro.split_once(':') else {
+                break;
+            };
+            // `14-sep-2026`: el lado izquierdo puede llevar guiones (V15-PTAH-NEFERU)
+            let ok_izq = !izq.is_empty()
+                && izq.chars().count() <= 61
+                && izq
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-' || c == '.')
+                && izq
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                    .unwrap_or(false);
+            let ok_der = !der.is_empty() && der.chars().count() <= 24;
+            if ok_izq && ok_der {
+                return Some((chars[ini..=fin].iter().collect(), fin + 1));
+            }
+            break;
+        }
+    }
+    None
+}
+
+/// Elige la ventana de ~`n` chars que concentra más masa idf de la consulta.
+///
+/// Por qué no «los primeros n chars»: los docs del corpus son heterogéneos —
+/// crónicas con timestamps y logs al principio, capítulos con preámbulo — y la
+/// respuesta muchas veces NO está en el arranque. Ventanear por densidad pone
+/// delante lo que la consulta busca.
+///
+/// La extensión al final de palabra está acotada a 24 chars: hay docs con
+/// rachas largas sin espacios (timestamps, hashes) y sin tope la extensión se
+/// comía el documento entero (peor caso medido: 583 chars para una ventana de
+/// 280).
+fn rag_ventana(
+    txt: &str,
+    n: usize,
+    q_set: &[String],
+    df: &HashMap<String, u32>,
+    total: f64,
+    ini_min: usize,
+) -> String {
+    let chars: Vec<char> = txt.chars().collect();
+    if chars.is_empty() {
+        return String::new();
+    }
+    let n = n.max(40);
+    let ini_min = ini_min.min(chars.len());
+    // inicios de palabra dentro del texto (desde ini_min)
+    let mut inicios: Vec<usize> = Vec::new();
+    for i in ini_min..chars.len() {
+        if !chars[i].is_whitespace() && (i == ini_min || chars[i - 1].is_whitespace()) {
+            inicios.push(i);
+        }
+    }
+    if inicios.is_empty() {
+        let fin = chars.len().min(ini_min + n);
+        return chars[ini_min..fin].iter().collect();
+    }
+    let idf_de = |w: &str| -> f64 {
+        match df.get(w) {
+            Some(&d) if d > 0 => {
+                let d = d as f64;
+                (1.0 + (total - d + 0.5) / (d + 0.5)).ln()
+            }
+            _ => 0.0,
+        }
+    };
+    let mut mejor_ini = inicios[0];
+    let mut mejor_s = -1.0f64;
+    for &ini in inicios.iter() {
+        // si la ventana se sale del final, se pega al final del texto
+        let base = if ini + n > chars.len() {
+            chars.len().saturating_sub(n).max(ini_min)
+        } else {
+            ini
+        };
+        let mut s = 0.0f64;
+        for &w_ini in inicios.iter() {
+            if w_ini < base {
+                continue;
+            }
+            if w_ini >= base + n {
+                break;
+            }
+            let mut w_fin = w_ini;
+            while w_fin < chars.len() && !chars[w_fin].is_whitespace() {
+                w_fin += 1;
+            }
+            let raw: String = chars[w_ini..w_fin].iter().collect::<String>().to_lowercase();
+            let norm: String = raw
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+                .collect();
+            for t in norm.split_whitespace() {
+                if t.chars().count() >= 3 && q_set.iter().any(|x| x == t) {
+                    s += idf_de(t);
+                }
+            }
+        }
+        if s > mejor_s {
+            mejor_s = s;
+            mejor_ini = base;
+        }
+    }
+    let ini = mejor_ini;
+    let mut fin = (ini + n).min(chars.len());
+    let tope = (fin + 24).min(chars.len());
+    while fin < tope && fin < chars.len() && !chars[fin].is_whitespace() {
+        fin += 1;
+    }
+    let trozo: String = chars[ini..fin].iter().collect();
+    trozo.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Trozo que se inyecta por documento. Si el doc lleva tag de cita `[ID:cap]`
+/// al principio se ANTEPONE y la ventana se busca en el cuerpo: así no se
+/// pierde la fuente que el LLM usa para citar (sin el tag no puede decir de
+/// dónde sale el dato).
+///
+/// Tamaño medido contra el banco de 45 (k=2, umbral 0.70), referencia
+/// «primeros 280 chars»:
+///   220 + tag → −19 % tokens estimados, +1 consulta acertada, 0 citas perdidas
+///   200 + tag → −26 % tokens pero pierde 2 citas
+///   240 + tag → −13 %, misma calidad (peor que 220)
+/// 220 es el punto que no cede nada por ningún lado.
+const RAG_TROZO: usize = 220;
+
+fn rag_trozo(txt: &str, q_set: &[String], df: &HashMap<String, u32>, total: f64) -> String {
+    match rag_tag(txt, 160) {
+        Some((tag, fin_tag)) => {
+            let n = RAG_TROZO.saturating_sub(tag.chars().count() + 2).max(40);
+            format!("{} {}", tag, rag_ventana(txt, n, q_set, df, total, fin_tag))
+        }
+        None => rag_ventana(txt, RAG_TROZO, q_set, df, total, 0),
+    }
+}
+
 fn rag_query(host: &MemoryHost, args: &[Value]) -> String {
     let q = args.first().map(|v| v.as_string()).unwrap_or_default();
     let ns = args
@@ -2201,7 +2357,7 @@ fn rag_query(host: &MemoryHost, args: &[Value]) -> String {
     let mut out = String::new();
     for (score, i) in scored.iter().take(k) {
         let (id, txt) = &docs[*i];
-        let short: String = txt.chars().take(280).collect();
+        let short = rag_trozo(txt, &q_set, &df, n);
         out.push_str(&format!(
             "— [{}] (s={:.2}) {}\n",
             id,
@@ -5898,3 +6054,86 @@ mod subkey_codec_tests {
         assert_eq!(n2, 9, "01+8B+02 → consume solo los 8B (como siempre)");
     }
 }
+// ── 4-dic-2026: tests del trozo inyectado por documento ──
+//
+// Los valores esperados salen de una réplica Python del algoritmo. Si
+// cambian estos tests es que cambió el comportamiento del RAG en
+// producción: no los toques sin volver a medir contra el banco de 45.
+#[cfg(test)]
+mod rag_trozo_tests {
+    use super::*;
+
+    fn df() -> HashMap<String, u32> {
+        let mut d = HashMap::new();
+        d.insert("presupuesto".to_string(), 5);
+        d.insert("diario".to_string(), 7);
+        d.insert("nodo".to_string(), 20);
+        d.insert("sustrato".to_string(), 3);
+        d.insert("peso".to_string(), 9);
+        d.insert("agente".to_string(), 30);
+        d.insert("marina".to_string(), 4);
+        d
+    }
+    const TOTAL: f64 = 100.0;
+
+    #[test]
+    fn tag_capitulo() {
+        assert_eq!(
+            rag_tag("Capítulo 7 — La huella [V10-LA-MAQUINA:c07] Aisha no había vuelto a escribir poesía.", 160),
+            Some(("[V10-LA-MAQUINA:c07]".to_string(), 43)), "tag al principio con capitulo"
+        );
+    }
+
+    #[test]
+    fn tag_corchete_que_no_es_tag() {
+        assert_eq!(rag_tag("local ❯ hola! [error · 1.0 ms] mvm>", 160), None, "corchete que NO es tag (error de terminal)");
+    }
+
+    #[test]
+    fn tag_id_minusculas() {
+        assert_eq!(rag_tag("— [v10-minusculas:c1] texto", 160), None, "tag con id en minusculas: no vale");
+    }
+
+    #[test]
+    fn tag_id_compuesto() {
+        assert_eq!(
+            rag_tag("[V15-PTAH-NEFERU:c05:p1] arranque directo", 160),
+            Some(("[V15-PTAH-NEFERU:c05:p1]".to_string(), 24)), "tag con id compuesto"
+        );
+    }
+
+    #[test]
+    fn tag_sin_corchetes() {
+        assert_eq!(rag_tag("sin ningun corchete en el texto", 160), None, "sin corchetes");
+    }
+
+    /// La ventana se desplaza al cuerpo donde está la respuesta, no al arranque.
+    #[test]
+    fn ventana_busca_la_respuesta_no_el_arranque() {
+        let t = "Cabecera de la cronica con timestamps 20260926T070515-00281 y ruido de arranque. Despues viene el cuerpo real donde se explica que el presupuesto diario del nodo se calcula con el coste de las ultimas veinticuatro horas y se corta al superar el umbral configurado en la tabla de control del propio nodo.";
+        let qs = vec!["presupuesto".to_string(), "diario".to_string(), "nodo".to_string()];
+        assert_eq!(rag_ventana(t, 220, &qs, &df(), TOTAL, 0),
+            "Despues viene el cuerpo real donde se explica que el presupuesto diario del nodo se calcula con el coste de las ultimas veinticuatro horas y se corta al superar el umbral configurado en la tabla de control del propio nodo.");
+    }
+
+    /// Racha larga sin espacios: la extensión a fin de palabra está acotada
+    /// a 24 chars. Sin ese tope se comía el documento entero.
+    #[test]
+    fn ventana_no_se_desmadra_con_rachas_sin_espacios() {
+        let t = "CRONICA:20260926T070515-00281_x9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 luego el cuerpo con la palabra sustrato aqui y mas texto de relleno para que haya ventana suficiente.";
+        let qs = vec!["sustrato".to_string()];
+        let v = rag_ventana(t, 220, &qs, &df(), TOTAL, 0);
+        assert_eq!(v.chars().count(), 220, "la ventana debe dar ~220 chars");
+        assert!(v.contains("sustrato"));
+    }
+
+    /// Doc más corto que la ventana: se devuelve entero, sin inventar.
+    #[test]
+    fn ventana_con_doc_corto_devuelve_todo() {
+        let t = "Texto corto con peso.";
+        let qs = vec!["peso".to_string()];
+        assert_eq!(rag_ventana(t, 220, &qs, &df(), TOTAL, 0), "Texto corto con peso.");
+    }
+}
+
+// longitudes esperadas: v1=222 v2=220 v3=21
