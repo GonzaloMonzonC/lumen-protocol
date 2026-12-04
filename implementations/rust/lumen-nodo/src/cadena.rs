@@ -149,22 +149,64 @@ impl MuestraFirmada {
 pub struct SelloFirmado {
     pub bloque: u64,
     pub sello: String,
+    /// Firma Ed25519 (obligatoria también en v2).
     pub firma: String,
+    /// Firma ML-DSA-65; `None` = sello v1 (solo Ed25519).
+    pub firma_ml_dsa: Option<String>,
 }
 
 impl SelloFirmado {
-    /// Mensaje canónico del sello.
+    /// Mensaje canónico v1 (solo Ed25519).
     pub fn mensaje_canonico(ns: &str, serie: &str, bloque: u64, sello: &str) -> Vec<u8> {
         format!("LUMEN-SELLO/v1\n{ns}\n{serie}\n{bloque}\n{sello}").into_bytes()
     }
 
-    /// Serializa a `bloque|sello|firma`.
-    pub fn a_texto(&self) -> String {
-        format!("{}|{}|{}", self.bloque, self.sello, self.firma)
+    /// Mensaje canónico v2 (Ed25519 + ML-DSA cubren el mismo texto).
+    pub fn mensaje_canonico_v2(ns: &str, serie: &str, bloque: u64, sello: &str) -> Vec<u8> {
+        format!("LUMEN-SELLO/v2\n{ns}\n{serie}\n{bloque}\n{sello}").into_bytes()
     }
 
-    /// Parsea `bloque|sello|firma`.
+    /// Serializa `bloque|sello|firma` (v1) o
+    /// `LUMEN-SELLO/v2|bloque|sello|firma|firma_ml` (v2).
+    pub fn a_texto(&self) -> String {
+        match &self.firma_ml_dsa {
+            Some(ml) => format!(
+                "LUMEN-SELLO/v2|{}|{}|{}|{}",
+                self.bloque, self.sello, self.firma, ml
+            ),
+            None => format!("{}|{}|{}", self.bloque, self.sello, self.firma),
+        }
+    }
+
+    /// Parsea v1 o v2.
     pub fn desde_texto(texto: &str) -> Option<Self> {
+        let texto = texto.trim();
+        if let Some(resto) = texto.strip_prefix("LUMEN-SELLO/v2|") {
+            let c: Vec<&str> = resto.split(SEP).collect();
+            if c.len() != 4 {
+                return None;
+            }
+            let bloque = c[0].parse::<u64>().ok()?;
+            if c[1].len() != HASH_HEX_LEN
+                || !c[1].chars().all(|ch| ch.is_ascii_hexdigit())
+            {
+                return None;
+            }
+            if c[2].len() != 128 || !c[2].chars().all(|ch| ch.is_ascii_hexdigit()) {
+                return None;
+            }
+            if c[3].len() != crate::identidad::FIRMA_ML_DSA_LEN * 2
+                || !c[3].chars().all(|ch| ch.is_ascii_hexdigit())
+            {
+                return None;
+            }
+            return Some(Self {
+                bloque,
+                sello: c[1].to_string(),
+                firma: c[2].to_string(),
+                firma_ml_dsa: Some(c[3].to_string()),
+            });
+        }
         let c: Vec<&str> = texto.split(SEP).collect();
         if c.len() != 3 {
             return None;
@@ -180,18 +222,45 @@ impl SelloFirmado {
             bloque,
             sello: c[1].to_string(),
             firma: c[2].to_string(),
+            firma_ml_dsa: None,
         })
     }
 
-    /// Verifica la firma del sello.
+    /// Verifica solo Ed25519 (v1 o v2). Para v2 usar `verificar_completa`.
     pub fn verificar(
         &self,
         clave_publica_hex: &str,
         ns: &str,
         serie: &str,
     ) -> Result<(), crate::identidad::ErrorIdentidad> {
-        let msg = Self::mensaje_canonico(ns, serie, self.bloque, &self.sello);
+        let msg = if self.firma_ml_dsa.is_some() {
+            Self::mensaje_canonico_v2(ns, serie, self.bloque, &self.sello)
+        } else {
+            Self::mensaje_canonico(ns, serie, self.bloque, &self.sello)
+        };
         crate::identidad::verificar_hex(clave_publica_hex, &msg, &self.firma)
+    }
+
+    /// Verificación completa: Ed25519 + ML-DSA cuando el sello es v2.
+    pub fn verificar_completa(
+        &self,
+        clave_ed25519_hex: &str,
+        clave_ml_dsa_hex: Option<&str>,
+        ns: &str,
+        serie: &str,
+    ) -> Result<(), crate::identidad::ErrorIdentidad> {
+        match (&self.firma_ml_dsa, clave_ml_dsa_hex) {
+            (None, Some(_)) => Err(crate::identidad::ErrorIdentidad::SelloV1SinMlDsa),
+            (None, None) => self.verificar(clave_ed25519_hex, ns, serie),
+            (Some(_), None) => Err(crate::identidad::ErrorIdentidad::SelloMlDsaRequerida),
+            (Some(firma_ml), Some(clave_ml)) => {
+                self.verificar(clave_ed25519_hex, ns, serie)?;
+                let msg =
+                    Self::mensaje_canonico_v2(ns, serie, self.bloque, &self.sello);
+                crate::identidad::verificar_ml_dsa_hex(clave_ml, &msg, firma_ml)
+                    .map_err(|_| crate::identidad::ErrorIdentidad::FirmaNoVerifica)
+            }
+        }
     }
 }
 
@@ -677,7 +746,7 @@ pub fn aplicar_encadenado_destino<T: DestinoEncadenable>(
             let sello = sello_bloque("", &hashes);
             let texto_sello = match firmante {
                 Some(id) => {
-                    let msg = SelloFirmado::mensaje_canonico(
+                    let msg = SelloFirmado::mensaje_canonico_v2(
                         &w.ns,
                         &serie.etiqueta(),
                         bloque_de(numero),
@@ -687,12 +756,14 @@ pub fn aplicar_encadenado_destino<T: DestinoEncadenable>(
                         bloque: bloque_de(numero),
                         sello,
                         firma: id.firmar_hex(&msg),
+                        firma_ml_dsa: Some(id.firmar_ml_dsa_hex(&msg)),
                     }
                 }
                 None => SelloFirmado {
                     bloque: bloque_de(numero),
                     sello,
                     firma: String::new(),
+                    firma_ml_dsa: None,
                 },
             };
             destino
@@ -1161,6 +1232,7 @@ mod tests {
             bloque: 1,
             sello: sello.clone(),
             firma: id.firmar_hex(&msg),
+            firma_ml_dsa: None,
         };
         let texto = sf.a_texto();
         let leido = SelloFirmado::desde_texto(&texto).expect("releer");
@@ -1179,6 +1251,7 @@ mod tests {
             bloque: 3,
             sello: sello.clone(),
             firma: id.firmar_hex(&msg),
+            firma_ml_dsa: None,
         };
         assert!(sf.verificar(&id.clave_publica_hex(), "F", "B/lat").is_ok());
         // Mismo sello y misma firma, otro bloque.
@@ -1201,6 +1274,7 @@ mod tests {
             bloque: 1,
             sello,
             firma: id.firmar_hex(&msg),
+            firma_ml_dsa: None,
         };
         assert!(sf.verificar(&id.clave_publica_hex(), "F", "B/lat").is_ok());
         assert!(sf.verificar(&id.clave_publica_hex(), "F", "OTRO/lat").is_err());
@@ -1210,5 +1284,59 @@ mod tests {
     fn sello_mal_formado_no_parsea() {
         assert!(SelloFirmado::desde_texto("a|b").is_none());
         assert!(SelloFirmado::desde_texto("1|corto|firma").is_none());
+    }
+
+    #[test]
+    fn sello_v2_verifica_ed_y_ml_dsa() {
+        let id = Identidad::generar();
+        let sello = sello_bloque("", &[hash_muestra("", "a"), hash_muestra("", "b")]);
+        let msg = SelloFirmado::mensaje_canonico_v2("F", "B/lat", 1, &sello);
+        let sf = SelloFirmado {
+            bloque: 1,
+            sello: sello.clone(),
+            firma: id.firmar_hex(&msg),
+            firma_ml_dsa: Some(id.firmar_ml_dsa_hex(&msg)),
+        };
+        let texto = sf.a_texto();
+        assert!(texto.starts_with("LUMEN-SELLO/v2|"));
+        let leido = SelloFirmado::desde_texto(&texto).expect("releer v2");
+        assert_eq!(leido, sf);
+        assert!(leido
+            .verificar_completa(
+                &id.clave_publica_hex(),
+                Some(&id.clave_publica_ml_dsa_hex()),
+                "F",
+                "B/lat",
+            )
+            .is_ok());
+        assert_eq!(
+            leido
+                .verificar_completa(&id.clave_publica_hex(), None, "F", "B/lat")
+                .unwrap_err(),
+            crate::identidad::ErrorIdentidad::SelloMlDsaRequerida
+        );
+    }
+
+    #[test]
+    fn sello_v1_se_rechaza_si_se_exige_ml_dsa() {
+        let id = Identidad::generar();
+        let sello = sello_bloque("", &[hash_muestra("", "a")]);
+        let msg = SelloFirmado::mensaje_canonico("F", "B/lat", 1, &sello);
+        let sf = SelloFirmado {
+            bloque: 1,
+            sello,
+            firma: id.firmar_hex(&msg),
+            firma_ml_dsa: None,
+        };
+        assert_eq!(
+            sf.verificar_completa(
+                &id.clave_publica_hex(),
+                Some(&id.clave_publica_ml_dsa_hex()),
+                "F",
+                "B/lat",
+            )
+            .unwrap_err(),
+            crate::identidad::ErrorIdentidad::SelloV1SinMlDsa
+        );
     }
 }

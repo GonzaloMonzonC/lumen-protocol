@@ -74,6 +74,10 @@ pub enum ErrorIdentidad {
     CertificadoV1SinMlDsa,
     /// El certificado es v2 y falta la raíz ML-DSA para verificarlo.
     RaizMlDsaRequerida,
+    /// La flota exige sello v2 (ML-DSA) y el sello es v1.
+    SelloV1SinMlDsa,
+    /// El sello es v2 y falta la clave ML-DSA para verificarlo.
+    SelloMlDsaRequerida,
     /// Texto en hex mal formado.
     HexInvalido(String),
 }
@@ -98,6 +102,14 @@ impl std::fmt::Display for ErrorIdentidad {
             ErrorIdentidad::RaizMlDsaRequerida => write!(
                 f,
                 "certificado v2 con ML-DSA, pero falta raiz_armador_ml_dsa para verificarlo"
+            ),
+            ErrorIdentidad::SelloV1SinMlDsa => write!(
+                f,
+                "sello v1 (solo Ed25519) rechazado: se exige sello v2 con ML-DSA"
+            ),
+            ErrorIdentidad::SelloMlDsaRequerida => write!(
+                f,
+                "sello v2 con ML-DSA, pero falta la clave ML-DSA del firmante"
             ),
             ErrorIdentidad::HexInvalido(m) => write!(f, "hex invalido: {m}"),
         }
