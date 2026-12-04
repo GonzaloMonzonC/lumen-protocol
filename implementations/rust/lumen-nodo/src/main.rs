@@ -857,11 +857,25 @@ fn verificar_cadena<D: LeerSeries>(destino: &D, args: &[String]) -> ExitCode {
 
     // Si se pide autoría, la firma es obligatoria.
     let clave_pub = valor_de(args, "--clave-publica");
+    let clave_ml = valor_de(args, "--clave-publica-ml-dsa");
     if let Some(ref c) = clave_pub {
         println!("autoría: exigiendo firmas de la clave {c}");
     }
+    if let Some(ref c) = clave_ml {
+        println!("autoría: exigiendo también ML-DSA de la clave {}", &c[..16.min(c.len())]);
+    }
 
-    let v = cadena::verificar_con_clave(&muestras, clave_pub.as_deref(), &ns, &clave);
+    let v = if clave_ml.is_some() {
+        cadena::verificar_con_clave_completa(
+            &muestras,
+            clave_pub.as_deref(),
+            clave_ml.as_deref(),
+            &ns,
+            &clave,
+        )
+    } else {
+        cadena::verificar_con_clave(&muestras, clave_pub.as_deref(), &ns, &clave)
+    };
     match &v.problema {
         None => {
             println!(
@@ -922,10 +936,11 @@ fn enviar(
         let carga = if let Some(id) = &id {
             let prev = estado.hash_ultimo(&serie).unwrap_or_default();
             let m = cadena::encadenar(&prev, &w.valor).map_err(|e| e.to_string())?;
-            let msg = cadena::MuestraFirmada::mensaje_canonico(&w.ns, &subs_j, &m.hash);
+            let msg = cadena::MuestraFirmada::mensaje_canonico_v2(&w.ns, &subs_j, &m.hash);
             let mf = cadena::MuestraFirmada {
                 cadena: m.clone(),
                 firma: id.firmar_hex(&msg),
+                firma_ml_dsa: Some(id.firmar_ml_dsa_hex(&msg)),
             };
             estado
                 .guardar(&serie, numero, &m.hash)
@@ -1047,6 +1062,8 @@ fn imprimir_ayuda() {
   --sin-firmar            con --enviar: autentica el canal pero no firma la muestra
   --verificar             verifica la cadena de una serie (con --serie)
   --serie "^NS(clave)"    serie a verificar, sin el numero de muestra
+  --clave-publica <hex64> exige firma Ed25519 de esa clave
+  --clave-publica-ml-dsa <hex3904> exige también firma ML-DSA (muestras v2)
   --pdb <ruta>            lee el perfil de ^SYS("NET",...) de esa PDB
   --almacen <ruta>        donde guarda el estado (fichero sqlite / dir lmdb)
   --set k=v               override de un campo del perfil (repetible)

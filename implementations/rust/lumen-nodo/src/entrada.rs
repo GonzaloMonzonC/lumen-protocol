@@ -32,7 +32,8 @@
 //! que solo quieren sincronizar entre máquinas propias.
 
 use crate::cadena::{
-    verificar_con_clave, ErrorCadena, MuestraEncadenada, MuestraFirmada, Verificacion,
+    verificar_con_clave, verificar_con_clave_completa, ErrorCadena, MuestraEncadenada, MuestraFirmada,
+    Verificacion,
 };
 use crate::identidad::{CertificadoFlota, Identidad};
 
@@ -166,7 +167,17 @@ fn verificar_entrada_base(
     }
 
     // ── 4. Cadena + firmas del lote ──────────────────────────────
-    let v = verificar_con_clave(muestras, Some(&conocido.clave), ns, serie);
+    let v = if completa {
+        verificar_con_clave_completa(
+            muestras,
+            Some(&conocido.clave),
+            conocido.ml_dsa.as_deref(),
+            ns,
+            serie,
+        )
+    } else {
+        verificar_con_clave(muestras, Some(&conocido.clave), ns, serie)
+    };
     out.firmas_ok = v.firmas_ok;
     if let Some(p) = v.problema {
         out.problema = Some(p);
@@ -264,6 +275,7 @@ mod tests {
             let mf = MuestraFirmada {
                 cadena: m,
                 firma: id.firmar_hex(&msg),
+                firma_ml_dsa: None,
             };
             out.push((i, mf.a_texto()));
         }

@@ -96,23 +96,34 @@ pub struct MuestraFirmada {
     pub cadena: MuestraEncadenada,
     /// Firma Ed25519 en hex (128 chars). Vacía si el nodo no firma.
     pub firma: String,
+    /// Firma ML-DSA-65; `None` = muestra v1 (solo Ed25519).
+    pub firma_ml_dsa: Option<String>,
 }
 
 impl MuestraFirmada {
-    /// Mensaje canónico que se firma.
+    /// Mensaje canónico v1.
     pub fn mensaje_canonico(ns: &str, subs: &[String], hash: &str) -> Vec<u8> {
         format!("LUMEN-MUESTRA/v1\n{ns}\n{}\n{hash}", subs.join(",")).into_bytes()
     }
 
-    /// Serializa a `valor|prev|hash|firma`.
-    pub fn a_texto(&self) -> String {
-        format!("{}|{}", self.cadena.a_texto(), self.firma)
+    /// Mensaje canónico v2 (Ed25519 + ML-DSA cubren el mismo texto).
+    pub fn mensaje_canonico_v2(ns: &str, subs: &[String], hash: &str) -> Vec<u8> {
+        format!("LUMEN-MUESTRA/v2\n{ns}\n{}\n{hash}", subs.join(",")).into_bytes()
     }
 
-    /// Parsea `valor|prev|hash|firma`.
+    /// Serializa `valor|prev|hash|firma` (v1) o
+    /// `valor|prev|hash|firma|firma_ml` (v2).
+    pub fn a_texto(&self) -> String {
+        match &self.firma_ml_dsa {
+            Some(ml) => format!("{}|{}|{}", self.cadena.a_texto(), self.firma, ml),
+            None => format!("{}|{}", self.cadena.a_texto(), self.firma),
+        }
+    }
+
+    /// Parsea v1 (4 campos) o v2 (5 campos).
     pub fn desde_texto(texto: &str) -> Option<Self> {
         let campos: Vec<&str> = texto.split(SEP).collect();
-        if campos.len() != 4 {
+        if campos.len() != 4 && campos.len() != 5 {
             return None;
         }
         let cadena = MuestraEncadenada::desde_texto(&format!(
@@ -123,21 +134,60 @@ impl MuestraFirmada {
         if firma.len() != 128 || !firma.chars().all(|c| c.is_ascii_hexdigit()) {
             return None;
         }
+        if campos.len() == 4 {
+            return Some(Self {
+                cadena,
+                firma: firma.to_string(),
+                firma_ml_dsa: None,
+            });
+        }
+        let firma_ml = campos[4];
+        if firma_ml.len() != crate::identidad::FIRMA_ML_DSA_LEN * 2
+            || !firma_ml.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return None;
+        }
         Some(Self {
             cadena,
             firma: firma.to_string(),
+            firma_ml_dsa: Some(firma_ml.to_string()),
         })
     }
 
-    /// Verifica la firma contra la clave pública del nodo.
+    /// Verifica solo Ed25519 (v1 o v2). Para v2 usar `verificar_completa`.
     pub fn verificar(
         &self,
         clave_publica_hex: &str,
         ns: &str,
         subs: &[String],
     ) -> Result<(), crate::identidad::ErrorIdentidad> {
-        let msg = Self::mensaje_canonico(ns, subs, &self.cadena.hash);
+        let msg = if self.firma_ml_dsa.is_some() {
+            Self::mensaje_canonico_v2(ns, subs, &self.cadena.hash)
+        } else {
+            Self::mensaje_canonico(ns, subs, &self.cadena.hash)
+        };
         crate::identidad::verificar_hex(clave_publica_hex, &msg, &self.firma)
+    }
+
+    /// Verificación completa: Ed25519 + ML-DSA cuando la muestra es v2.
+    pub fn verificar_completa(
+        &self,
+        clave_ed25519_hex: &str,
+        clave_ml_dsa_hex: Option<&str>,
+        ns: &str,
+        subs: &[String],
+    ) -> Result<(), crate::identidad::ErrorIdentidad> {
+        match (&self.firma_ml_dsa, clave_ml_dsa_hex) {
+            (None, Some(_)) => Err(crate::identidad::ErrorIdentidad::FirmaNoVerifica),
+            (None, None) => self.verificar(clave_ed25519_hex, ns, subs),
+            (Some(_), None) => Err(crate::identidad::ErrorIdentidad::FirmaNoVerifica),
+            (Some(firma_ml), Some(clave_ml)) => {
+                self.verificar(clave_ed25519_hex, ns, subs)?;
+                let msg = Self::mensaje_canonico_v2(ns, subs, &self.cadena.hash);
+                crate::identidad::verificar_ml_dsa_hex(clave_ml, &msg, firma_ml)
+                    .map_err(|_| crate::identidad::ErrorIdentidad::FirmaNoVerifica)
+            }
+        }
     }
 }
 
@@ -319,6 +369,10 @@ pub enum ErrorCadena {
     SinFirma { muestra: u64 },
     /// La firma no es de la clave pública del nodo esperado.
     FirmaAjena { muestra: u64 },
+    /// Hay clave ML-DSA configurada y la muestra es v1 (solo Ed25519).
+    MuestraV1SinMlDsa { muestra: u64 },
+    /// La muestra es v2 y falta la clave ML-DSA para verificarla.
+    MuestraMlDsaRequerida { muestra: u64 },
 }
 
 impl std::fmt::Display for ErrorCadena {
@@ -349,6 +403,14 @@ impl std::fmt::Display for ErrorCadena {
             ErrorCadena::FirmaAjena { muestra } => write!(
                 f,
                 "la firma de la muestra {muestra} NO es de la clave publica del nodo"
+            ),
+            ErrorCadena::MuestraV1SinMlDsa { muestra } => write!(
+                f,
+                "la muestra {muestra} es v1 (solo Ed25519) y se exige v2 con ML-DSA"
+            ),
+            ErrorCadena::MuestraMlDsaRequerida { muestra } => write!(
+                f,
+                "la muestra {muestra} es v2 y falta la clave ML-DSA del barco para verificarla"
             ),
         }
     }
@@ -462,6 +524,35 @@ pub fn verificar_con_clave(
     ns: &str,
     subs_clave: &[String],
 ) -> Verificacion {
+    verificar_con_clave_base(muestras, clave_publica, None, ns, subs_clave, false)
+}
+
+/// Variante completa: exige también la firma ML-DSA de cada muestra v2.
+pub fn verificar_con_clave_completa(
+    muestras: &[(u64, String)],
+    clave_publica: Option<&str>,
+    clave_ml_dsa: Option<&str>,
+    ns: &str,
+    subs_clave: &[String],
+) -> Verificacion {
+    verificar_con_clave_base(
+        muestras,
+        clave_publica,
+        clave_ml_dsa,
+        ns,
+        subs_clave,
+        true,
+    )
+}
+
+fn verificar_con_clave_base(
+    muestras: &[(u64, String)],
+    clave_publica: Option<&str>,
+    clave_ml_dsa: Option<&str>,
+    ns: &str,
+    subs_clave: &[String],
+    completa: bool,
+) -> Verificacion {
     let mut v = Verificacion {
         muestras_ok: 0,
         sellos_ok: 0,
@@ -483,10 +574,10 @@ pub fn verificar_con_clave(
 
     for (num, texto) in ordenadas {
         // Cada muestra puede venir con o sin firma (4 o 3 campos).
-        let (m, firma) = match MuestraFirmada::desde_texto(&texto) {
-            Some(mf) => (mf.cadena, Some(mf.firma)),
+        let (m, firma, firma_ml) = match MuestraFirmada::desde_texto(&texto) {
+            Some(mf) => (mf.cadena, Some(mf.firma), mf.firma_ml_dsa),
             None => match MuestraEncadenada::desde_texto(&texto) {
-                Some(m) => (m, None),
+                Some(m) => (m, None, None),
                 None => {
                     v.problema = Some(ErrorCadena::MuestraIlegible(texto));
                     return v;
@@ -502,10 +593,34 @@ pub fn verificar_con_clave(
             };
             let mut subs_muestra = subs_clave.to_vec();
             subs_muestra.push(num.to_string());
-            let msg = MuestraFirmada::mensaje_canonico(ns, &subs_muestra, &m.hash);
+            let msg = if firma_ml.is_some() {
+                MuestraFirmada::mensaje_canonico_v2(ns, &subs_muestra, &m.hash)
+            } else {
+                MuestraFirmada::mensaje_canonico(ns, &subs_muestra, &m.hash)
+            };
             if crate::identidad::verificar_hex(clave, &msg, firma).is_err() {
                 v.problema = Some(ErrorCadena::FirmaAjena { muestra: num });
                 return v;
+            }
+            if completa {
+                match (firma_ml.as_deref(), clave_ml_dsa) {
+                    (None, Some(_)) => {
+                        v.problema = Some(ErrorCadena::MuestraV1SinMlDsa { muestra: num });
+                        return v;
+                    }
+                    (None, None) => {}
+                    (Some(_), None) => {
+                        v.problema = Some(ErrorCadena::MuestraMlDsaRequerida { muestra: num });
+                        return v;
+                    }
+                    (Some(firma_ml), Some(clave_ml)) => {
+                        if crate::identidad::verificar_ml_dsa_hex(clave_ml, &msg, firma_ml).is_err()
+                        {
+                            v.problema = Some(ErrorCadena::FirmaAjena { muestra: num });
+                            return v;
+                        }
+                    }
+                }
             }
             v.firmas_ok += 1;
         }
@@ -719,9 +834,10 @@ pub fn aplicar_encadenado_destino<T: DestinoEncadenable>(
     // ── Firma de la muestra (A) ──────────────────────────────────
     let texto = match firmante {
         Some(id) => {
-            let msg = MuestraFirmada::mensaje_canonico(&w.ns, &w.subs, &m.hash);
+            let msg = MuestraFirmada::mensaje_canonico_v2(&w.ns, &w.subs, &m.hash);
             MuestraFirmada {
                 firma: id.firmar_hex(&msg),
+                firma_ml_dsa: Some(id.firmar_ml_dsa_hex(&msg)),
                 cadena: m.clone(),
             }
             .a_texto()
@@ -1071,7 +1187,7 @@ mod tests {
     use crate::identidad::Identidad;
 
     #[test]
-    fn la_muestra_firmada_tiene_cuatro_campos() {
+    fn la_muestra_firmada_tiene_cinco_campos() {
         let id = Identidad::generar();
         let mut d = DestinoCompleto::default();
         aplicar_encadenado_destino(
@@ -1086,7 +1202,11 @@ mod tests {
         )
         .unwrap();
         let texto = &d.escrituras.escrituras[0].2;
-        assert_eq!(texto.split('|').count(), 4, "valor|prev|hash|firma");
+        assert_eq!(
+            texto.split('|').count(),
+            5,
+            "valor|prev|hash|firma_ed|firma_ml"
+        );
         assert!(MuestraFirmada::desde_texto(texto).is_some());
     }
 
@@ -1108,6 +1228,14 @@ mod tests {
         .unwrap();
         let mf = MuestraFirmada::desde_texto(&d.escrituras.escrituras[0].2).unwrap();
         assert!(mf.verificar(&id.clave_publica_hex(), "F", &s).is_ok());
+        assert!(mf
+            .verificar_completa(
+                &id.clave_publica_hex(),
+                Some(&id.clave_publica_ml_dsa_hex()),
+                "F",
+                &s,
+            )
+            .is_ok());
     }
 
     /// EL TEST DE LA FIRMA: una muestra firmada para una serie NO vale en otra.
