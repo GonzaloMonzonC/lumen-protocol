@@ -1251,7 +1251,7 @@ Ejemplos:
     (hub multi-peer: --set peer_pubkeys=<hex1>,<hex2> --set peer_ml_dsas=<ml1>,<ml2>)
     (con LUMEN_NODO_SEMILLA=<hex> en el entorno)
   lumen-nodo --escuchar --almacen D:/nodo --set sign=hash-chain
-  lumen-nodo --enviar 192.168.1.14:9443 "^FLOTA(BARCO,lat,1)=41.38"
+  lumen-nodo --enviar 203.0.113.10:9443 "^FLOTA(BARCO,lat,1)=41.38"
   lumen-nodo --verificar --serie "^FLOTA(BARCO,lat)" --almacen D:/nodo
 "#
     );
