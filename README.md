@@ -1,24 +1,23 @@
 <p align="center">
   <br>
   <h1 align="center">◆ LUMEN Protocol</h1>
-  <p align="center"><strong>The open substrate for AI agents that must prove what they did</strong></p>
-  <p align="center"><em>Verifiable facts · partition-tolerant · binary · zero-copy — MIT licensed</em></p>
+  <p align="center"><strong>The open substrate for AI agents that think, remember and prove.</strong></p>
+  <p align="center"><em>Binary transport · shared-memory cognition · MVM runtime · verifiable multi-node facts — MIT licensed</em></p>
   <p align="center">
-    Every agent stack today can tell you <em>what it logged</em>.
+    LUMEN gives an agent a fast wire, a persistent brain and an auditable trail.
     <br>
-    LUMEN is built so another node can prove it <strong>without trusting the one that wrote it</strong>.
+    The ledger is how another node proves what happened <strong>without trusting the node that wrote it</strong>.
   </p>
   <br>
 </p>
 
 <p align="center">
-  <strong>Open metal:</strong> signed fact ledger, partition reconvergence, Merkle inclusion proofs, fleet identity, PDB/MVM cognitive state, binary transports, 98 MCP tools.
+  <strong>Open metal:</strong> binary transports, PDB/MVM cognitive state, 98 MCP tools, agent runtime, signed facts and fleet identity.
   <br>
-  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Empezar aquí</strong></a> · <a href="docs/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
-  <a href="INSTALL.md"><strong>🚀 Install in Hermes Agent</strong></a> &nbsp;|&nbsp;
-  <a href="docs/COGNITIVE_OS.md"><strong>🧠 Cognitive OS docs</strong></a>
+  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Empezar aquí</strong></a> · <a href="docs/COGNITIVE_OS.md"><strong>🧠 Cognitive OS docs</strong></a> · <a href="docs/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
+  <a href="INSTALL.md"><strong>🚀 Install in Hermes Agent</strong></a>
   <br>
-  <strong>✅ 312 ledger tests green · two partitioned hubs reconverge, zero facts lost · 975-byte inclusion proof · works with Hermes</strong>
+  <strong>✅ PDB/MVM + 98 MCP tools + 312 node/ledger tests green · works with Hermes</strong>
   <br>
   <a href="https://colab.research.google.com/github/GonzaloMonzonC/lumen-protocol/blob/main/examples/colab/lumen_demo.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a>
   <strong>Try the full stack (MVM + PDB + M-Light + Astrid) in your browser — GPU optional</strong>
@@ -26,30 +25,69 @@
 
 ---
 
-## If you are evaluating this for an architecture decision
+## What LUMEN is — four layers, one substrate
 
-Three questions decide it. Short answers, with the evidence:
+LUMEN is not a single feature. It is four layers that fit together:
 
-| Question | Answer | Proof |
+| Layer | What it gives an agent | What ships |
 |---|---|---|
-| **"Can a fact written by one node be proven by another, without trusting it?"** | Yes. Ed25519-signed facts, chained by hash, sealed every 100 samples, verifiable against a **fleet root** the writer cannot forge. | [312 tests](implementations/rust/lumen-nodo/) · [`docs/LEDGER.md`](docs/LEDGER.md) |
-| **"What happens when the network splits?"** | Both halves keep working. When the link returns they reconverge to the same state — and if they genuinely disagree, that becomes a **signed conflict fact**, not a silent overwrite. | Measured on disk: two partitioned hubs, **40 facts each, zero lost** |
-| **"Do I have to hand over my whole history to prove one record?"** | No. A **975-byte inclusion proof** proves one fact out of a 1.38 MB series. | `merkle.rs` · [`merkle_hechos.rs`](implementations/rust/lumen-nodo/tests/merkle_hechos.rs) |
+| **Wire** | A faster, smaller path than JSON-RPC | Hyb128 framing, static/session dictionaries, zero-copy SHM, TCP/WebSocket/QUIC, ChaCha20-Poly1305 and hybrid PQC |
+| **State** | Memory that behaves like a cognitive substrate, not a RAG patch | PDB hierarchical globals, LMDB/SQLite engines, MQL, transactional state, M-Light |
+| **Runtime** | Agents that run and coordinate instead of being stateless request handlers | MVM autonomous processes, Poli/Smith, 98 MCP tools, Hermes plugin |
+| **Trust** | Facts that can cross a node boundary and still be proven | Ed25519+ML-DSA signed facts, hash chain, block seals, Merkle proofs, fleet identity, partition reconvergence |
 
-Everything below is the detail. **If the answer to those three questions is not what you need, LUMEN
-is probably not your project — and that is worth knowing in the first 30 seconds.**
+The **blockchain-style ledger is one layer, not the headline.** It is not a generic consensus chain
+or the whole product; it is the trust layer that makes multi-node agent work auditable. The wire,
+PDB, MVM and tool surface are what make that trust layer useful to an agent in the first place.
+The ledger is optional for a single-process agent; it becomes essential when a fact has to survive a
+node boundary.
+
+### What the blockchain aspect, security and nodes unlock
+
+- **Blockchain / ledger aspect — provenance without central trust.** A node can verify a fact against
+  the fleet root instead of trusting the writer.
+- **Ledger — selective proof.** A 975-byte Merkle inclusion proof can prove one fact inside a
+  1.38 MB series.
+- **Nodes — partitions that do not silently lose history.** Both halves keep working; when they
+  reconnect they reconverge, and a real disagreement becomes a signed conflict fact.
+- **Security — a smaller blast radius.** Encrypted transport, macaroons and hybrid ML-KEM/ML-DSA make
+  the trust layer something you can expose to other nodes.
+- **Nodes — operational identity.** Fleet certificates bind a node to a root; revocation, rotation
+  and hybrid PQC keep that identity usable beyond the lab.
+
+None of those claims requires LUMEN to be *only* a ledger. They are the payoff of the
+ledger/security/node layer sitting underneath a much broader agent substrate.
 
 ---
 
-## ⚖️ What makes this different from a database
+## If you are evaluating this for an architecture decision
 
-LUMEN ships **PDB** (hierarchical KV, MUMPS heritage) and **LMDB** as storage engines. That is what
-makes the rest possible — **it is not what the project is.** On top of those engines there is a
-layer that is easy to miss and hard to find anywhere else:
+Four questions decide it. Short answers, with the evidence:
 
-| If this were "a database" | What is actually here |
+| Question | Answer | Proof |
+|---|---|---|
+| **"Can I replace JSON-RPC without rewriting my agent stack?"** | Yes. Binary wire, static/session dictionaries, zero-copy SHM and QUIC; bindings for Python, TypeScript, Rust, PHP, C# and WASM. | **12.4% smaller aggregate** on a mixed workload, up to 58% on key-heavy payloads |
+| **"Can an agent remember, run and coordinate?"** | Yes. PDB gives hierarchical cognitive state; MVM runs autonomous processes; 98 MCP tools cover filesystem, web, thinking, PDB and Poli. | [`docs/COGNITIVE_OS.md`](docs/COGNITIVE_OS.md) · [`implementations/mcp-servers/`](implementations/mcp-servers/) |
+| **"Can several nodes work without stepping on each other?"** | Yes. Fleet identity, task contracts, team turns and partition reconvergence are part of the substrate, not an add-on. | [312 tests](implementations/rust/lumen-nodo/) · [`docs/LEDGER.md`](docs/LEDGER.md) |
+| **"Can another node prove a fact without trusting the writer?"** | Yes. Signed facts, hash chain, block seals and a fleet root the writer cannot forge; a 975-byte inclusion proof is enough for one record. | [`merkle_hechos.rs`](implementations/rust/lumen-nodo/tests/merkle_hechos.rs) |
+
+Everything below is the detail. **If what you need is only a signed ledger, LUMEN has it — but that
+is one layer of a larger system, not the whole pitch.**
+
+---
+
+## ⚖️ What makes this different from a database or an agent framework
+
+LUMEN ships **PDB** (hierarchical KV, MUMPS heritage) and **LMDB** as storage engines. That is the
+substrate — **it is not the whole product.** Around it sits a binary wire, a process runtime, a
+98-tool agent surface and a trust layer that most agent stacks do not have:
+
+| If this were "a database" or "an agent framework" | What is actually here |
 |---|---|
-| Stores rows | Stores **Ed25519-signed facts**, each carrying its fleet certificate |
+| Stores rows | Stores **state, facts and processes**: PDB for hierarchical cognitive state, MVM for autonomous processes |
+| Needs a separate wire and tool layer | Ships binary transport, zero-copy SHM, QUIC, 98 MCP tools and a Hermes plugin |
+| Memory is a vector index bolted on | **PDB hierarchical globals + MQL + transactional state**, not a RAG patch |
+| Logs are just text | **Ed25519+ML-DSA signed facts**, each carrying its fleet certificate |
 | Cannot tell if data was altered | **Hash chain + block seals** prove nothing is missing and nothing changed |
 | Cannot prove something exists without dumping it | **Merkle inclusion proof: 975 bytes** for one fact in a 1.38 MB series |
 | One file, one process | **Two partitioned hubs reconverge** to the same state, zero facts lost |
@@ -58,12 +96,12 @@ layer that is easy to miss and hard to find anywhere else:
 | No defence against a compromised node | **Epoch bound + custody chain**: a node cannot declare `epoch = 999999` and win |
 | Is the engine | **Is one of two engines** — the node picks SQLite or LMDB by profile |
 
-**The one-sentence version:** a fact signed by one node can be verified by another **without
-trusting it**, and two nodes that were disconnected come back saying the same thing **without
-losing anything**.
+**The one-sentence version:** LUMEN is a binary cognitive substrate where agents run, remember and
+coordinate — and when facts cross nodes, the ledger lets another node verify them **without trusting
+the writer**.
 
-Everything else — the binary protocol, MUMPS globals, the M virtual machine — exists to make that
-true cheaply.
+The wire, PDB, MVM and 98-tool surface make that useful; the ledger makes it provable across nodes.
+None of those layers is optional, and the ledger is not the whole story.
 
 > Where the ledger lives: [`lumen-nodo`](implementations/rust/lumen-nodo/) — **312 tests**, all
 > green. Full picture: [`docs/LEDGER.md`](docs/LEDGER.md).
@@ -113,13 +151,16 @@ Three bets. Three walls the industry will hit:
 
 **Layer map**
 
+The map below shows how the four layers are implemented. The trust layer is one row, not the
+headline; the wire, state and runtime are what make it usable by agents.
+
 | Layer | What it is | Open here? |
 |-------|-----------|-----------|
 | LUMEN protocol + transports | Binary wire (Hyb128), SHM zero-copy, datagram, QUIC, ChaCha20-Poly1305, macaroons | ✅ **This repo (MIT)** |
 | PDB + M-Light + MVM | Hierarchical cognitive state, M evaluator, autonomous M processes | ✅ **This repo** |
-| **`lumen-nodo` — the verifiable ledger** | **Signed facts, hash chain + block seals, Merkle inclusion proofs, fleet identity (Ed25519 certificates), partition reconvergence, explicit conflict facts, epoch bound + quarantine, peer discovery** | ✅ **This repo — [312 tests](implementations/rust/lumen-nodo/)** |
 | Poli + Smith | The open agent of LUMEN (memory, personalities, M logic) and its multi-personality orchestrator | ✅ **This repo** |
 | MCP servers (98 tools) | Filesystem, web, thinking, PDB, Poli — ready for Hermes Agent | ✅ **This repo** |
+| **`lumen-nodo` — the trust layer** | **Blockchain-style signed facts, hash chain + block seals, Merkle inclusion proofs, fleet identity (Ed25519+ML-DSA certificates), partition reconvergence, explicit conflict facts, epoch bound + quarantine, peer discovery** | ✅ **This repo — [312 tests](implementations/rust/lumen-nodo/)** |
 | **The tríada A·I·E** — [Astrid](https://github.com/GonzaloMonzonC/astrid) · [Iris](https://github.com/GonzaloMonzonC/iris) · [Elena](https://github.com/GonzaloMonzonC/elena) | Three MIT agents, one protocol: Astrid audits & anchors (*is it true?*) · Iris proposes falsifiable hypotheses (*what if…?*) · Elena signs decision cards (*what do we do — now?*). Clone the three: a working research society | ✅ Own repos (MIT) |
 | [ECOS — Edge Cognitive Operating System](https://ecos.cadenceslab.com) | Multi-agent teams, memory consolidation, voice, Lab — built on LUMEN | 🔒 Proprietary layer |
 | Cadences Lab | The company running its agent ecosystem on LUMEN | 🔒 Proprietary |
@@ -133,6 +174,7 @@ Three bets. Three walls the industry will hit:
 - **Astrid — the reference agent** — first native of Poli with open code: her identity lives in `^PERSONALITY`, her routines in her own MIT repo that depends on lumen-protocol. She demonstrates the faculties in real operation and serves as the living tutorial: clone her to build your own agent ([github.com/GonzaloMonzonC/astrid](https://github.com/GonzaloMonzonC/astrid)).
 - **The tríada A·I·E — three MIT agents, one protocol** — [Astrid](https://github.com/GonzaloMonzonC/astrid) anchors evidence (*is it true?*) → [Iris](https://github.com/GonzaloMonzonC/iris) proposes falsifiable hypotheses (*what if…?*) → [Elena](https://github.com/GonzaloMonzonC/elena) closes with signed decision cards (*what do we do — now?*). Clone the three and run the full research cycle — evidence, hypotheses and decisions, all on the record.
 - **MCP servers (98 tools)** — filesystem (13), web (2), thinking (49), PDB (23), Poli (11); zero API keys.
+- **`lumen-nodo` — the trust layer** — signed facts, hash chain + block seals, Merkle inclusion proofs, fleet identity and partition reconvergence. This is the part that makes facts portable between nodes; it is not required to use the wire, PDB or MVM locally.
 - **Multi-node collaboration (thinking, 11 tools)** — task contracts and team turns for several nodes working the same project without stepping on each other: `contract_create/get/claim/handoff/list` (objective, inputs, outputs, criteria; handoff leaves a checkpoint) and `team_open/get/claim/handoff/member/list` (a turn with a crew of 1..N nodes, exclusive command, ordered turn line). Exclusivity is enforced by the store, not by convention.
 - **Bindings** — Rust (reference), TypeScript, Python, PHP, C#/.NET, WASM (22 KB gzipped).
 
@@ -320,7 +362,19 @@ Because the web layer is written in the same M language, **agents can build thei
 
 **Nodes are portable.** Routines transfer between nodes, processes persist across restarts (`^PROCESSES`), and agents can hibernate and migrate between machines — see [AGENT_USE_CASES.md](docs/AGENT_USE_CASES.md) (shared namespaces, hibernation, node migration).
 
-**Nodes that replicate an immutable log, not a shared database.** A node writes *facts* — signed, hash-chained, sealed every 100 samples — and replicates them over QUIC + TLS 1.3. The receiver proves three things before accepting one: the chain has no gaps, the seal covers all 100 samples, and **the signing key belongs to a ship of its own fleet** (armador root → ship certificate → fact). Measured: **40 boats → 480,000 facts, zero losses**. On a Synology ARMv7 with a spinning disk, a boat's 6 hours of telemetry (21,600 samples) lands in **4.1 s** without per-write fsync, or 47 s batching commits every 64 — versus **23 minutes** with fsync on every sample. Split-brain is handled by design: two branches coexist and the conflict is recorded with both hashes, instead of the second fact being silently discarded. Everything is a configurable profile — retention, signature granularity, durability, conflict policy, map size — because *a ship wants durability and a drone wants speed*. [Replication index →](docs/DDP-INDICE.md) · [What is and isn't proven →](docs/ESTADO-REAL-POR-AFIRMACION.md)
+**Nodes have a verifiable fact log — the trust layer, not the whole node story.** The node model is
+broader: routines transfer between nodes, processes persist across restarts (`^PROCESSES`), and
+agents can hibernate and migrate between machines. When facts cross a node boundary, the trust layer
+adds provenance: a node writes *facts* — signed, hash-chained, sealed every 100 samples — and
+replicates them over QUIC + TLS 1.3. The receiver proves three things before accepting one: the chain
+has no gaps, the seal covers all 100 samples, and **the signing key belongs to a ship of its own fleet**
+(armador root → ship certificate → fact). Measured: **40 boats → 480,000 facts, zero losses**. On a
+Synology ARMv7 with a spinning disk, a boat's 6 hours of telemetry (21,600 samples) lands in **4.1 s**
+without per-write fsync, or 47 s batching commits every 64 — versus **23 minutes** with fsync on every
+sample. Split-brain is handled by design: two branches coexist and the conflict is recorded with both
+hashes, instead of the second fact being silently discarded. Everything is a configurable profile —
+retention, signature granularity, durability, conflict policy, map size — because *a ship wants
+durability and a drone wants speed*. [Replication index →](docs/DDP-INDICE.md) · [What is and isn't proven →](docs/ESTADO-REAL-POR-AFIRMACION.md)
 
 **A neighbor that audits, not a system that replaces.** Because the MVM ships as a container, you can deploy it *next to* any existing system — the same pod, the same Kubernetes cluster — and its agents watch it continuously: record how it behaves, detect failures, talk to other agents or external systems (via `$DEVICE` HTTP/webhooks) to correlate problems, and leave logs with full traceability (who, when, what, in what order). One container adds constant auditing, maintenance alerts and an A2A bridge to whatever you already run — without touching a line of it.
 
