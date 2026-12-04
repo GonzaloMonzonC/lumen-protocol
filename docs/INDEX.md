@@ -1,7 +1,11 @@
 # ◆ Mapa de documentación LUMEN
 
-> Actualizado: 2026-11-26. Sustituye a `doc-map-2026-06-20.md` (histórico).
+> Actualizado: 2026-12-04. Sustituye a `doc-map-2026-06-20.md` (histórico).
 > Regla: si tocas código que contradice un doc, actualiza el doc o márcalo aquí.
+>
+> **Cómo se cuenta una tool:** `TOOLS = [...]` en el server que la expone por `tools/list`.
+> Cifra vigente: **98 tools** — thinking 49 · filesystem 13 · web 2 · PDB 23 · Poli 11.
+> Si añades o quitas una tool, actualiza esta línea y el README en el mismo commit.
 
 ## Núcleo (empezar aquí)
 
@@ -18,7 +22,7 @@
 | [DDP-INDICE.md](DDP-INDICE.md) | **Replicación de hechos firmados** — el DDP de los papers: índice de 30 documentos (diseño, split-brain, epoch, flota, mediciones) | ✅ Vigente (2026-11-26) |
 | `ajustes.md` | Revisión del plan contra código real | ✅ Vigente (2026-07-14) |
 
-| [COGNITIVE_OS.md](COGNITIVE_OS.md) | Arquitectura del OS cognitivo, referencia de tools | Revisar tool-counts |
+| [COGNITIVE_OS.md](COGNITIVE_OS.md) | Arquitectura del OS cognitivo, referencia de las 98 tools | ✅ Counts verificados (2026-12-04, 98) |
 | [BENCHMARKS.md](BENCHMARKS.md) | Benchmarks consolidados | ✅ Vigente (2026-07-14) |
 
 ## Primers y arquitectura

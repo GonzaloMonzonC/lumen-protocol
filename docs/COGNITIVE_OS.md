@@ -2,8 +2,8 @@
 
 > **Versión**: 3.0 | **Fecha**: 2026-06-19
 > **Transport**: LUMEN Level 2 — Shared Memory (mmap ring buffers, zero-copy)
-> **Tools (MCP, verificado)**: 94 thinking + 13 filesystem + 2 web + 20 PDB = **129 tools total**
-> **Plugin**: `lumen-shm-bridge` (Hermes Agent) — subconjunto vía SHM (35 thinking + 13 filesystem + 2 web = 50)
+> **Tools (MCP, verificado contra `TOOLS = [...]` del código)**: 49 thinking + 13 filesystem + 2 web + 23 PDB + 11 Poli = **98 tools total**
+> **Plugin**: `lumen-shm-bridge` (Hermes Agent) — subconjunto vía SHM (49 thinking + 13 filesystem + 2 web = 64)
 
 ---
 
@@ -57,9 +57,9 @@ Hermes Agent ──► kernel ──► bash ──► kernel ──► file
 
 ---
 
-## 🗺️ Arquitectura de 46 Tools
+## 🗺️ Arquitectura de 98 Tools
 
-### Thinking Server — 46 tools
+### Thinking Server — 49 tools
 
 | Subsistema | Tools | Propósito |
 |------------|-------|-----------|
@@ -86,7 +86,7 @@ Hermes Agent ──► kernel ──► bash ──► kernel ──► file
 
 `web_search`, `web_extract`
 
-### PDB Server — 15 tools
+### PDB Server — 23 tools
 
 MUMPS-compatible process database with SQLite backend. Full CRUD: pdb_get, pdb_set, pdb_kill, pdb_order, pdb_data, pdb_incr, pdb_merge, pdb_query, pdb_schema, pdb_fts_search, pdb_backup, pdb_batch_set.
 
@@ -206,7 +206,7 @@ Detecta archivos modificados por múltiples sesiones en los últimos 5 minutos.
 
 ## 🧠 PDB — Process Database (La Memoria del Agente)
 
-> **31 tools** · SQLite B-tree · Dual KV+SQL · Herencia MUMPS (1966)
+> **23 tools** · SQLite B-tree · Dual KV+SQL · Herencia MUMPS (1966)
 > 15.5 μs GET · 30.8 μs SET · 81 MB de memoria persistente en este repo
 
 ### ¿Qué es?

@@ -4,7 +4,7 @@
 > **[QUICKSTART_ES.md](QUICKSTART_ES.md)**) — zero to LLM agents in ~10 minutes.
 > This guide covers the Hermes Agent MCP integration specifically.
 
-> **Status**: ✅ Verified — **129 tools across 4 MCP servers** (filesystem, web, thinking, PDB)
+> **Status**: ✅ Verified — **98 tools across 5 MCP servers** (filesystem, web, thinking, PDB, Poli)
 > **Integración**: [lumen-shm-bridge plugin](implementations/hermes-plugins/lumen-shm-bridge/) (sin cambios al core de Hermes)
 > **Transport**: JSON-RPC stdio (plain MCP) — the path verified with the Hermes MCP client
 
@@ -25,7 +25,7 @@ bash scripts/setup_hermes_mcp.sh
 scripts\setup_hermes_mcp.bat
 ```
 
-The script creates the venv, installs `lumen-mcp`, registers the 4 servers
+The script creates the venv, installs `lumen-mcp`, registers the 5 servers
 with `hermes mcp add`, and verifies with `hermes mcp list`.
 
 ### Option B — Manual
@@ -49,7 +49,7 @@ python -m venv .venv
 
 > The MCP servers must run with this venv's python — they import the `lumen` package.
 
-#### 3. Register the 4 MCP servers
+#### 3. Register the 5 MCP servers
 
 ```bash
 hermes mcp add lumen-filesystem --command "C:/abs/path/lumen-protocol/.venv/Scripts/python.exe" --args "C:/abs/path/lumen-protocol/implementations/mcp-servers/filesystem/server.py"
@@ -95,8 +95,8 @@ mcp_servers:
 hermes mcp list
 ```
 
-All 4 servers must show `✓ enabled`. Then, in the agent's tool catalog, search
-for `mcp__lumen_*` — the 129 tools will be listed there.
+All 5 servers must show `✓ enabled`. Then, in the agent's tool catalog, search
+for `mcp__lumen_*` — the 98 tools will be listed there.
 
 ---
 

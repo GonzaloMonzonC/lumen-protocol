@@ -69,9 +69,9 @@ hermes config set plugins.enabled "[lumen-shm-bridge]"
 ### What You Get
 
 - **Filesystem**: read_file, write_file, search_files, patch, read_files, stream_read, etc. (13 tools)
-- **Thinking**: sequential_thinking, thought_contradiction, model_add, agent_message, collision_check, etc. (35 tools)
+- **Thinking**: sequential_thinking, thought_contradiction, model_add, agent_message, collision_check, etc. (49 tools)
 - **Web**: web_search, web_extract (2 tools)
-- **Total**: 50 tools over Level 2 SHM zero-copy transport
+- **Total**: 64 tools over Level 2 SHM zero-copy transport
 
 ### Benchmarks
 
@@ -159,7 +159,7 @@ Measured with real MCP workloads on Windows 10, Python 3.11, Node.js 22.
 |--------|------|-------|--------|
 | Test server (Python) | stdio | ✅ | Verified |
 | [cadencia-mcp](https://github.com/GonzaloMonzonC/cadencia) | stdio (TypeScript) | ✅ JSON-RPC fallback | Verified |
-| LUMEN 4-server stack (filesystem, web, thinking, pdb) | stdio JSON-RPC | ⬜ JSON-RPC | ✅ Verified — 129 tools with Hermes MCP client |
+| LUMEN 5-server stack (filesystem, web, thinking, pdb, poli) | stdio JSON-RPC | ⬜ JSON-RPC | ✅ Verified — 98 tools with Hermes MCP client |
 | Any stdio MCP server | stdio | ⬜ auto-negotiate | Fallback-safe |
 
 Testing cadencia-mcp with DeepSeek V4 Pro:
@@ -234,7 +234,7 @@ All options are per-server under `mcp_servers.<name>`.
 ## MCP Servers
 
 LUMEN ships with production-ready MCP servers in `implementations/mcp-servers/`.
-**Verified end-to-end with the Hermes MCP client: 129 tools across 4 servers**
+**Verified end-to-end with the Hermes MCP client: 98 tools across 5 servers**
 (handshake `initialize` + `tools/list` + live tool calls):
 
 | Server | Tools | Wire Savings | Config |
@@ -271,8 +271,8 @@ Or one command: `bash scripts/setup_hermes_mcp.sh` (Windows: `scripts\setup_herm
 > **Compatibility fix**: the Hermes MCP client requires a
 > complete `initialize` (protocolVersion + serverInfo) and `tools/list`
 > response during discovery. `pdb/server.py` previously returned an empty
-> `tools/list` and no `initialize`, which made the client hang. All 4 servers
-> now pass the full handshake — verified live (129 tools, 0 errors).
+> `tools/list` and no `initialize`, which made the client hang. All 5 servers
+> now pass the full handshake — verified live (98 tools, 0 errors).
 >
 > **Data path fix**: `pdb_tools.py` (and several pdb-sync scripts) previously
 > hardcoded the SQLite DB path to `C:\Users\<user>\pdb-data\lumen-pdb.db`
@@ -281,7 +281,7 @@ Or one command: `bash scripts/setup_hermes_mcp.sh` (Windows: `scripts\setup_herm
 > `implementations/mcp-servers/pdb/lumen-pdb.db` (repo-relative), overridable
 > via `PDB_PATH` / `PDB_DB`.
 
-129 tools, zero API keys required. See [implementations/mcp-servers/](implementations/mcp-servers/).
+98 tools, zero API keys required. See [implementations/mcp-servers/](implementations/mcp-servers/).
 
 ### Tool Selection — SOUL.md
 
@@ -314,7 +314,7 @@ tools:
 
 - [x] Hermes Agent integration — [lumen-shm-bridge plugin](implementations/hermes-plugins/lumen-shm-bridge/)
 - [x] Windows compatibility fixes
-- [x] MCP servers: filesystem (13), web (2), thinking (94), PDB (20) — 129 tools
+- [x] MCP servers: filesystem (13), web (2), thinking (49), PDB (23), Poli (11) — 98 tools
 - [ ] Package `lumen-mcp` on PyPI
 - [ ] LUMEN transport between **cadencia-mcp** and **cadences-gateway** — a native LUMEN link in production, end-to-end
 - [ ] LUMEN support in Hermes's HTTP/StreamableHTTP transport path

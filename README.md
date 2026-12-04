@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <strong>Open metal:</strong> signed fact ledger, partition reconvergence, Merkle inclusion proofs, fleet identity, PDB/MVM cognitive state, binary transports, 129 MCP tools.
+  <strong>Open metal:</strong> signed fact ledger, partition reconvergence, Merkle inclusion proofs, fleet identity, PDB/MVM cognitive state, binary transports, 98 MCP tools.
   <br>
   <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Empezar aquí</strong></a> · <a href="docs/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
   <a href="INSTALL.md"><strong>🚀 Install in Hermes Agent</strong></a> &nbsp;|&nbsp;
@@ -101,20 +101,20 @@ Three bets. Three walls the industry will hit:
 | PDB + M-Light + MVM | Hierarchical cognitive state, M evaluator, autonomous M processes | ✅ **This repo** |
 | **`lumen-nodo` — the verifiable ledger** | **Signed facts, hash chain + block seals, Merkle inclusion proofs, fleet identity (Ed25519 certificates), partition reconvergence, explicit conflict facts, epoch bound + quarantine, peer discovery** | ✅ **This repo — [312 tests](implementations/rust/lumen-nodo/)** |
 | Poli + Smith | The open agent of LUMEN (memory, personalities, M logic) and its multi-personality orchestrator | ✅ **This repo** |
-| MCP servers (129 tools) | Filesystem, web, thinking, PDB — ready for Hermes Agent | ✅ **This repo** |
+| MCP servers (98 tools) | Filesystem, web, thinking, PDB, Poli — ready for Hermes Agent | ✅ **This repo** |
 | **The tríada A·I·E** — [Astrid](https://github.com/GonzaloMonzonC/astrid) · [Iris](https://github.com/GonzaloMonzonC/iris) · [Elena](https://github.com/GonzaloMonzonC/elena) | Three MIT agents, one protocol: Astrid audits & anchors (*is it true?*) · Iris proposes falsifiable hypotheses (*what if…?*) · Elena signs decision cards (*what do we do — now?*). Clone the three: a working research society | ✅ Own repos (MIT) |
 | [ECOS — Edge Cognitive Operating System](https://ecos.cadenceslab.com) | Multi-agent teams, memory consolidation, voice, Lab — built on LUMEN | 🔒 Proprietary layer |
 | Cadences Lab | The company running its agent ecosystem on LUMEN | 🔒 Proprietary |
 
 **What's open here (MIT):**
 - **Protocol & transports** — Hyb128 framing, static + session dictionaries, binary compression, native streaming, macaroons (zero-trust capability auth), ChaCha20-Poly1305 wire encryption, X25519, MUX channels; 4 levels: stream (stdio/TCP/WS), SHM zero-copy (mmap), datagram (UDP+multicast), QUIC (WAN).
-- **PDB — Process Database** — hierarchical KV+SQL with MUMPS heritage: `$LOCK`, `^IDX` auto-indexes, `ON SET`/`ON KILL` triggers, WAL journaling, 15 μs/GET, 40 MCP tools.
+- **PDB — Process Database** — hierarchical KV+SQL with MUMPS heritage: `$LOCK`, `^IDX` auto-indexes, `ON SET`/`ON KILL` triggers, WAL journaling, 15 μs/GET, 23 MCP tools.
 - **M-Light + MVM — the M Virtual Machine** — MUMPS evaluator and autonomous M processes: spawn, tick, mailbox, kill, persistence across restarts. Rust reference implementation (`lumen-m-light`, `lumen-mvm`, `lumen-pdb`).
 - **Poli — the open agent** — the agent that lives inside the MVM: memory, personalities and M logic (`implementations/mcp-servers/poli/`).
 - **Smith — multi-personality orchestration** — detects domains, activates expert profiles in parallel, synthesizes a unified answer (`implementations/rust/lumen-m-light/src/smith.rs`).
 - **Astrid — the reference agent** — first native of Poli with open code: her identity lives in `^PERSONALITY`, her routines in her own MIT repo that depends on lumen-protocol. She demonstrates the faculties in real operation and serves as the living tutorial: clone her to build your own agent ([github.com/GonzaloMonzonC/astrid](https://github.com/GonzaloMonzonC/astrid)).
 - **The tríada A·I·E — three MIT agents, one protocol** — [Astrid](https://github.com/GonzaloMonzonC/astrid) anchors evidence (*is it true?*) → [Iris](https://github.com/GonzaloMonzonC/iris) proposes falsifiable hypotheses (*what if…?*) → [Elena](https://github.com/GonzaloMonzonC/elena) closes with signed decision cards (*what do we do — now?*). Clone the three and run the full research cycle — evidence, hypotheses and decisions, all on the record.
-- **MCP servers (129 tools)** — filesystem (13), web (2), thinking (94), PDB (20); zero API keys.
+- **MCP servers (98 tools)** — filesystem (13), web (2), thinking (49), PDB (23), Poli (11); zero API keys.
 - **Multi-node collaboration (thinking, 11 tools)** — task contracts and team turns for several nodes working the same project without stepping on each other: `contract_create/get/claim/handoff/list` (objective, inputs, outputs, criteria; handoff leaves a checkpoint) and `team_open/get/claim/handoff/member/list` (a turn with a crew of 1..N nodes, exclusive command, ordered turn line). Exclusivity is enforced by the store, not by convention.
 - **Bindings** — Rust (reference), TypeScript, Python, PHP, C#/.NET, WASM (22 KB gzipped).
 
@@ -156,7 +156,7 @@ cd implementations/typescript && npm install && npm run build && cd ../..
 # Rust
 cd implementations/rust && cargo test && cargo bench && cd ../..
 
-# Register the 4 MCP servers in Hermes Agent (129 tools):
+# Register the 5 MCP servers in Hermes Agent (98 tools):
 bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 ```
 
@@ -243,9 +243,9 @@ Production-ready MCP servers built with LUMEN. Ready to use with Hermes Agent.
 | **[Thinking](implementations/mcp-servers/thinking/)** | **81** 🔥 (chains, kanban, wiki, Q&A, patterns, decisions, model, objectives, cognitive tools...) | 11-59% | Plugin `lumen-shm-bridge` |
 | **[PDB](implementations/mcp-servers/pdb/)** | **19** (hierarchical KV+SQL, $LOCK, ^IDX, ON SET/KILL triggers, WAL, M REPL) | — | Plugin `lumen-shm-bridge` |
 
-> **129 tools across 4 MCP servers, 0 API keys required. 9× faster than Hermes built-ins on filesystem ops.**
+> **98 tools across 5 MCP servers, 0 API keys required. 9× faster than Hermes built-ins on filesystem ops.**
 
-> **🧠 PDB** — 19 tools, a hierarchical KV+SQL database with MUMPS (1966) heritage. No schemas, no migrations, 15 μs per GET. Includes $LOCK, ^IDX auto-indexes, ON SET/ON KILL triggers, ^GLOBAL→file global mapping, automatic partitioning, WAL journaling (concurrent readers + writer), DBFIX, and an M REPL. It is where the agent keeps its persistent memory. [More in COGNITIVE_OS.md →](docs/COGNITIVE_OS.md#-pdb-process-database--la-memoria-del-agente)
+> **🧠 PDB** — 23 tools, a hierarchical KV+SQL database with MUMPS (1966) heritage. No schemas, no migrations, 15 μs per GET. Includes $LOCK, ^IDX auto-indexes, ON SET/ON KILL triggers, ^GLOBAL→file global mapping, automatic partitioning, WAL journaling (concurrent readers + writer), DBFIX, and an M REPL. It is where the agent keeps its persistent memory. [More in COGNITIVE_OS.md →](docs/COGNITIVE_OS.md#-pdb-process-database--la-memoria-del-agente)
 
 ---
 
@@ -265,13 +265,13 @@ LUMEN is not just a fast protocol. On top of Hermes Agent, it becomes a **person
 | **🎯 Agent Loop** | `objective_create`, `objective_judge`, `objective_plan`, `objective_status` | Autonomous BUILD→TEST cycle with acceptance criteria |
 | **🩺 Self-diagnosis** | `cognitive_integrity`, `cognitive_pulse`, `state_snapshot`, `unified_search` | Detects orphaned tasks, stalled patterns, unanswered Q&A |
 | **📊 Real-time dashboard** | `:9876` — metrics, kanban, chains, works, M Console | Monitor your session like a pilot monitors the cockpit |
-| **💾 PDB — persistent memory** | 19 tools: `pdb_set`, `pdb_get`, `pdb_order`, `pdb_query`, `pdb_m_eval`... | Hierarchical, ACID, schema-less, 15 μs/GET |
+| **💾 PDB — persistent memory** | 23 tools: `pdb_set`, `pdb_get`, `pdb_order`, `pdb_query`, `pdb_m_eval`... | Hierarchical, ACID, schema-less, 15 μs/GET |
 | **🔍 Semantic search (RAG)** | `mcp_eb_embed`, `mcp_eb_embed_search` | Local embeddings (fastembed), 0 tokens, 100 ms/query — [docs](implementations/mcp-servers/pdb/README.md) |
 | **🌐 Web + research** | `web_search`, `web_extract`, `web_snapshot` | Searches, extracts, saves snapshots for reference |
 | **📁 Smart filesystem** | 13 tools: `read_file`, `search_files`, `disk_usage`, `find_duplicates`... | Zero-copy SHM, no shell dependency |
 | **🔐 Multi-session** | `session_init`, `session_list`, `session_search`, `work_start`, `work_log` | Cross-session work, context recovery, logs |
 
-> **129 tools. 0 API keys. 1 assistant that remembers, learns, and organizes with you.**
+> **98 tools. 0 API keys. 1 assistant that remembers, learns, and organizes with you.**
 
 [TOOLS_GUIDE.md →](implementations/mcp-servers/docs/TOOLS_GUIDE.md) for the full reference with examples.
 
@@ -356,9 +356,9 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | Static dictionary | ✅ | 128 keys, matches LUMEN spec |
 | Session dictionary (LRU) | ✅ | Rust: per-transport. TS/Python: global singleton (per-session coming) |
 | Binary compression | ✅ | TAG_NULL/FLOAT/INT/STR_DICT/STR_RAW/ARRAY/OBJECT |
-| MCP servers | ✅ | **129 tools** across filesystem (**13**), web (**2**), thinking (**94**), PDB (**20**) |
+| MCP servers | ✅ | **98 tools** across filesystem (**13**), web (**2**), thinking (**49**), PDB (**23**), Poli (**11**) |
 | SHM zero-copy transport | ✅ | Level 2 mmap ring buffers, 8 MiB, MAX_SPIN=10M, sub-ms latency |
-| Plugin bridge (Hermes) | ✅ | `lumen-shm-bridge` — 61 tools (filesystem 13, web 2, thinking 46), transparent override of built-ins |
+| Plugin bridge (Hermes) | ✅ | `lumen-shm-bridge` — 64 tools (filesystem 13, web 2, thinking 49), transparent override of built-ins |
 | M-Light M evaluator | ✅ | $O, $G, $D, $P, $E, $S, $L, $F, $TR, FOR, IF, GOTO, DO, Q:cond. ~70% MSM STU |
 | D^ROUTINE web | ✅ | :8767 — D^SS (processes), D^GS (globals), HTML dashboard |
 | MSM Compatibility | ✅ | 14/18 MSM STU patterns. Hex #, +cast, \\div, #mod. KILL of locals, comma-SET |
@@ -430,7 +430,7 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | **[RFC_LUMEN.md](RFC_LUMEN.md)** | Formal IETF-style protocol RFC |
 | **[SPEC_DEV.md](SPEC_DEV.md)** | Developer reference specification |
 | **[HERMES_INTEGRATION.md](HERMES_INTEGRATION.md)** | Hermes Agent setup guide |
-| **[docs/COGNITIVE_OS.md](docs/COGNITIVE_OS.md)** | Cognitive OS architecture, 120 tool reference |
+| **[docs/COGNITIVE_OS.md](docs/COGNITIVE_OS.md)** | Cognitive OS architecture, 98 tool reference |
 | **[docs/RAG-EMBEDDINGS.md](docs/RAG-EMBEDDINGS.md)** | 🔍 **Semantic search in M-Light**: `$DEVICE("rag:embed")` — vectors as data, cosine in a 1.2 MB engine, measured thresholds and why chunking beats the model |
 | **[docs/RAG-MVM-NATIVA.md](docs/RAG-MVM-NATIVA.md)** | 🐧 Native MVM: the engine as a Linux `.so`, C API (`lm_compile_json`), WASM vs native trade-offs and the two differences that break a port |
 | **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** | Consolidated benchmarks (3,407 calls/sec) |
@@ -441,7 +441,7 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | **[implementations/hermes-plugins/](implementations/hermes-plugins/)** | Plugin source (lumen-shm-bridge) |
 | **[examples/](examples/)** | Runnable demos with bilingual READMEs |
 | **[implementations/mcp-servers/](implementations/mcp-servers/)** | MCP server implementations |
-| **[implementations/mcp-servers/docs/TOOLS_GUIDE.md](implementations/mcp-servers/docs/TOOLS_GUIDE.md)** | 120 tool reference with schemas |
+| **[implementations/mcp-servers/docs/TOOLS_GUIDE.md](implementations/mcp-servers/docs/TOOLS_GUIDE.md)** | Tool reference with schemas |
 | **[implementations/mcp-servers/pdb/m_light.py](implementations/mcp-servers/pdb/m_light.py)** | M-Light: MUMPS evaluator for PDB |
 | **[docs/ROADMAP_MLIGHT.md](docs/ROADMAP_MLIGHT.md)** | M-Light MSM Compatibility Roadmap |
 | **[docs/lumen_thinking_usage.md](docs/lumen_thinking_usage.md)** | Thinking server usage guide |
