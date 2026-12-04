@@ -51,12 +51,13 @@ fn un_barco_de_la_flota_se_acepta() {
 
     let armador = Identidad::generar();
     let raiz = armador.clave_publica_hex();
+    let raiz_ml = armador.clave_publica_ml_dsa_hex();
     let barco = Identidad::generar();
     let cert = CertificadoFlota::emitir(&armador, "ARMADOR", "BARCO-A", &barco.clave_publica_hex()).expect("cert");
 
     let msgs = preparar("BARCO-A", &barco, 5, Some(&cert));
     let mut host = MemoryHost::default();
-    let r = hechos_wire::recibir_hechos_de_flota(&mut host, &msgs, &raiz, 100, false);
+    let r = hechos_wire::recibir_hechos_de_flota_completa(&mut host, &msgs, &raiz, Some(&raiz_ml), 100, false);
 
     let guardados = hechos_store::leer_serie_de_rama(&host, "BARCO-A", "gps", "inst-A").len();
     println!("[{}] barco de la flota -> aceptados={} rechazados={} guardados={}",
@@ -70,11 +71,12 @@ fn sin_certificado_se_rechaza_todo() {
     // ESTE es el agujero: una clave válida pero sin pertenencia probada.
     let armador = Identidad::generar();
     let raiz = armador.clave_publica_hex();
+    let raiz_ml = armador.clave_publica_ml_dsa_hex();
     let impostor = Identidad::generar();
 
     let msgs = preparar("BARCO-X", &impostor, 5, None);
     let mut host = MemoryHost::default();
-    let r = hechos_wire::recibir_hechos_de_flota(&mut host, &msgs, &raiz, 100, false);
+    let r = hechos_wire::recibir_hechos_de_flota_completa(&mut host, &msgs, &raiz, Some(&raiz_ml), 100, false);
 
     let guardados = hechos_store::leer_serie_de_rama(&host, "BARCO-X", "gps", "inst-A").len();
     println!("[{}] clave valida SIN certificado -> aceptados={} guardados={} motivo={:?}",
@@ -88,6 +90,7 @@ fn sin_certificado_se_rechaza_todo() {
 fn un_certificado_de_otra_flota_se_rechaza() {
     let armador = Identidad::generar();
     let raiz = armador.clave_publica_hex();
+    let raiz_ml = armador.clave_publica_ml_dsa_hex();
     let otro_armador = Identidad::generar();
     let barco = Identidad::generar();
 
@@ -96,7 +99,7 @@ fn un_certificado_de_otra_flota_se_rechaza() {
 
     let msgs = preparar("BARCO-A", &barco, 5, Some(&cert_ajeno));
     let mut host = MemoryHost::default();
-    let r = hechos_wire::recibir_hechos_de_flota(&mut host, &msgs, &raiz, 100, false);
+    let r = hechos_wire::recibir_hechos_de_flota_completa(&mut host, &msgs, &raiz, Some(&raiz_ml), 100, false);
 
     println!();
     println!("[{}] certificado de OTRA flota -> aceptados={} rechazados={}",
@@ -110,6 +113,7 @@ fn un_barco_no_puede_firmar_a_nombre_de_otro() {
     // certificada, pero firma hechos a nombre de otro barco.
     let armador = Identidad::generar();
     let raiz = armador.clave_publica_hex();
+    let raiz_ml = armador.clave_publica_ml_dsa_hex();
     let barco_a = Identidad::generar();
 
     // Certificado de BARCO-A, pero los hechos dicen BARCO-B.
@@ -117,7 +121,7 @@ fn un_barco_no_puede_firmar_a_nombre_de_otro() {
     let msgs = preparar("BARCO-B", &barco_a, 5, Some(&cert));
 
     let mut host = MemoryHost::default();
-    let r = hechos_wire::recibir_hechos_de_flota(&mut host, &msgs, &raiz, 100, false);
+    let r = hechos_wire::recibir_hechos_de_flota_completa(&mut host, &msgs, &raiz, Some(&raiz_ml), 100, false);
 
     println!();
     println!("[{}] certificado de A, hechos de B -> aceptados={} rechazados={}",

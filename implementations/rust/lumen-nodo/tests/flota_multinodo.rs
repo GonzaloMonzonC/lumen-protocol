@@ -61,6 +61,7 @@ fn cinco_barcos_replican_al_mismo_hub_a_la_vez() {
     // ══ El armador certifica a todos sus barcos ══
     let raiz = Identidad::generar();
     let raiz_pub = raiz.clave_publica_hex();
+    let raiz_ml = raiz.clave_publica_ml_dsa_hex();
 
     let mut barcos: Vec<(String, Identidad, CertificadoFlota, Vec<Hecho>)> = Vec::new();
     for i in 0..BARCOS {
@@ -86,6 +87,7 @@ fn cinco_barcos_replican_al_mismo_hub_a_la_vez() {
     let (tx_addr, rx_addr) = mpsc::channel::<String>();
     let (tx_res, rx_res) = mpsc::channel::<Vec<(String, usize)>>();
     let raiz_pub_hilo = raiz_pub.clone();
+    let raiz_ml_hilo = raiz_ml.clone();
     let certs: Vec<(String, CertificadoFlota)> = barcos
         .iter()
         .map(|(n, _, c, _)| (n.clone(), c.clone()))
@@ -143,8 +145,8 @@ fn cinco_barcos_replican_al_mismo_hub_a_la_vez() {
                     if h.seq != 0 { continue; }
                     let nodo = &h.nodo;
                     if let Some((_, cert)) = certs.iter().find(|(n, _)| n == nodo) {
-                        let _ = hechos_wire::verificar_serie_de_flota(
-                            &[h.clone()], cert, &raiz_pub_hilo, 1);
+                        let _ = hechos_wire::verificar_serie_de_flota_completa(
+                            &[h.clone()], cert, &raiz_pub_hilo, Some(&raiz_ml_hilo), 1);
                     }
                 }
             }
@@ -236,8 +238,8 @@ fn cinco_barcos_replican_al_mismo_hub_a_la_vez() {
     assert_eq!(rechazados, 0, "ningun barco legitimo debe rechazarse");
 
     // ══ El intruso intenta colarse ══
-    let r_intruso = hechos_wire::verificar_serie_de_flota(
-        &serie_intrusa, &cert_intruso, &raiz_pub, BLOQUE as usize);
+    let r_intruso = hechos_wire::verificar_serie_de_flota_completa(
+        &serie_intrusa, &cert_intruso, &raiz_pub, Some(&raiz_ml), BLOQUE as usize);
     let detalle_intruso = r_intruso.as_ref().err().map(|e| e.chars().take(35).collect::<String>());
     println!("[{}] el intruso de otra flota se rechaza -> {:?}",
         if r_intruso.is_err() { "OK  " } else { "FALLO" }, detalle_intruso);

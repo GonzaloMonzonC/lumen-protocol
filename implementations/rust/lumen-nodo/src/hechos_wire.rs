@@ -515,9 +515,28 @@ pub fn verificar_serie_de_flota(
     raiz_clave_publica_hex: &str,
     bloque: usize,
 ) -> Result<usize, String> {
+    // Compatibilidad: sin raiz ML-DSA solo se aceptan certificados v1.
+    // Un certificado v2 se rechaza (no hay downgrade silencioso).
+    verificar_serie_de_flota_completa(
+        serie,
+        certificado,
+        raiz_clave_publica_hex,
+        None,
+        bloque,
+    )
+}
+
+/// Verificación completa con raíz ML-DSA: obligatoria para certificados v2.
+pub fn verificar_serie_de_flota_completa(
+    serie: &[Hecho],
+    certificado: &crate::identidad::CertificadoFlota,
+    raiz_clave_publica_hex: &str,
+    raiz_ml_dsa_hex: Option<&str>,
+    bloque: usize,
+) -> Result<usize, String> {
     // ── Paso 1: ¿es un barco de mi flota? ──
     certificado
-        .verificar_con_raiz(raiz_clave_publica_hex)
+        .verificar_con_raiz_completa(raiz_clave_publica_hex, raiz_ml_dsa_hex)
         .map_err(|e| format!("el barco no pertenece a la flota: {e:?}"))?;
 
     // ── Paso 2: la serie es coherente ──
@@ -705,6 +724,25 @@ pub fn recibir_hechos_de_flota<H: Host>(
     bloque: usize,
     perfil_firma_por_hecho: bool,
 ) -> ResumenRecepcion {
+    recibir_hechos_de_flota_completa(
+        host,
+        mensajes,
+        raiz_clave_publica_hex,
+        None,
+        bloque,
+        perfil_firma_por_hecho,
+    )
+}
+
+/// Variante completa: exige también la firma ML-DSA de la raíz en certificados v2.
+pub fn recibir_hechos_de_flota_completa<H: Host>(
+    host: &mut H,
+    mensajes: &[DdpMessage],
+    raiz_clave_publica_hex: &str,
+    raiz_ml_dsa_hex: Option<&str>,
+    bloque: usize,
+    perfil_firma_por_hecho: bool,
+) -> ResumenRecepcion {
     let mut r = ResumenRecepcion::default();
 
     // ── 1. El certificado, obligatorio ──
@@ -716,7 +754,7 @@ pub fn recibir_hechos_de_flota<H: Host>(
     };
 
     // ── 2. ¿Es de esta flota? ──
-    if let Err(e) = cert.verificar_con_raiz(raiz_clave_publica_hex) {
+    if let Err(e) = cert.verificar_con_raiz_completa(raiz_clave_publica_hex, raiz_ml_dsa_hex) {
         r.rechazados = hechos.len().max(1);
         r.primer_motivo = Some(format!("certificado no valido contra la raiz: {e:?}"));
         return r;

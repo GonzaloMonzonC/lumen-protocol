@@ -65,6 +65,7 @@ fn solo_se_aceptan_bitacoras_de_la_flota() {
     // ══ El armador y su raíz ══
     let raiz_armador = Identidad::generar();
     let raiz_pub = raiz_armador.clave_publica_hex();
+    let raiz_ml = raiz_armador.clave_publica_ml_dsa_hex();
     let armador = "Naviera Ejemplo";
 
     // ══ Barcos de la flota ══
@@ -85,7 +86,7 @@ fn solo_se_aceptan_bitacoras_de_la_flota() {
     let serie_a = serie_firmada("BARCO-A", &barco_a, MUESTRAS);
 
     // ══ 1. Un barco de mi flota: se acepta ══
-    let r1 = hechos_wire::verificar_serie_de_flota(&serie_a, &cert_a, &raiz_pub, BLOQUE as usize);
+    let r1 = hechos_wire::verificar_serie_de_flota_completa(&serie_a, &cert_a, &raiz_pub, Some(&raiz_ml), BLOQUE as usize);
     println!("[{}] barco de MI flota -> bitacora aceptada ({} sellos)",
         marca(r1.is_ok()), r1.as_ref().copied().unwrap_or(0));
     assert!(r1.is_ok(), "un barco de la flota debe aceptarse: {:?}", r1.err());
@@ -93,8 +94,8 @@ fn solo_se_aceptan_bitacoras_de_la_flota() {
 
     // ══ 2. Un barco de OTRA flota: se rechaza aunque firme bien ══
     let serie_ajena = serie_firmada("BARCO-X", &barco_ajeno, MUESTRAS);
-    let r2 = hechos_wire::verificar_serie_de_flota(
-        &serie_ajena, &cert_ajeno, &raiz_pub, BLOQUE as usize);
+    let r2 = hechos_wire::verificar_serie_de_flota_completa(
+        &serie_ajena, &cert_ajeno, &raiz_pub, Some(&raiz_ml), BLOQUE as usize);
     println!("[{}] barco de OTRA flota -> rechazado: {}",
         marca(r2.is_err()), r2.as_ref().err().map(|e| e.chars().take(45).collect::<String>()).unwrap_or_default());
     assert!(r2.is_err(), "un barco de otra flota NO debe aceptarse");
@@ -103,8 +104,8 @@ fn solo_se_aceptan_bitacoras_de_la_flota() {
     let impostor = Identidad::generar();
     let serie_impostor = serie_firmada("BARCO-Z", &impostor, MUESTRAS);
     // El impostor presenta el certificado de A, pero la firma no es de A.
-    let r3 = hechos_wire::verificar_serie_de_flota(
-        &serie_impostor, &cert_a, &raiz_pub, BLOQUE as usize);
+    let r3 = hechos_wire::verificar_serie_de_flota_completa(
+        &serie_impostor, &cert_a, &raiz_pub, Some(&raiz_ml), BLOQUE as usize);
     println!("[{}] impostor con certificado prestado -> rechazado: {}",
         marca(r3.is_err()), r3.as_ref().err().map(|e| e.chars().take(45).collect::<String>()).unwrap_or_default());
     assert!(r3.is_err(), "un impostor NO debe colarse con el certificado de otro");
@@ -112,8 +113,8 @@ fn solo_se_aceptan_bitacoras_de_la_flota() {
     // ══ 4. Certificado manipulado: cambiar el nombre del barco ══
     let mut cert_manipulado = cert_a.clone();
     cert_manipulado.barco = "BARCO-B".into();
-    let r4 = hechos_wire::verificar_serie_de_flota(
-        &serie_a, &cert_manipulado, &raiz_pub, BLOQUE as usize);
+    let r4 = hechos_wire::verificar_serie_de_flota_completa(
+        &serie_a, &cert_manipulado, &raiz_pub, Some(&raiz_ml), BLOQUE as usize);
     println!("[{}] certificado con el nombre cambiado -> rechazado: {}",
         marca(r4.is_err()), r4.as_ref().err().map(|e| e.chars().take(45).collect::<String>()).unwrap_or_default());
     assert!(r4.is_err(), "un certificado manipulado NO debe valer");
@@ -122,8 +123,8 @@ fn solo_se_aceptan_bitacoras_de_la_flota() {
     // BARCO-B tiene certificado valido, pero firma hechos diciendo ser BARCO-A.
     // Sin la comprobacion de nodo==certificado.barco, esto pasaria.
     let serie_suplantacion = serie_firmada("BARCO-A", &barco_b, MUESTRAS);
-    let r5 = hechos_wire::verificar_serie_de_flota(
-        &serie_suplantacion, &cert_b, &raiz_pub, BLOQUE as usize);
+    let r5 = hechos_wire::verificar_serie_de_flota_completa(
+        &serie_suplantacion, &cert_b, &raiz_pub, Some(&raiz_ml), BLOQUE as usize);
     println!("[{}] barco de la flota suplantando a otro -> rechazado: {}",
         marca(r5.is_err()), r5.as_ref().err().map(|e| e.chars().take(60).collect::<String>()).unwrap_or_default());
     assert!(r5.is_err(), "un barco NO debe poder firmar a nombre de otro");
@@ -137,6 +138,7 @@ fn la_bitacora_verificada_se_guarda_en_el_hub() {
     // ANTES de guardar. Si no pertenece a la flota, no se guarda nada.
     let raiz = Identidad::generar();
     let raiz_pub = raiz.clave_publica_hex();
+    let raiz_ml = raiz.clave_publica_ml_dsa_hex();
     let barco = Identidad::generar();
     let cert = CertificadoFlota::emitir(&raiz, "Armador", "BARCO-A", &barco.clave_publica_hex()).unwrap();
 
@@ -155,8 +157,8 @@ fn la_bitacora_verificada_se_guarda_en_el_hub() {
     let leidos = hechos_store::leer_serie(&host_barco, "BARCO-A", "gps");
 
     // El hub PRIEDE la serie y verifica la flota.
-    let verificacion = hechos_wire::verificar_serie_de_flota(
-        &leidos, &cert, &raiz_pub, BLOQUE as usize);
+    let verificacion = hechos_wire::verificar_serie_de_flota_completa(
+        &leidos, &cert, &raiz_pub, Some(&raiz_ml), BLOQUE as usize);
     println!();
     println!("  verificacion de flota antes de guardar: {:?}", verificacion.as_ref().map(|n| format!("{n} sellos")));
     assert!(verificacion.is_ok());

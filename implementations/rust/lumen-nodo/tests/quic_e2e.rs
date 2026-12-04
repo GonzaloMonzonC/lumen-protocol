@@ -62,6 +62,7 @@ fn el_barco_manda_su_bitacora_por_quic_y_el_hub_la_verifica() {
     // ══ El armador y los barcos ══
     let raiz = Identidad::generar();
     let raiz_pub = raiz.clave_publica_hex();
+    let raiz_ml = raiz.clave_publica_ml_dsa_hex();
     let barco = Identidad::generar();
     let cert_barco =
         CertificadoFlota::emitir(&raiz, "Armador", "BARCO-A", &barco.clave_publica_hex())
@@ -75,6 +76,7 @@ fn el_barco_manda_su_bitacora_por_quic_y_el_hub_la_verifica() {
     let (tx_res, rx_res) = mpsc::channel::<Result<(usize, usize), String>>();
 
     let raiz_pub_hilo = raiz_pub.clone();
+    let raiz_ml_hilo = raiz_ml.clone();
     let cert_hilo = cert_barco.clone();
     let clave_barco_hilo = barco.clave_publica();
 
@@ -160,8 +162,8 @@ fn el_barco_manda_su_bitacora_por_quic_y_el_hub_la_verifica() {
 
         // La verificacion de flota, sobre lo guardado.
         let serie = hechos_store::leer_serie(&host, "BARCO-A", "gps");
-        let flota = hechos_wire::verificar_serie_de_flota(
-            &serie, &cert_hilo, &raiz_pub_hilo, BLOQUE as usize);
+        let flota = hechos_wire::verificar_serie_de_flota_completa(
+            &serie, &cert_hilo, &raiz_pub_hilo, Some(&raiz_ml_hilo), BLOQUE as usize);
 
         match flota {
             Ok(n) => {
