@@ -195,7 +195,7 @@ pub fn procesar<D: Destino + crate::cadena::EstadoCadena>(
             let resultado = if msg.body.first() == Some(&b'^') {
                 aplicar_payload_con(&msg.body, destino, encadenar, firmante, registro, perfil_raiz, perfil_raiz_ml, log)
             } else {
-                aplicar_muestra_recibida(&msg.body, destino, registro, perfil_raiz, perfil_raiz_ml, log)
+                aplicar_muestra_recibida(&msg.body, destino, firmante, registro, perfil_raiz, perfil_raiz_ml, log)
             };
 
             match resultado {
@@ -236,6 +236,7 @@ pub fn procesar<D: Destino + crate::cadena::EstadoCadena>(
 fn aplicar_muestra_recibida<D: Destino + crate::cadena::EstadoCadena>(
     body: &[u8],
     destino: &mut D,
+    firmante: Option<&crate::identidad::Identidad>,
     registro: Option<&dyn crate::entrada::RegistroFlota>,
     perfil_raiz: Option<&str>,
     perfil_raiz_ml: Option<&str>,
@@ -302,6 +303,38 @@ fn aplicar_muestra_recibida<D: Destino + crate::cadena::EstadoCadena>(
     destino
         .set(ns, &subs, resto)
         .map_err(ErrorAplicar::Host)?;
+
+    // ── Sello de bloque en el nodo receptor ──────────────────────
+    // El hub firma el sello del bloque con su identidad (Ed25519 + ML-DSA).
+    // Así la telemetría de flota también queda sellada por bloque; las
+    // muestras conservan la firma Ed25519 del barco.
+    if numero % crate::cadena::MUESTRAS_POR_BLOQUE == 0 {
+        if let Some(id) = firmante {
+            if let Ok((serie, _)) = crate::cadena::Serie::desde_subs(ns, &subs) {
+                let bloque = crate::cadena::bloque_de(numero);
+                if let Some(hashes) = destino.hashes_del_bloque(&serie, bloque) {
+                    let sello = crate::cadena::sello_bloque("", &hashes);
+                    let msg = crate::cadena::SelloFirmado::mensaje_canonico_v2(
+                        ns,
+                        &serie.etiqueta(),
+                        bloque,
+                        &sello,
+                    );
+                    let sf = crate::cadena::SelloFirmado {
+                        bloque,
+                        sello,
+                        firma: id.firmar_hex(&msg),
+                        firma_ml_dsa: Some(id.firmar_ml_dsa_hex(&msg)),
+                    };
+                    destino
+                        .guardar_sello(&serie, &sf)
+                        .map_err(|e| ErrorAplicar::Host(format!("guardar sello: {e}")))?;
+                    log(&format!("sello de bloque {bloque} guardado (v2 ML-DSA)"));
+                }
+            }
+        }
+    }
+
     Ok(Aplicado {
         ns: ns.to_string(),
         subs,

@@ -193,6 +193,48 @@ impl crate::cadena::EstadoCadena for DestinoMvm {
         Ok(())
     }
 
+    fn hashes_del_bloque(
+        &self,
+        serie: &crate::cadena::Serie,
+        bloque: u64,
+    ) -> Option<Vec<String>> {
+        let primero = bloque
+            .checked_sub(1)?
+            .checked_mul(crate::cadena::MUESTRAS_POR_BLOQUE)?
+            .checked_add(1)?;
+        let mut hashes = Vec::with_capacity(crate::cadena::MUESTRAS_POR_BLOQUE as usize);
+        for n in primero..primero + crate::cadena::MUESTRAS_POR_BLOQUE {
+            let mut subs = serie.clave.clone();
+            subs.push(n.to_string());
+            let texto = self.leer(&serie.ns, &subs)?;
+            let hash = match crate::cadena::MuestraFirmada::desde_texto(&texto) {
+                Some(mf) => mf.cadena.hash,
+                None => crate::cadena::MuestraEncadenada::desde_texto(&texto)?.hash,
+            };
+            hashes.push(hash);
+        }
+        Some(hashes)
+    }
+
+    fn guardar_sello(
+        &mut self,
+        serie: &crate::cadena::Serie,
+        sello: &crate::cadena::SelloFirmado,
+    ) -> Result<(), String> {
+        let subs = vec![
+            serie.ns.clone(),
+            serie.clave.join("/"),
+            "sello".to_string(),
+            sello.bloque.to_string(),
+        ];
+        self.set(
+            crate::cadena::NS_CADENA,
+            &subs,
+            &sello.a_texto(),
+        )?;
+        Ok(())
+    }
+
     fn aplicar_frame(
         &mut self,
         w: &crate::aplicar::Escritura,
@@ -680,6 +722,62 @@ mod tests {
         );
         drop(por_lmdb);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sello_v2_se_guarda_y_verifica_en_pdb() {
+        use crate::cadena::EstadoCadena;
+        let dir = std::env::temp_dir().join(format!("lumen-nodo-sello-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("s.db").to_string_lossy().to_string();
+        let mut d = DestinoMvm::abrir_sqlite(&ruta, false).expect("abrir");
+        let serie = crate::cadena::Serie {
+            ns: "FLOTA".into(),
+            clave: vec!["B1".into(), "lat".into()],
+        };
+        let hash = "a".repeat(64);
+        let firma = "b".repeat(128);
+        for n in 1..=crate::cadena::MUESTRAS_POR_BLOQUE {
+            let mut subs = serie.clave.clone();
+            subs.push(n.to_string());
+            d.set("FLOTA", &subs, &format!("41.1||{hash}|{firma}"))
+                .expect("muestra");
+        }
+        let hashes = d.hashes_del_bloque(&serie, 1).expect("hashes del bloque");
+        assert_eq!(hashes.len(), crate::cadena::MUESTRAS_POR_BLOQUE as usize);
+        let sello = crate::cadena::sello_bloque("", &hashes);
+        let id = crate::identidad::Identidad::generar();
+        let msg =
+            crate::cadena::SelloFirmado::mensaje_canonico_v2("FLOTA", "B1/lat", 1, &sello);
+        let sf = crate::cadena::SelloFirmado {
+            bloque: 1,
+            sello,
+            firma: id.firmar_hex(&msg),
+            firma_ml_dsa: Some(id.firmar_ml_dsa_hex(&msg)),
+        };
+        d.guardar_sello(&serie, &sf).expect("guardar sello");
+        let leido = d
+            .leer(
+                crate::cadena::NS_CADENA,
+                &[
+                    "FLOTA".into(),
+                    "B1/lat".into(),
+                    "sello".into(),
+                    "1".into(),
+                ],
+            )
+            .expect("leer sello");
+        let releido = crate::cadena::SelloFirmado::desde_texto(&leido).expect("parsear sello");
+        assert!(releido
+            .verificar_completa(
+                &id.clave_publica_hex(),
+                Some(&id.clave_publica_ml_dsa_hex()),
+                "FLOTA",
+                "B1/lat",
+            )
+            .is_ok());
+        drop(d);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
