@@ -34,7 +34,18 @@ def main() -> None:
 
     assert na.net_verify("A", nonce, "no-es-fecha", ahora=ahora) is False
     assert na.net_verify("A", "0" * 16, ts, ahora=ahora) is False
-    print("net_verify: frescura/replay OK")
+
+    # Replay exacto dentro de la ventana: la caché debe rechazarlo.
+    ts_r = _ts(ahora + timedelta(seconds=1))
+    nonce_r = _nonce("REPLAY", ts_r)
+    assert na.net_verify("REPLAY", nonce_r, ts_r, ahora=ahora) is True
+    assert na.net_verify("REPLAY", nonce_r, ts_r, ahora=ahora) is False, "replay inmediato debe rechazarse"
+
+    # Un nonce inválido no debe envenenar la caché.
+    ts_c = _ts(ahora + timedelta(seconds=2))
+    assert na.net_verify("CACHE", "0" * 16, ts_c, ahora=ahora) is False
+    assert na.net_verify("CACHE", _nonce("CACHE", ts_c), ts_c, ahora=ahora) is True
+    print("net_verify: frescura + replay cache OK")
 
 
 if __name__ == "__main__":

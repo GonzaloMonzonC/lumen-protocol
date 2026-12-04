@@ -22,7 +22,8 @@ Autor: Hermes + CadencesLab
 Licencia: MIT (lumen-protocol)
 """
 
-import sys, os, time, hashlib, hmac
+import sys, os, time, hashlib, hmac, threading
+from collections import OrderedDict
 import _paths  # rutas repo-relativas
 from datetime import datetime, timezone, timedelta
 
@@ -92,15 +93,43 @@ def _clock_skew():
     return max(0, n)
 
 
-def net_verify(agent_id, nonce, ts, ahora=None, ventana_segundos=None):
-    """Verificar nonce HMAC y **frescura** del timestamp.
+# ── Caché de nonces ya usados ─────────────────────────────────────
+# La ventana de `ts` sola no impide reenviar el mismo mensaje dentro de los
+# 300 s. Esta caché lo rechaza en la segunda verificación. Es local al proceso:
+# si hay varios workers, cada uno debe tener su propia caché (o compartirla).
+_NONCES_USADOS: "OrderedDict[tuple, float]" = OrderedDict()
+_NONCES_LOCK = threading.Lock()
+
+
+def _nonce_cache_max():
+    try:
+        return max(1, int(os.environ.get("PDB_NET_NONCE_CACHE_MAX", "10000")))
+    except ValueError:
+        return 10000
+
+
+def _nonce_cache_prune(ahora_mono: float, ventana: int):
+    limite = ahora_mono - max(0, ventana + _clock_skew())
+    while _NONCES_USADOS:
+        clave, visto = next(iter(_NONCES_USADOS.items()))
+        if visto >= limite:
+            break
+        _NONCES_USADOS.popitem(last=False)
+
+
+def net_verify(agent_id, nonce, ts, ahora=None, ventana_segundos=None, usar_cache=True):
+    """Verificar nonce HMAC, frescura del timestamp y que no se haya usado ya.
 
     Sin la comprobacion de `ts`, un mensaje firmado valido se podia reenviar
     indefinidamente. Ahora:
       - `ts` debe ser ISO-8601 parseable;
       - no puede ser anterior a `ventana_segundos` (por defecto 300 s);
-      - no puede estar mas de `_clock_skew()` en el futuro.
+      - no puede estar mas de `_clock_skew()` en el futuro;
+      - el par `(agente, ts, nonce)` no puede haberse aceptado antes.
     Despues se compara el HMAC en tiempo constante.
+
+    La caché se consulta **después** del HMAC para que un nonce inválido no
+    pueda envenenarla. `usar_cache=False` existe solo para pruebas concretas.
     """
     if not NET_SECRET:
         return False   # sin clave no se puede verificar: rechazar, no aceptar
@@ -123,7 +152,21 @@ def net_verify(agent_id, nonce, ts, ahora=None, ventana_segundos=None):
 
     msg = f"{agent_id}:{ts}:{NET_SECRET}"
     expected = hmac.new(NET_SECRET.encode(), msg.encode(), hashlib.sha256).hexdigest()[:16]
-    return hmac.compare_digest(expected, nonce)
+    if not hmac.compare_digest(expected, nonce):
+        return False
+
+    if not usar_cache:
+        return True
+    clave = (agent_id, ts, nonce)
+    ahora_mono = time.monotonic()
+    with _NONCES_LOCK:
+        _nonce_cache_prune(ahora_mono, ventana)
+        if clave in _NONCES_USADOS:
+            return False
+        _NONCES_USADOS[clave] = ahora_mono
+        while len(_NONCES_USADOS) > _nonce_cache_max():
+            _NONCES_USADOS.popitem(last=False)
+    return True
 
 # ── Heartbeat Monitor ─────────────────────────────────────────────
 
