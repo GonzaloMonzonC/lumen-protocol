@@ -419,6 +419,17 @@ pub fn verificar_bloques(
     verificar_solo_bloques(serie, bloque, clave_publica)
 }
 
+/// Variante con ML-DSA: exige y verifica también la firma ML del sello.
+pub fn verificar_bloques_con_ml(
+    serie: &[Hecho],
+    bloque: usize,
+    clave_publica: &[u8],
+    clave_ml_dsa: &str,
+) -> Result<usize, String> {
+    verificar_serie(serie)?;
+    verificar_solo_bloques_con_ml(serie, bloque, clave_publica, clave_ml_dsa)
+}
+
 /// Verifica SOLO los sellos de bloque, sin comprobar la cadena de hashes.
 ///
 /// Se separa de [`verificar_bloques`] para poder probar las dos defensas por
@@ -428,6 +439,25 @@ pub fn verificar_solo_bloques(
     serie: &[Hecho],
     bloque: usize,
     clave_publica: &[u8],
+) -> Result<usize, String> {
+    verificar_solo_bloques_base(serie, bloque, clave_publica, None)
+}
+
+/// Variante que exige la firma ML-DSA-65 del sello de bloque.
+pub fn verificar_solo_bloques_con_ml(
+    serie: &[Hecho],
+    bloque: usize,
+    clave_publica: &[u8],
+    clave_ml_dsa: &str,
+) -> Result<usize, String> {
+    verificar_solo_bloques_base(serie, bloque, clave_publica, Some(clave_ml_dsa))
+}
+
+fn verificar_solo_bloques_base(
+    serie: &[Hecho],
+    bloque: usize,
+    clave_publica: &[u8],
+    clave_ml_dsa: Option<&str>,
 ) -> Result<usize, String> {
     if bloque == 0 {
         return Err("tamaño de bloque 0".into());
@@ -447,12 +477,32 @@ pub fn verificar_solo_bloques(
 
         // La ultima muestra del bloque debe llevar firma y validar el sello.
         let ultima = trozo.last().unwrap();
+        let firma_ml = ultima.firma_ml_dsa.as_deref();
         if ultima.firma.is_some() {
-            let esperado = crate::cadena::SelloFirmado::mensaje_canonico(
-                NS_BLOQUES, &ultima.serie, (inicio / bloque) as u64, &sello,
-            );
+            let esperado = if firma_ml.is_some() {
+                crate::cadena::SelloFirmado::mensaje_canonico_v2(
+                    NS_BLOQUES, &ultima.serie, (inicio / bloque) as u64, &sello,
+                )
+            } else {
+                crate::cadena::SelloFirmado::mensaje_canonico(
+                    NS_BLOQUES, &ultima.serie, (inicio / bloque) as u64, &sello,
+                )
+            };
             crate::identidad::verificar(clave_publica, &esperado, &ultima.firma.unwrap())
                 .map_err(|e| format!("sello del bloque {} no valida: {e:?}", inicio / bloque))?;
+            if let Some(clave_ml) = clave_ml_dsa {
+                let Some(firma_ml) = firma_ml else {
+                    return Err(format!(
+                        "sello del bloque {} sin firma ML-DSA (se exige ML)",
+                        inicio / bloque
+                    ));
+                };
+                crate::identidad::verificar_ml_dsa_hex(clave_ml, &esperado, firma_ml)
+                    .map_err(|e| format!(
+                        "sello ML-DSA del bloque {} no valida: {e:?}",
+                        inicio / bloque
+                    ))?;
+            }
             bloques_ok += 1;
         }
 
@@ -483,10 +533,11 @@ pub fn firmar_bloque(serie: &mut [Hecho], bloque: usize, id: &Identidad) -> usiz
         let hashes: Vec<String> = serie[inicio..fin].iter().map(|h| h.hash()).collect();
         let sello = crate::cadena::sello_bloque(&sello_previo, &hashes);
         let ultima = &mut serie[fin - 1];
-        let msg = crate::cadena::SelloFirmado::mensaje_canonico(
+        let msg = crate::cadena::SelloFirmado::mensaje_canonico_v2(
             NS_BLOQUES, &ultima.serie, (inicio / bloque) as u64, &sello,
         );
         ultima.firma = Some(id.firmar(&msg));
+        ultima.firma_ml_dsa = Some(id.firmar_ml_dsa_hex(&msg));
         firmados += 1;
         sello_previo = sello;
         inicio = fin;
@@ -534,6 +585,44 @@ pub fn verificar_serie_de_flota_completa(
     raiz_ml_dsa_hex: Option<&str>,
     bloque: usize,
 ) -> Result<usize, String> {
+    verificar_serie_de_flota_base(
+        serie,
+        certificado,
+        raiz_clave_publica_hex,
+        raiz_ml_dsa_hex,
+        None,
+        bloque,
+    )
+}
+
+/// Variante que exige además la firma ML-DSA del sello de bloque
+/// (la clave ML del barco, normalmente leída de `^FLOTA`).
+pub fn verificar_serie_de_flota_con_ml(
+    serie: &[Hecho],
+    certificado: &crate::identidad::CertificadoFlota,
+    raiz_clave_publica_hex: &str,
+    raiz_ml_dsa_hex: Option<&str>,
+    barco_ml_dsa_hex: &str,
+    bloque: usize,
+) -> Result<usize, String> {
+    verificar_serie_de_flota_base(
+        serie,
+        certificado,
+        raiz_clave_publica_hex,
+        raiz_ml_dsa_hex,
+        Some(barco_ml_dsa_hex),
+        bloque,
+    )
+}
+
+fn verificar_serie_de_flota_base(
+    serie: &[Hecho],
+    certificado: &crate::identidad::CertificadoFlota,
+    raiz_clave_publica_hex: &str,
+    raiz_ml_dsa_hex: Option<&str>,
+    barco_ml_dsa_hex: Option<&str>,
+    bloque: usize,
+) -> Result<usize, String> {
     // ── Paso 1: ¿es un barco de mi flota? ──
     certificado
         .verificar_con_raiz_completa(raiz_clave_publica_hex, raiz_ml_dsa_hex)
@@ -558,7 +647,10 @@ pub fn verificar_serie_de_flota_completa(
     // ── Paso 4: los sellos, con la clave del certificado ──
     let clave = crate::identidad::hex_a_bytes_publico(&certificado.clave_barco)
         .map_err(|e| format!("clave del certificado invalida: {e:?}"))?;
-    verificar_solo_bloques(serie, bloque, &clave)
+    match barco_ml_dsa_hex {
+        Some(ml) => verificar_solo_bloques_con_ml(serie, bloque, &clave, ml),
+        None => verificar_solo_bloques(serie, bloque, &clave),
+    }
 }
 
 /// Recibe hechos de mensajes y los guarda si verifican.
@@ -1216,6 +1308,42 @@ mod tests {
         // valida el sello del bloque.
         let r = verificar_bloques(&serie, 100, &clave);
         assert!(r.is_err(), "manipular una muestra sin firma debe detectarse");
+    }
+
+    #[test]
+    fn el_sello_de_bloque_tiene_firma_ml_dsa_y_verifica() {
+        let id = Identidad::generar();
+        let mut serie: Vec<Hecho> = Vec::new();
+        let mut prev = String::new();
+        for i in 0..100u64 {
+            let h = hecho(i, &format!("lat=41.{i}"), &prev);
+            prev = h.hash();
+            serie.push(h);
+        }
+        assert_eq!(firmar_bloque(&mut serie, 100, &id), 1);
+        let sello = &serie[99];
+        assert!(sello.firma_ml_dsa.is_some(), "el sello debe llevar ML-DSA");
+        let texto = crate::hechos_store::a_texto(sello);
+        assert_eq!(texto.split('|').count(), 8, "v2 + firma ML");
+        let vuelta = crate::hechos_store::desde_texto("BARCO-A", "gps", 99, &texto)
+            .expect("ida y vuelta");
+        assert_eq!(vuelta.firma_ml_dsa, sello.firma_ml_dsa);
+        verificar_bloques_con_ml(
+            &serie,
+            100,
+            &id.clave_publica(),
+            &id.clave_publica_ml_dsa_hex(),
+        )
+        .expect("sello ML-DSA debe verificar");
+
+        serie[50].valor = "lat=0.0".into();
+        assert!(verificar_bloques_con_ml(
+            &serie,
+            100,
+            &id.clave_publica(),
+            &id.clave_publica_ml_dsa_hex(),
+        )
+        .is_err());
     }
 
     #[test]

@@ -57,7 +57,7 @@ pub fn a_texto(h: &Hecho) -> String {
         .firma
         .map(|f| f.iter().map(|b| format!("{b:02x}")).collect::<String>())
         .unwrap_or_default();
-    if h.version >= 3 {
+    let base = if h.version >= 3 {
         // v3 = v2 + tipo. Se escribe SIEMPRE (aunque sea el por defecto) para
         // que el formato sea uno solo y no haya sorpresas al releer.
         format!(
@@ -72,6 +72,10 @@ pub fn a_texto(h: &Hecho) -> String {
         )
     } else {
         format!("{}|{}|{}|{}|{}", h.valor, h.prev_hash, firma, h.ts, h.clave)
+    };
+    match &h.firma_ml_dsa {
+        Some(ml) => format!("{base}|{ml}"),
+        None => base,
     }
 }
 
@@ -81,7 +85,7 @@ pub fn a_texto(h: &Hecho) -> String {
 /// escritos antes del cambio se siguen leyendo sin migrar nada.
 pub fn desde_texto(nodo: &str, serie: &str, seq: u64, texto: &str) -> Option<Hecho> {
     let campos: Vec<&str> = texto.split('|').collect();
-    if campos.len() != 5 && campos.len() != 7 && campos.len() != 8 {
+    if campos.len() != 5 && campos.len() != 7 && campos.len() != 8 && campos.len() != 9 {
         return None;
     }
     let firma = if campos[2].is_empty() {
@@ -96,18 +100,65 @@ pub fn desde_texto(nodo: &str, serie: &str, seq: u64, texto: &str) -> Option<Hec
         }
         Some(f)
     };
-    let (version, instance_id, epoch, tipo) = if campos.len() == 8 {
+    let (version, instance_id, epoch, tipo, ml_idx) = if campos.len() == 9 {
         (
             3u8,
             campos[5].to_string(),
             campos[6].parse().ok()?,
             crate::replicacion::TipoHecho::desde_etiqueta(campos[7])
                 .unwrap_or(crate::replicacion::TipoHecho::Idempotente),
+            Some(8usize),
+        )
+    } else if campos.len() == 8
+        && campos[7].len() == crate::identidad::FIRMA_ML_DSA_LEN * 2
+        && campos[7].chars().all(|c| c.is_ascii_hexdigit())
+    {
+        // v2 + sello ML: 7 campos base + firma ML. No colisiona con v3, cuyo
+        // octavo campo es una etiqueta de tipo, no 6618 hex.
+        (
+            2u8,
+            campos[5].to_string(),
+            campos[6].parse().ok()?,
+            crate::replicacion::TipoHecho::Idempotente,
+            Some(7usize),
+        )
+    } else if campos.len() == 8 {
+        (
+            3u8,
+            campos[5].to_string(),
+            campos[6].parse().ok()?,
+            crate::replicacion::TipoHecho::desde_etiqueta(campos[7])
+                .unwrap_or(crate::replicacion::TipoHecho::Idempotente),
+            None,
         )
     } else if campos.len() == 7 {
-        (2u8, campos[5].to_string(), campos[6].parse().ok()?, crate::replicacion::TipoHecho::Idempotente)
+        (
+            2u8,
+            campos[5].to_string(),
+            campos[6].parse().ok()?,
+            crate::replicacion::TipoHecho::Idempotente,
+            None,
+        )
     } else {
-        (1u8, String::new(), 0u64, crate::replicacion::TipoHecho::Idempotente)
+        (
+            1u8,
+            String::new(),
+            0u64,
+            crate::replicacion::TipoHecho::Idempotente,
+            None,
+        )
+    };
+    let firma_ml_dsa = match ml_idx {
+        Some(i) => {
+            let ml = campos[i];
+            if ml.len() != crate::identidad::FIRMA_ML_DSA_LEN * 2
+                || !ml.chars().all(|c| c.is_ascii_hexdigit())
+            {
+                return None;
+            }
+            Some(ml.to_string())
+        }
+        None => None,
     };
     Some(Hecho {
         version,
@@ -121,7 +172,10 @@ pub fn desde_texto(nodo: &str, serie: &str, seq: u64, texto: &str) -> Option<Hec
         valor: campos[0].to_string(),
         prev_hash: campos[1].to_string(),
         ts: campos[3].parse().ok()?,
-        firma, ..Default::default() })
+        firma,
+        firma_ml_dsa,
+        ..Default::default()
+    })
 }
 
 /// Error de escritura en el almacén.

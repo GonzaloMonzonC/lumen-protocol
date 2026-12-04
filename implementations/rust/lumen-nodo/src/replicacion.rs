@@ -436,6 +436,8 @@ pub struct Hecho {
     pub ts: u64,
     /// Firma Ed25519 del contenido canónico. `None` si el perfil no firma.
     pub firma: Option<[u8; 64]>,
+    /// Firma ML-DSA-65 del sello de bloque (hex), si se firmó en v2.
+    pub firma_ml_dsa: Option<String>,
 }
 
 impl Default for Hecho {
@@ -458,6 +460,7 @@ impl Default for Hecho {
             tipo: TipoHecho::Idempotente,
             ts: 0,
             firma: None,
+            firma_ml_dsa: None,
         }
     }
 }
@@ -493,6 +496,7 @@ impl Hecho {
             tipo,
             ts,
             firma: None,
+            firma_ml_dsa: None,
         }
     }
 
@@ -521,6 +525,7 @@ impl Hecho {
             tipo: TipoHecho::Idempotente,
             ts,
             firma: None,
+            firma_ml_dsa: None,
         }
     }
 
@@ -551,6 +556,7 @@ impl Hecho {
             tipo: TipoHecho::Idempotente,
             ts,
             firma: None,
+            firma_ml_dsa: None,
         }
     }
 

@@ -290,5 +290,6 @@ perdedor_instancia={};perdedor_epoch={};perdedor_hash={};perdedor_valor={};crite
         // Sin firmar aqui: la firma la pone quien lo persiste, igual que con
         // cualquier otro hecho. Este modulo construye, no firma.
         firma: None,
+        firma_ml_dsa: None,
     }
 }
