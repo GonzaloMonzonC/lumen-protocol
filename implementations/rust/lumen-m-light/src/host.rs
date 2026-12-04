@@ -2104,7 +2104,7 @@ fn rag_query(host: &MemoryHost, args: &[Value]) -> String {
         .map(|v| v.as_string())
         .unwrap_or_default();
     if q.trim().is_empty() {
-        return "uso: $DEVICE(\"rag:query\",\"pregunta\",[ns],[k],[filtro])".to_string();
+        return "uso: $DEVICE(\"rag:query\",\"pregunta\",[ns],[k],[filtro],[min_score])".to_string();
     }
     let mut docs = rag_docs(host, &ns);
     let filtros: Vec<&str> = filtro.split('|').filter(|s| !s.trim().is_empty()).collect();
@@ -2134,21 +2134,66 @@ fn rag_query(host: &MemoryHost, args: &[Value]) -> String {
             q_set.push(t);
         }
     }
+    // ── 4-dic-2026: BM25 + normalización por consulta ────────────────────
+    //
+    // El scorer anterior era (f/len)·idf². Medido sobre el corpus real de
+    // Neferu (2318 docs, banco de 45 preguntas) tenía dos defectos:
+    //   · divide por la longitud del documento, así que un trozo de 98 chars
+    //     (las VOCES son el 55 % del corpus, media 98 chars) gana ~28x a un
+    //     capítulo de 2800 por la misma palabra;
+    //   · idf² amplifica sin saturación.
+    // BM25 (k1=1.2, b=0.75) con idf de Robertson/Sparck-Jones arregla ambos:
+    // satura la frecuencia y normaliza por |d|/avgdl. Además se divide por la
+    // masa idf de la consulta, de modo que el score queda en ~0..2 y un umbral
+    // significa lo mismo para consultas de distinta longitud.
+    // Medido: acierto@1 77 % → 87 %, separación dentro/fuera 1.75x → 1.99x.
+    const K1: f64 = 1.2;
+    const B: f64 = 0.75;
+    // 0.70 medido contra el banco de 45: mismas ajenas coladas que 0.85 (5/15),
+    // una legítima y un acierto MÁS, por solo +31 chars de coste medio. 0.85 se
+    // abstiene en consultas legítimas de varias palabras (cada doc cubre solo
+    // una parte de la consulta). Por encima de 0.90 empeora el acierto sin ganar
+    // abstención. El techo de abstención lo pone el corpus, no el umbral.
+    const MIN_SCORE_DEF: f64 = 0.70;
+    let avgdl = {
+        let total: f64 = tfs
+            .iter()
+            .map(|tf| tf.values().map(|v| *v as f64).sum::<f64>())
+            .sum();
+        (total / n).max(1.0)
+    };
+    let mut masa_q = 0.0f64;
+    for t in q_set.iter() {
+        if let Some(&d) = df.get(t) {
+            let d = d as f64;
+            masa_q += (1.0 + (n - d + 0.5) / (d + 0.5)).ln();
+        }
+    }
+    let masa_q = if masa_q > 0.0 { masa_q } else { 1.0 };
+    // Umbral de relevancia (5º argumento, opcional). 0.70 = el documento cubre
+    // ~70 % de la masa idf de la consulta. Con 0 se recupera el comportamiento
+    // antiguo (todo lo que case algo, sin abstención).
+    let min_score = args.get(4).map(|v| v.as_number()).unwrap_or(MIN_SCORE_DEF);
     let mut scored: Vec<(f64, usize)> = Vec::new();
     for (i, tf) in tfs.iter().enumerate() {
-        let len: u32 = tf.values().sum();
-        if len == 0 {
+        let len: f64 = tf.values().map(|v| *v as f64).sum();
+        if len == 0.0 {
             continue;
         }
         let mut score = 0.0f64;
         for t in q_set.iter() {
             if let Some(&f) = tf.get(t) {
-                let d = *df.get(t).unwrap_or(&1) as f64;
-                let idf = (1.0 + n / d).ln();
-                score += (f as f64 / len as f64) * idf * idf;
+                let f = f as f64;
+                let d = *df.get(t).unwrap_or(&0) as f64;
+                if d <= 0.0 {
+                    continue;
+                }
+                let idf = (1.0 + (n - d + 0.5) / (d + 0.5)).ln();
+                score += idf * (f * (K1 + 1.0)) / (f + K1 * (1.0 - B + B * len / avgdl));
             }
         }
-        if score > 0.0 {
+        let score = score / masa_q;
+        if score > 0.0 && score >= min_score {
             scored.push((score, i));
         }
     }
