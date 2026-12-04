@@ -180,6 +180,17 @@ fn main() -> ExitCode {
         return registrar_barco(&mut destino, &args);
     }
 
+    // ── Ciclo de vida de claves (necesitan la PDB abierta) ───────
+    if args.iter().any(|a| a == "--rotar-raiz") {
+        return rotar_raiz(&mut destino, &args);
+    }
+    if args.iter().any(|a| a == "--revocar-barco") {
+        return revocar_barco(&mut destino, &args, true);
+    }
+    if args.iter().any(|a| a == "--reactivar-barco") {
+        return revocar_barco(&mut destino, &args, false);
+    }
+
     // ── Modo envío: una escritura a otro nodo ────────────────────
     if let Some(addr) = destino_envio {
         let Some(carga_txt) = valor_posicional(&args) else {
@@ -744,6 +755,13 @@ fn registrar_barco(destino: &mut host_mvm::DestinoMvm, args: &[String]) -> ExitC
         return ExitCode::from(FALLO_ARRANQUE);
     }
 
+    // Un alta/renovación del barco lo deja activo; la revocación es explícita.
+    let _ = destino.set(
+        host_mvm::NS_FLOTA,
+        &[barco.clone(), "revocado".into()],
+        "0",
+    );
+
     if let Some(ml) = valor_de(args, "--ml-dsa") {
         let ml = ml.trim().to_string();
         if ml.len() != 3904 || !ml.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -764,6 +782,135 @@ fn registrar_barco(destino: &mut host_mvm::DestinoMvm, args: &[String]) -> ExitC
     println!("  barco:   {barco}");
     println!("  armador: {}", c.armador);
     println!("  clave:   {}", c.clave_barco);
+    ExitCode::from(OK)
+}
+
+/// Rotación de la raíz del armador: reemite todos los certificados v2 con una
+/// raíz nueva, conservando las claves de los barcos.
+fn rotar_raiz(destino: &mut host_mvm::DestinoMvm, args: &[String]) -> ExitCode {
+    use lumen_nodo_lib::destino::Destino;
+
+    let reg = host_mvm::registro_de_flota(destino.host());
+    let nuevo = identidad::Identidad::generar();
+    let armador_defecto = valor_de(args, "--armador").unwrap_or_else(|| "Armadora".into());
+    let mut reemitidos = 0usize;
+
+    for (barco, info) in reg.barcos() {
+        let armador = identidad::CertificadoFlota::desde_texto(&info.certificado)
+            .map(|c| c.armador)
+            .unwrap_or_else(|_| armador_defecto.clone());
+        let cert = match identidad::CertificadoFlota::emitir(
+            &nuevo,
+            &armador,
+            barco,
+            &info.clave,
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("no se pudo reemitir el certificado de '{barco}': {e}");
+                return ExitCode::from(FALLO_ARRANQUE);
+            }
+        };
+        if let Err(e) = destino.set(
+            host_mvm::NS_FLOTA,
+            &[barco.clone(), "certificado".into()],
+            &cert.a_texto(),
+        ) {
+            eprintln!("no se pudo guardar el certificado de '{barco}': {e}");
+            return ExitCode::from(FALLO_ARRANQUE);
+        }
+        reemitidos += 1;
+    }
+
+    println!("RAIZ DE ARMADOR ROTADA");
+    println!("clave_publica:        {}", nuevo.clave_publica_hex());
+    println!("clave_publica_ml_dsa: {}", nuevo.clave_publica_ml_dsa_hex());
+    println!("semilla:              {}", nuevo.semilla_hex());
+    println!("certificados reemitidos: {reemitidos}");
+    println!();
+    println!("  actualiza el perfil de los hubs:");
+    println!(
+        "  --set raiz_armador={} --set raiz_armador_ml_dsa={}",
+        nuevo.clave_publica_hex(),
+        nuevo.clave_publica_ml_dsa_hex()
+    );
+    println!("  la raiz anterior deja de valer: no hay downgrade.");
+    println!("  AVISO: la semilla de la raiz es SECRETA; guardala offline.");
+    ExitCode::from(OK)
+}
+
+fn ahora_epoch() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Revoca (`revocar=true`) o reactiva un barco en `^FLOTA`.
+fn revocar_barco(
+    destino: &mut host_mvm::DestinoMvm,
+    args: &[String],
+    revocar: bool,
+) -> ExitCode {
+    use lumen_nodo_lib::destino::Destino;
+
+    let Some(barco) = valor_de(args, "--barco") else {
+        eprintln!("--revocar-barco/--reactivar-barco necesita --barco <nombre>");
+        return ExitCode::from(FALLO_ARRANQUE);
+    };
+    if destino
+        .leer(host_mvm::NS_FLOTA, &[barco.clone(), "clave".into()])
+        .is_none()
+    {
+        eprintln!("el barco '{barco}' no esta en ^FLOTA");
+        return ExitCode::from(FALLO_ARRANQUE);
+    }
+
+    let valor = if revocar { "1" } else { "0" };
+    if let Err(e) = destino.set(
+        host_mvm::NS_FLOTA,
+        &[barco.clone(), "revocado".into()],
+        valor,
+    ) {
+        eprintln!("no se pudo escribir revocado: {e}");
+        return ExitCode::from(FALLO_ARRANQUE);
+    }
+    if revocar {
+        let _ = destino.set(
+            host_mvm::NS_FLOTA,
+            &[barco.clone(), "revocado_en".into()],
+            &ahora_epoch().to_string(),
+        );
+        if let Some(motivo) = valor_de(args, "--motivo") {
+            let _ = destino.set(
+                host_mvm::NS_FLOTA,
+                &[barco.clone(), "revocado_motivo".into()],
+                &motivo,
+            );
+        }
+    } else {
+        let _ = destino.set(
+            host_mvm::NS_FLOTA,
+            &[barco.clone(), "revocado_en".into()],
+            "",
+        );
+        let _ = destino.set(
+            host_mvm::NS_FLOTA,
+            &[barco.clone(), "revocado_motivo".into()],
+            "",
+        );
+    }
+
+    println!(
+        "{}: '{}'{}",
+        if revocar { "REVOCADO" } else { "REACTIVADO" },
+        barco,
+        if revocar {
+            " (dejara de autenticar en el proximo arranque/recarga)"
+        } else {
+            ""
+        }
+    );
     ExitCode::from(OK)
 }
 
@@ -1068,6 +1215,9 @@ fn imprimir_ayuda() {
   --almacen <ruta>        donde guarda el estado (fichero sqlite / dir lmdb)
   --set k=v               override de un campo del perfil (repetible)
   --registrar-barco       alta local en ^FLOTA: --barco <n> --clave-barco <hex> --certificado <linea> [--ml-dsa <hex>]
+  --rotar-raiz            reemite certificados v2 con una raiz nueva; requiere --almacen/--pdb
+  --revocar-barco         marca un barco como revocado: --barco <n> [--motivo <texto>]
+  --reactivar-barco       vuelve a activar un barco revocado: --barco <n>
   -h, --ayuda             esta ayuda
 
 Campos: mode role discovery transport identity sign auth storage pin peer_pubkey peer_ml_dsa peer_pubkeys peer_ml_dsas raiz_armador raiz_armador_ml_dsa shards lmdb_nosync listen interface grupo

@@ -565,6 +565,26 @@ pub fn registro_de_flota(host: &MemoryHost) -> RegistroPdb {
             .map(|v| v.as_string())
             .filter(|s| !s.trim().is_empty());
 
+        let revocado = host
+            .get(
+                NS_FLOTA,
+                &[
+                    Subscript::String(nombre.clone()),
+                    Subscript::String("revocado".into()),
+                ],
+            )
+            .ok()
+            .flatten()
+            .map(|v| v.as_string())
+            .map(|s| {
+                let s = s.trim().to_ascii_lowercase();
+                s == "1" || s == "true" || s == "si" || s == "sí"
+            })
+            .unwrap_or(false);
+        if revocado {
+            continue;
+        }
+
         if let (Some(clave), Some(cert)) = (clave, cert) {
             if !clave.trim().is_empty() && !cert.trim().is_empty() {
                 reg.barcos.insert(
@@ -776,6 +796,34 @@ mod tests {
                 "B1/lat",
             )
             .is_ok());
+        drop(d);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn barco_revocado_no_entra_en_el_registro() {
+        use crate::cadena::EstadoCadena;
+        use crate::destino::Destino;
+        let dir = std::env::temp_dir().join(format!("lumen-nodo-rev-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("rev.db").to_string_lossy().to_string();
+        let mut d = DestinoMvm::abrir_sqlite(&ruta, false).expect("abrir");
+        d.set(NS_FLOTA, &["B1".into(), "clave".into()], &"a".repeat(64))
+            .unwrap();
+        d.set(
+            NS_FLOTA,
+            &["B1".into(), "certificado".into()],
+            "LUMEN-FLOTA/v2|A|B1|clave|firma|ml",
+        )
+        .unwrap();
+        d.set(NS_FLOTA, &["B1".into(), "revocado".into()], "1")
+            .unwrap();
+        let reg = registro_de_flota(d.host());
+        assert!(!reg.barcos().contains_key("B1"), "revocado no debe cargarse");
+        d.set(NS_FLOTA, &["B1".into(), "revocado".into()], "0")
+            .unwrap();
+        let reg = registro_de_flota(d.host());
+        assert!(reg.barcos().contains_key("B1"), "reactivado debe cargarse");
         drop(d);
         let _ = std::fs::remove_dir_all(&dir);
     }
