@@ -128,7 +128,6 @@ La tabla completa (incluyendo los 12 spec/code mismatches, todos resueltos salvo
 | Doc | Contenido |
 |-----|-----------|
 | [docs/INDEX.md](docs/INDEX.md) | 📍 Mapa de documentación — empieza aquí |
-| [docs/SSOT_ARQUITECTURA.md](docs/SSOT_ARQUITECTURA.md) | 🔀 Fuente de Verdad Única: dónde vive cada dato, wire DDP, jerarquía MVM |
 | [docs/COGNITIVE_OS.md](docs/COGNITIVE_OS.md) | Arquitectura del Cognitive OS, referencia de 129 tools |
 | [docs/PLAN_EVOLUCION.md](docs/PLAN_EVOLUCION.md) | Plan de evolución PDB + M-Light + MVM por ROI |
 | [docs/BENCHMARKS.md](docs/BENCHMARKS.md) | Benchmarks consolidados (3.407 llamadas/seg) |

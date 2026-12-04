@@ -66,7 +66,6 @@
 | [`ED25519-EN-ARM-DIAGNOSTICO.md`](ED25519-EN-ARM-DIAGNOSTICO.md) | Por qué es 45× más lento: **arquitectura, no frecuencia** (sin NEON) |
 | [`FLOTA-REPLICANDO.md`](FLOTA-REPLICANDO.md) | Primer escenario completo: barcos que escriben y convergen en un hub |
 | [`SIMULACION-FLOTA-20-NODOS.md`](SIMULACION-FLOTA-20-NODOS.md) | 20 procesos reales escribiendo a la vez |
-| [`NAS-NODO-PRUEBAS.md`](NAS-NODO-PRUEBAS.md) | El nodo de pruebas aislado en la NAS |
 | [`NAS-LOTE-Y-QUIC-MEDIDO.md`](NAS-LOTE-Y-QUIC-MEDIDO.md) | Lote y QUIC en ARMv7. **47 s para 21.600 muestras** |
 
 ---

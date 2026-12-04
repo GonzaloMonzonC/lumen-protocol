@@ -1,7 +1,7 @@
 # Durabilidad configurable — sync / nosync / lote
 
 > 2026-11-24. El modo de confirmar en disco sale del perfil, no del código.
-> Código: `src/escritura.rs` · datos de la NAS en `NAS-NODO-PRUEBAS.md`.
+> Código: `src/escritura.rs`.
 
 ---
 

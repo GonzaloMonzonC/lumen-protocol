@@ -73,7 +73,7 @@ Los `SyntaxWarning: invalid escape sequence '\$'` al arrancar son **preexistente
 | GET | `/ddp/health` | estado DDP + modo HMAC |
 | GET | `/ddp/pull?ns=X` | sync pull de un namespace |
 | POST | `/ddp/push` | sync push (escribe en BD + audit) |
-| POST | `/ddp/allocate` | alta de tarea end-to-end (Angi→KANBAN) |
+| POST | `/ddp/allocate` | alta de tarea con contador atómico |
 | POST | `/ddp/bitacora` | bitácora DDP |
 | POST | `/vm/execute` | **ejecutar código M** (ver §5) |
 | POST | `/vm/register` | registrar rutina M |
@@ -145,7 +145,7 @@ curl -s -X POST localhost:8081/vm/execute -H "Content-Type: application/json" \
 export DDP_HMAC_KEY=mi-secreto-compartido
 ```
 
-> ⚠️ El **sync diario a `pdb-edge.WORKER_INTERNAL_URL` falla con 401** mientras el secreto local no coincida con el del worker Cloudflare — ver el diario 2026-08-17.
+> ⚠️ El **sync diario al worker edge falla con 401** mientras el secreto local no coincida con el del worker Cloudflare.
 
 ---
 
@@ -313,7 +313,7 @@ lee desde `^PERSONALITY` en cada llamada — no hay que recompilar nada.
 
 ### Parto autónomo: NACER (agente que crea agentes)
 
-`seed_agente_shuttle.py` también siembra **NACER** — el progenitor. Con la
+`implementations/python/pdb-sync/seed_agente_shuttle.py` también siembra **NACER** — el progenitor. Con la
 identidad del padre (`^NACER("padre")`, default `shuttle`) como system prompt,
 el LLM elige nombre+dominio del hijo, diseña su identidad y la escribe en la
 PDB (^PERSONALITY + ^ROUTINE + linaje). El parto va en **dos invocaciones**
@@ -361,5 +361,4 @@ de la era Apolo/Shuttle + MUMPS) y este respondió por su cuenta.
 ## Ver también
 
 - [`EXTENSIBILIDAD-MVM.md`](EXTENSIBILIDAD-MVM.md) — device HTTP del MVM (F1) y fases F2/F3
-- [`SSOT_ARQUITECTURA.md`](SSOT_ARQUITECTURA.md) — layered architecture (Rust = MVM, Python = binding)
 - [`INDEX.md`](INDEX.md) — mapa de documentación
