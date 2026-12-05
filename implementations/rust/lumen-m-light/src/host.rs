@@ -2612,7 +2612,7 @@ fn rag_index_build(host: &mut MemoryHost, args: &[Value]) -> String {
     }
 
     let mut i: u32 = 0;
-    let mut after: Option<String> = None;
+    let mut after: Option<Vec<u8>> = None;
     let mut totaltok: u64 = 0;
     let mut chars: u64 = 0;
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -2622,7 +2622,10 @@ fn rag_index_build(host: &mut MemoryHost, args: &[Value]) -> String {
     let mut escritas: u64 = 0;
 
     loop {
-        let lote = match host.lmdb_store() {
+        // Foto del cursor ANTES de pedir el lote. Si al procesarlo no ha
+        // cambiado, estamos girando sobre el mismo documento.
+        let prev = after.clone();
+        let (lote, cursor) = match host.lmdb_store() {
             Some(s) => match s.rag_docs_batch(&ns, after.as_deref(), 500) {
                 Ok(v) => v,
                 Err(e) => return format!("batch: {e}"),
@@ -2673,7 +2676,6 @@ fn rag_index_build(host: &mut MemoryHost, args: &[Value]) -> String {
                 let _ = writeln!(writers[b], "{}\t{}\t{}", t, i, f);
             }
             i += 1;
-            after = Some(id.clone());
             if rows.len() >= 2048 {
                 match host.lmdb_store_mut() {
                     Some(s) => match s.ragidx_put_many(&rows) {
@@ -2690,6 +2692,21 @@ fn rag_index_build(host: &mut MemoryHost, args: &[Value]) -> String {
             if i % 5000 == 0 {
                 eprintln!("· ragidx: {} docs", i);
             }
+        }
+        // Cursor = clave cruda del último doc del lote (lo devuelve la propia
+        // función). No se reconstruye desde el id: eso fallaba con ids numéricos.
+        after = cursor;
+        // Cortafuegos, ahora SÍ en el sitio correcto: comparar el cursor de
+        // antes con el de después de procesar el lote. Antes lo comparaba
+        // consigo mismo y abortaba en la 2ª vuelta siempre (medido: build de
+        // 550 docs moría diciendo "id repetido D550" tras 500 docs, cuando el
+        // cursor había avanzado bien a D55).
+        if prev.is_some() && prev == after {
+            return format!(
+                "batch: el cursor 'after' no avanza (id repetido: {:?}); abortado tras {} docs",
+                String::from_utf8_lossy(after.as_deref().unwrap_or(&[])),
+                i
+            );
         }
     }
     if !rows.is_empty() {
@@ -3007,14 +3024,31 @@ fn rag_query_idx(host: &MemoryHost, args: &[Value]) -> Option<String> {
             Ok(Some(x)) => x,
             _ => continue,
         };
-        let sub = encode_subkey(&[
-            Subscript::String("doc".to_string()),
-            Subscript::String(id.clone()),
-            Subscript::String("texto".to_string()),
-        ]);
-        let txt = match store.get_raw_subkey(&ns, &sub) {
-            Ok(Some(v)) => String::from_utf8_lossy(&v).into_owned(),
-            _ => continue,
+        // El docmap guarda el id SIEMPRE como texto, pero el subíndice original
+        // de ^RAG("doc", ID, "texto") puede ser numérico: el build acepta ambos
+        // y normaliza Number(n) -> n.to_string(). Buscar solo como String dejaba
+        // fuera, en silencio, cualquier corpus con ids numéricos.
+        let mut texto: Option<String> = None;
+        for cand in [
+            Some(Subscript::String(id.clone())),
+            id.parse::<f64>().ok().map(Subscript::Number),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let sub = encode_subkey(&[
+                Subscript::String("doc".to_string()),
+                cand,
+                Subscript::String("texto".to_string()),
+            ]);
+            if let Ok(Some(v)) = store.get_raw_subkey(&ns, &sub) {
+                texto = Some(String::from_utf8_lossy(&v).into_owned());
+                break;
+            }
+        }
+        let txt = match texto {
+            Some(t) => t,
+            None => continue,
         };
         let short = rag_trozo(&txt, &q_set, &dfmap, n_eff);
         out.push_str(&format!(

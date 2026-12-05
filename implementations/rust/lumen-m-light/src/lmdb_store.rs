@@ -1092,26 +1092,40 @@ impl LmdbStore {
     /// El build del índice NO puede llamar a `rag_docs()`: con 47.630 chunks
     /// serían ~45 MB de texto en una máquina con 37 MB libres. Aquí se piden
     /// de 500 en 500 abriendo una read-txn corta por lote.
+    /// Devuelve `(lote, cursor)`. El cursor es la CLAVE CRUDA del último doc
+    /// devuelto, para pasarla como `after` en la llamada siguiente.
+    ///
+    /// 5-dic-2026 — POR QUÉ CLAVE CRUDA Y NO EL ID:
+    /// Antes se reconstruía la clave a partir del id con `Subscript::String(id)`.
+    /// Eso solo es correcto para corpus con ids de TEXTO. Un id numérico se
+    /// guarda como `\x01 + f64 BE 8B`, que ordena POR DEBAJO de la codificación
+    /// de texto (`\x02`); al reconstruirlo como string, el cursor caía después
+    /// de todos los ids numéricos y el build se paraba en el primer lote: un
+    /// corpus numérico de >500 docs se indexaba a medias EN SILENCIO.
+    /// Devolviendo la clave tal cual está en disco, el cursor vale para ambos
+    /// formatos y para cualquier id raro (con 0xFF, con bytes UTF-8, etc.).
     pub fn rag_docs_batch(
         &self,
         ns: &str,
-        after: Option<&str>,
+        after: Option<&[u8]>,
         limit: usize,
-    ) -> Result<Vec<(String, String)>, String> {
-        // 5-dic-2026 (FIX): se parte del prefijo del NAMESPACE, no del de "doc".
+    ) -> Result<(Vec<(String, String)>, Option<Vec<u8>>), String> {
+        // 5-dic-2026 (FIX 1): se parte del prefijo del NAMESPACE, no del de "doc".
         // Con `&["doc"]` la decodificación de la cola devolvía solo 2 subscripts
         // y el filtro `subs.len() != 3` descartaba TODAS las claves → índice
         // vacío publicado en silencio. Se replica el esquema de `rag_docs`.
+        //
+        // 5-dic-2026 (FIX 2, causa raíz del bucle infinito): el cursor `after`
+        // se construía con `prefix_key`, que es el PREFIJO del subárbol (sin el
+        // 0xFF final). La clave real del documento es `node_key = prefijo + 0xFF`,
+        // es decir MAYOR que el prefijo; por tanto `Bound::Excluded(prefijo)` NO
+        // excluía al documento y el siguiente lote volvía a empezar por él.
+        // `after` se quedaba clavado en el último id y `rag:index:build` no
+        // terminaba nunca (medido: 14,3 M de "docs" sobre un corpus de 3).
+        // El cursor debe ser la clave EXACTA del nodo.
         let base = prefix_key(ns, &[]);
         let inicio = match after {
-            Some(a) => prefix_key(
-                ns,
-                &[
-                    Subscript::String("doc".to_string()),
-                    Subscript::String(a.to_string()),
-                    Subscript::String("texto".to_string()),
-                ],
-            ),
+            Some(a) => a.to_vec(),
             None => base.clone(),
         };
         let mut fin = base.clone();
@@ -1128,6 +1142,7 @@ impl LmdbStore {
             )
             .map_err(|e| map_err("range(batch)", e))?;
         let mut out = Vec::with_capacity(limit.min(1024));
+        let mut cursor: Option<Vec<u8>> = None;
         for item in iter {
             let (k, v) = item.map_err(|e| map_err("iter(batch)", e))?;
             let subs = decode_subkey(&k[base.len()..]);
@@ -1147,12 +1162,15 @@ impl LmdbStore {
                 Subscript::String(x) => x.clone(),
                 Subscript::Number(n) => n.to_string(),
             };
+            // Cursor = clave de ESTE doc. Si se descarta el doc por límite, el
+            // cursor se queda en el último aceptado y no se pierde ninguno.
             out.push((id, txt));
+            cursor = Some(k.to_vec());
             if out.len() >= limit {
                 break;
             }
         }
-        Ok(out)
+        Ok((out, cursor))
     }
 
     /// Bytes libres estimados dentro del mapa LMDB.
