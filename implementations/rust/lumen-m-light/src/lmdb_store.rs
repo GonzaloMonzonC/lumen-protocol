@@ -935,6 +935,237 @@ impl LmdbStore {
         Ok(out)
     }
 
+    // ══════════════════════════════════════════════════════════════════════
+    // ÍNDICE INVERTIDO DEL RAG (5-dic-2026)
+    //
+    // POR QUÉ: `rag_docs()` es O(corpus) por consulta — copia los 2.318 docs
+    // (1,8 MB) del LMDB a memoria y los tokeniza ENTEROS en cada llamada.
+    // Medido en el nodo (ARMv7, 1 núcleo): 1.272 ms por consulta. Con los
+    // 47.630 chunks de la KB de Zalo serían ~27 s por consulta: inservible.
+    //
+    // QUÉ: índice invertido en su propio namespace, con los postings
+    // empaquetados (una clave por término) para que una consulta haga un
+    // puñado de point-gets en lugar de recorrer el corpus.
+    //
+    // Claves (namespace `RAGIDX`):
+    //   ("state")     = "building" | "ready"  ← protocolo de publicación
+    //   ("meta")      = "v=1;ns=..;n=..;totaltok=..;chars=..;hash=..;built=.."
+    //   ("d",   i)    = docid                  (i = índice 0..n-1)
+    //   ("dlb", b)    = u16 LE × 256           (dl de los docs del bloque b)
+    //   ("t",  term)  = [df u32 LE] + varint(docidx-anterior) + varint(tf)…
+    //
+    // DOS REGLAS QUE NO SON NEGOCIABLES:
+    //  1. `("meta")` se escribe EL ÚLTIMO. Sin meta no hay índice: el lector
+    //     cae al scan. Un build interrumpido (crash, MAP_FULL) deja claves
+    //     huérfanas pero NUNCA un índice a medias que parezca bueno.
+    //  2. Los dtos se escriben con `put_many`, que NO amplía el mapa (a
+    //     diferencia de `set_raw`). El serve tiene el env mapeado a 1.024 MB
+    //     y ampliarlo desde otro proceso lo dejaría con un mmap viejo.
+    //     MDB_MAP_FULL aborta limpio.
+    // ══════════════════════════════════════════════════════════════════════
+
+    /// Namespace del índice invertido del RAG.
+    pub const RAGIDX: &'static str = "RAGIDX";
+
+    /// Subclave tal como la espera `put_many`: concat(encode_one_sub) + 0xFF.
+    /// Construida a mano (no vía `encode_subkey`) para que sea idéntica a
+    /// `node_key(RAGIDX, subs)` **por construcción**.
+    fn ragidx_subkey(subs: &[Subscript]) -> Vec<u8> {
+        let mut k = Vec::with_capacity(subs.len() * 10 + 2);
+        for s in subs {
+            k.extend(encode_one_sub(s));
+        }
+        k.push(0xFF);
+        k
+    }
+
+    /// Point-get dentro del índice.
+    pub fn ragidx_get(&self, subs: &[Subscript]) -> Result<Option<Vec<u8>>, String> {
+        self.get_raw_subkey(Self::RAGIDX, &Self::ragidx_subkey(subs))
+    }
+
+    /// Escritura en lote (una transacción por llamada). NO amplía el mapa.
+    pub fn ragidx_put_many(
+        &mut self,
+        rows: &[(Vec<Subscript>, Vec<u8>)],
+    ) -> Result<usize, String> {
+        if !self.txns.is_empty() {
+            return Err("RAGIDX put_many: no soportado con TSTART abierta".to_string());
+        }
+        let mut wtxn = self
+            .env
+            .write_txn()
+            .map_err(|e| map_err("write_txn(ragidx)", e))?;
+        for (subs, val) in rows {
+            let k = node_key(Self::RAGIDX, subs);
+            self.db
+                .put(&mut wtxn, &k, val)
+                .map_err(|e| map_err("put(ragidx)", e))?;
+        }
+        wtxn.commit().map_err(|e| map_err("commit(ragidx)", e))?;
+        self.invalidate();
+        Ok(rows.len())
+    }
+
+    /// Borra el índice entero (reconstrucción limpia).
+    pub fn ragidx_clear(&mut self) -> Result<u64, String> {
+        self.kill_raw(Self::RAGIDX, &[])
+    }
+
+    /// Meta del índice, si existe.
+    pub fn ragidx_meta(&self) -> Result<Option<String>, String> {
+        Ok(self
+            .ragidx_get(&[Subscript::String("meta".to_string())])?
+            .map(|v| String::from_utf8_lossy(&v).into_owned()))
+    }
+
+    /// Estado de publicación ("building" / "ready").
+    pub fn ragidx_state(&self) -> Result<Option<String>, String> {
+        Ok(self
+            .ragidx_get(&[Subscript::String("state".to_string())])?
+            .map(|v| String::from_utf8_lossy(&v).into_owned()))
+    }
+
+    /// Postings empaquetados de un término.
+    pub fn ragidx_posting(&self, term: &str) -> Result<Option<Vec<u8>>, String> {
+        self.ragidx_get(&[
+            Subscript::String("t".to_string()),
+            Subscript::String(term.to_string()),
+        ])
+    }
+
+    /// Bloque de longitudes (256 docs × u16 LE).
+    pub fn ragidx_dlb(&self, bloque: u32) -> Result<Option<Vec<u8>>, String> {
+        self.ragidx_get(&[
+            Subscript::String("dlb".to_string()),
+            Subscript::Number(bloque as f64),
+        ])
+    }
+
+    /// docid del índice i.
+    pub fn ragidx_docid(&self, i: u32) -> Result<Option<String>, String> {
+        Ok(self
+            .ragidx_get(&[
+                Subscript::String("d".to_string()),
+                Subscript::Number(i as f64),
+            ])?
+            .map(|v| String::from_utf8_lossy(&v).into_owned()))
+    }
+
+    /// Recorre el docmap completo → [(i, docid)]. Un solo range scan.
+    /// Se usa en el camino con `filtro` y en las comprobaciones de deriva.
+    pub fn ragidx_docmap(&self) -> Result<Vec<(u32, String)>, String> {
+        let pfx = prefix_key(Self::RAGIDX, &[Subscript::String("d".to_string())]);
+        let mut end = pfx.clone();
+        end.push(0xFF);
+        let rtxn = self
+            .env
+            .read_txn()
+            .map_err(|e| map_err("read_txn(docmap)", e))?;
+        let iter = self
+            .db
+            .range(
+                &rtxn,
+                &(Bound::Excluded(pfx.as_slice()), Bound::Included(end.as_slice())),
+            )
+            .map_err(|e| map_err("range(docmap)", e))?;
+        let mut out = Vec::new();
+        for item in iter {
+            let (k, v) = item.map_err(|e| map_err("iter(docmap)", e))?;
+            let subs = decode_subkey(&k[pfx.len()..]);
+            if subs.len() != 1 {
+                continue;
+            }
+            if let Subscript::Number(n) = &subs[0] {
+                out.push((
+                    *n as u32,
+                    String::from_utf8_lossy(v.as_ref()).into_owned(),
+                ));
+            }
+        }
+        out.sort_by_key(|(i, _)| *i);
+        Ok(out)
+    }
+
+    /// Docs por lotes, sin materializar el corpus entero.
+    ///
+    /// El build del índice NO puede llamar a `rag_docs()`: con 47.630 chunks
+    /// serían ~45 MB de texto en una máquina con 37 MB libres. Aquí se piden
+    /// de 500 en 500 abriendo una read-txn corta por lote.
+    pub fn rag_docs_batch(
+        &self,
+        ns: &str,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<(String, String)>, String> {
+        // 5-dic-2026 (FIX): se parte del prefijo del NAMESPACE, no del de "doc".
+        // Con `&["doc"]` la decodificación de la cola devolvía solo 2 subscripts
+        // y el filtro `subs.len() != 3` descartaba TODAS las claves → índice
+        // vacío publicado en silencio. Se replica el esquema de `rag_docs`.
+        let base = prefix_key(ns, &[]);
+        let inicio = match after {
+            Some(a) => prefix_key(
+                ns,
+                &[
+                    Subscript::String("doc".to_string()),
+                    Subscript::String(a.to_string()),
+                    Subscript::String("texto".to_string()),
+                ],
+            ),
+            None => base.clone(),
+        };
+        let mut fin = base.clone();
+        fin.push(0xFF);
+        let rtxn = self
+            .env
+            .read_txn()
+            .map_err(|e| map_err("read_txn(batch)", e))?;
+        let iter = self
+            .db
+            .range(
+                &rtxn,
+                &(Bound::Excluded(inicio.as_slice()), Bound::Included(fin.as_slice())),
+            )
+            .map_err(|e| map_err("range(batch)", e))?;
+        let mut out = Vec::with_capacity(limit.min(1024));
+        for item in iter {
+            let (k, v) = item.map_err(|e| map_err("iter(batch)", e))?;
+            let subs = decode_subkey(&k[base.len()..]);
+            if subs.len() != 3 {
+                continue;
+            }
+            let es_doc = matches!(&subs[0], Subscript::String(x) if x.as_str() == "doc");
+            let es_texto = matches!(&subs[2], Subscript::String(x) if x.as_str() == "texto");
+            if !(es_doc && es_texto) {
+                continue;
+            }
+            let txt = String::from_utf8_lossy(v.as_ref()).into_owned();
+            if txt.trim().is_empty() {
+                continue;
+            }
+            let id = match &subs[1] {
+                Subscript::String(x) => x.clone(),
+                Subscript::Number(n) => n.to_string(),
+            };
+            out.push((id, txt));
+            if out.len() >= limit {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Bytes libres estimados dentro del mapa LMDB.
+    ///
+    /// heed no expone el tamaño de página, así que uso 4096 (el valor de LMDB en
+    /// Linux y Windows). Es una ESTIMACIÓN para diagnóstico: el guardia real es
+    /// `put_many`, que falla limpio con MAP_FULL y no amplía el mapa.
+    pub fn headroom_bytes(&self) -> usize {
+        let info = self.env.info();
+        let usado = info.last_page_number as usize * 4096;
+        (info.map_size as usize).saturating_sub(usado)
+    }
+
     // ── transacciones (write-behind por nivel) ─────────────────────────
 
     pub fn tstart(&mut self) {

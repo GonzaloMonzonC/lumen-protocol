@@ -1893,6 +1893,12 @@ impl MemoryHost {
         self.lmdb.as_ref()
     }
 
+    /// Store mutable — necesario para construir el índice invertido (escrituras
+    /// en lote por `put_many`, que no amplía el mapa).
+    pub(crate) fn lmdb_store_mut(&mut self) -> Option<&mut crate::lmdb_store::LmdbStore> {
+        self.lmdb.as_mut()
+    }
+
     /// Lo persistido: SQLite si existe, si no memoria.
     fn entries_reales(&self) -> Result<Vec<GlobalEntry>, String> {
         #[cfg(feature = "sqlite")]
@@ -2243,7 +2249,30 @@ fn rag_trozo(txt: &str, q_set: &[String], df: &HashMap<String, u32>, total: f64)
     }
 }
 
+/// Punto de entrada del RAG: usa el índice si está publicado y, si no, el scan.
+///
+/// `LUMEN_RAG_INDEX=off` (o `0`) fuerza el scan — sirve para el A/B de paridad.
 fn rag_query(host: &MemoryHost, args: &[Value]) -> String {
+    let apagado = std::env::var("LUMEN_RAG_INDEX")
+        .map(|v| v.eq_ignore_ascii_case("off") || v == "0")
+        .unwrap_or(false);
+    if !apagado {
+        if let Some(r) = rag_query_idx(host, args) {
+            return r;
+        }
+    }
+    rag_query_scan(host, args)
+}
+
+/// Variante estricta: NUNCA cae al scan (para medir el índice de verdad).
+fn rag_query_idx_solo(host: &MemoryHost, args: &[Value]) -> String {
+    match rag_query_idx(host, args) {
+        Some(r) => r,
+        None => "SIN_INDICE (no publicado o namespace distinto)".to_string(),
+    }
+}
+
+fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
     let q = args.first().map(|v| v.as_string()).unwrap_or_default();
     let ns = args
         .get(1)
@@ -2366,6 +2395,747 @@ fn rag_query(host: &MemoryHost, args: &[Value]) -> String {
         ));
     }
     out.trim_end().to_string()
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// ÍNDICE INVERTIDO DEL RAG (5-dic-2026)
+//
+// El scorer de `rag_query_scan` es O(corpus) por consulta: copia los docs y los
+// tokeniza enteros cada vez (1.272 ms medidos con 2.318 docs). Esto añade un
+// camino indexado que devuelve EXACTAMENTE lo mismo, con la misma fórmula BM25,
+// el mismo umbral y el mismo orden — solo que sin recorrer el corpus.
+//
+// La paridad es el criterio de aceptación: si el índice cambiara el resultado,
+// no sería un índice, sería otro buscador.
+// ══════════════════════════════════════════════════════════════════════════
+
+/// varint LEB128 (little-endian de 7 bits) — compacta los deltas de docidx.
+fn vi_put(out: &mut Vec<u8>, mut v: u32) {
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        if v == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+fn vi_get(buf: &[u8], pos: &mut usize) -> Option<u32> {
+    let mut v: u32 = 0;
+    let mut shift = 0;
+    loop {
+        if *pos >= buf.len() {
+            return None;
+        }
+        let b = buf[*pos];
+        *pos += 1;
+        v |= ((b & 0x7F) as u32) << shift;
+        if b & 0x80 == 0 {
+            return Some(v);
+        }
+        shift += 7;
+        if shift > 28 {
+            return None;
+        }
+    }
+}
+
+/// Postings de un término → (df declarado, [(docidx, tf)]).
+fn ragidx_decode(buf: &[u8]) -> Option<(u32, Vec<(u32, u32)>)> {
+    if buf.len() < 4 {
+        return None;
+    }
+    let df = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
+    let mut pos = 4usize;
+    let mut prev: u32 = 0;
+    let mut out = Vec::with_capacity(df as usize);
+    for _ in 0..df {
+        let d = vi_get(buf, &mut pos)?;
+        let tf = vi_get(buf, &mut pos)?;
+        prev = prev.checked_add(d)?;
+        out.push((prev, tf));
+    }
+    Some((df, out))
+}
+
+/// Metadatos publicados del índice.
+struct RagIdxMeta {
+    ns: String,
+    n: u64,
+    totaltok: u64,
+    chars: u64,
+    hash: u64,
+    built: u64,
+}
+
+fn ragidx_meta_parse(s: &str) -> Option<RagIdxMeta> {
+    let mut v = 0u32;
+    let mut m = RagIdxMeta {
+        ns: String::new(),
+        n: 0,
+        totaltok: 0,
+        chars: 0,
+        hash: 0,
+        built: 0,
+    };
+    for kv in s.split(';') {
+        let (k, val) = match kv.split_once('=') {
+            Some(x) => x,
+            None => continue,
+        };
+        match k {
+            "v" => v = val.parse().unwrap_or(0),
+            "ns" => m.ns = val.to_string(),
+            "n" => m.n = val.parse().unwrap_or(0),
+            "totaltok" => m.totaltok = val.parse().unwrap_or(0),
+            "chars" => m.chars = val.parse().unwrap_or(0),
+            "hash" => m.hash = u64::from_str_radix(val, 16).unwrap_or(0),
+            "built" => m.built = val.parse().unwrap_or(0),
+            _ => {}
+        }
+    }
+    // v=1 es el único formato que este binario sabe leer. Cualquier otra cosa
+    // (o meta corrupta) → None → el lector cae al scan. Nunca "aproximado".
+    if v != 1 {
+        return None;
+    }
+    Some(m)
+}
+
+/// Caché de bloques de longitudes (256 docs por bloque, u16 LE).
+struct DlbCache<'a> {
+    store: &'a crate::lmdb_store::LmdbStore,
+    cache: HashMap<u32, Vec<u16>>,
+}
+
+impl<'a> DlbCache<'a> {
+    fn nueva(store: &'a crate::lmdb_store::LmdbStore) -> Self {
+        Self {
+            store,
+            cache: HashMap::new(),
+        }
+    }
+    fn dl(&mut self, i: u32) -> u32 {
+        let b = i / 256;
+        let off = (i % 256) as usize;
+        if !self.cache.contains_key(&b) {
+            let raw = self.store.ragidx_dlb(b).ok().flatten().unwrap_or_default();
+            let mut v = Vec::with_capacity(raw.len() / 2);
+            let mut j = 0usize;
+            while j + 1 < raw.len() {
+                v.push(u16::from_le_bytes([raw[j], raw[j + 1]]));
+                j += 2;
+            }
+            self.cache.insert(b, v);
+        }
+        self.cache
+            .get(&b)
+            .and_then(|v| v.get(off))
+            .copied()
+            .unwrap_or(0) as u32
+    }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x1000_0000_01b3);
+    }
+    h
+}
+
+/// Construye (o reconstruye) el índice invertido del namespace.
+///
+/// $DEVICE("rag:index:build",[ns="RAG"],[buckets=64],[tmpdir])
+///
+/// Memoria: el corpus NO se materializa. Se piden los docs por lotes de 500,
+/// se tokenizan y los triples (término, docidx, tf) se escriben a `buckets`
+/// ficheros temporales en DISCO (no en /tmp, que en el NAS es RAM). Después se
+/// procesa un fichero por vez. Pico medido del diseño: pocos MB, no 60-80.
+fn rag_index_build(host: &mut MemoryHost, args: &[Value]) -> String {
+    use std::io::Write as _;
+
+    let ns = args
+        .first()
+        .map(|v| v.as_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "RAG".to_string());
+    let buckets = args
+        .get(1)
+        .map(|v| v.as_number() as usize)
+        .unwrap_or(64)
+        .clamp(8, 256);
+    let tmpbase = args
+        .get(2)
+        .map(|v| v.as_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "_ragidx_tmp".to_string());
+
+    let t0 = std::time::Instant::now();
+    let headroom0 = match host.lmdb_store() {
+        Some(s) => s.headroom_bytes(),
+        None => return "sin LMDB: el índice no tiene dónde vivir".to_string(),
+    };
+
+    // 1. Borrar el índice anterior y marcar "building". Si el proceso muere a
+    //    partir de aquí, `state` queda en "building" y NADIE usará el índice.
+    match host.lmdb_store_mut() {
+        Some(s) => {
+            if let Err(e) = s.ragidx_clear() {
+                return format!("clear(ragidx): {e}");
+            }
+            let fila = (
+                vec![Subscript::String("state".to_string())],
+                b"building".to_vec(),
+            );
+            if let Err(e) = s.ragidx_put_many(&[fila]) {
+                return format!("state=building: {e}");
+            }
+        }
+        None => return "sin LMDB".to_string(),
+    }
+
+    let dir = std::path::PathBuf::from(&tmpbase);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return format!("mkdir({}): {e}", dir.display());
+    }
+    let mut writers: Vec<std::io::BufWriter<std::fs::File>> = Vec::with_capacity(buckets);
+    for b in 0..buckets {
+        let p = dir.join(format!("b{:03}.tsv", b));
+        match std::fs::File::create(&p) {
+            Ok(f) => writers.push(std::io::BufWriter::with_capacity(16 * 1024, f)),
+            Err(e) => return format!("create({}): {e}", p.display()),
+        }
+    }
+
+    let mut i: u32 = 0;
+    let mut after: Option<String> = None;
+    let mut totaltok: u64 = 0;
+    let mut chars: u64 = 0;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut dlblk: Vec<u16> = Vec::with_capacity(256);
+    let mut blk: u32 = 0;
+    let mut rows: Vec<(Vec<Subscript>, Vec<u8>)> = Vec::with_capacity(2048);
+    let mut escritas: u64 = 0;
+
+    loop {
+        let lote = match host.lmdb_store() {
+            Some(s) => match s.rag_docs_batch(&ns, after.as_deref(), 500) {
+                Ok(v) => v,
+                Err(e) => return format!("batch: {e}"),
+            },
+            None => return "sin LMDB (batch)".to_string(),
+        };
+        if lote.is_empty() {
+            break;
+        }
+        for (id, txt) in lote.iter() {
+            let toks = rag_tokens(txt);
+            let dl = toks.len().min(65535) as u16;
+            totaltok += toks.len() as u64;
+            chars += txt.chars().count() as u64;
+            for b in id.as_bytes() {
+                hash ^= *b as u64;
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            rows.push((
+                vec![
+                    Subscript::String("d".to_string()),
+                    Subscript::Number(i as f64),
+                ],
+                id.clone().into_bytes(),
+            ));
+            dlblk.push(dl);
+            if dlblk.len() == 256 {
+                let mut v = Vec::with_capacity(512);
+                for d in dlblk.iter() {
+                    v.extend_from_slice(&d.to_le_bytes());
+                }
+                rows.push((
+                    vec![
+                        Subscript::String("dlb".to_string()),
+                        Subscript::Number(blk as f64),
+                    ],
+                    v,
+                ));
+                blk += 1;
+                dlblk.clear();
+            }
+            let mut tf: HashMap<&str, u32> = HashMap::new();
+            for t in toks.iter() {
+                *tf.entry(t.as_str()).or_insert(0) += 1;
+            }
+            for (t, f) in tf.iter() {
+                let b = (fnv1a(t.as_bytes()) as usize) % buckets;
+                let _ = writeln!(writers[b], "{}\t{}\t{}", t, i, f);
+            }
+            i += 1;
+            after = Some(id.clone());
+            if rows.len() >= 2048 {
+                match host.lmdb_store_mut() {
+                    Some(s) => match s.ragidx_put_many(&rows) {
+                        Ok(n) => escritas += n as u64,
+                        Err(e) => {
+                            let _ = s.ragidx_clear();
+                            return format!("put_many(d/dlb): {e} (índice borrado, sin meta)");
+                        }
+                    },
+                    None => return "sin LMDB (put)".to_string(),
+                }
+                rows.clear();
+            }
+            if i % 5000 == 0 {
+                eprintln!("· ragidx: {} docs", i);
+            }
+        }
+    }
+    if !rows.is_empty() {
+        match host.lmdb_store_mut() {
+            Some(s) => match s.ragidx_put_many(&rows) {
+                Ok(n) => escritas += n as u64,
+                Err(e) => {
+                    let _ = s.ragidx_clear();
+                    return format!("put_many(d/dlb final): {e} (índice borrado, sin meta)");
+                }
+            },
+            None => return "sin LMDB (put final)".to_string(),
+        }
+        rows.clear();
+    }
+    if !dlblk.is_empty() {
+        let mut v = Vec::with_capacity(dlblk.len() * 2);
+        for d in dlblk.iter() {
+            v.extend_from_slice(&d.to_le_bytes());
+        }
+        if let Some(s) = host.lmdb_store_mut() {
+            let fila = (
+                vec![
+                    Subscript::String("dlb".to_string()),
+                    Subscript::Number(blk as f64),
+                ],
+                v,
+            );
+            if let Err(e) = s.ragidx_put_many(&[fila]) {
+                let _ = s.ragidx_clear();
+                return format!("put_many(dlb final): {e} (índice borrado, sin meta)");
+            }
+        }
+    }
+
+    // 2. Cerrar los ficheros temporales y volcar los postings, bucket a bucket.
+    drop(writers);
+    let mut terminos: u64 = 0;
+    for b in 0..buckets {
+        let p = dir.join(format!("b{:03}.tsv", b));
+        let f = match std::fs::File::open(&p) {
+            Ok(f) => f,
+            Err(e) => return format!("open({}): {e}", p.display()),
+        };
+        let mut map: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
+        {
+            use std::io::BufRead as _;
+            for linea in std::io::BufReader::with_capacity(64 * 1024, f).lines() {
+                let linea = match linea {
+                    Ok(l) => l,
+                    Err(_) => continue,
+                };
+                let mut it = linea.splitn(3, '\t');
+                let (t, d, v) = match (it.next(), it.next(), it.next()) {
+                    (Some(t), Some(d), Some(v)) => (t, d, v),
+                    _ => continue,
+                };
+                let di: u32 = d.parse().unwrap_or(0);
+                let tf: u32 = v.parse().unwrap_or(1);
+                map.entry(t.to_string()).or_default().push((di, tf));
+            }
+        }
+        let mut lote: Vec<(Vec<Subscript>, Vec<u8>)> = Vec::with_capacity(1024);
+        for (term, mut post) in map.into_iter() {
+            // Los triples llegan ya en orden de docidx; el sort es red de
+            // seguridad para el delta-encoding (que EXIGE orden creciente).
+            if !post.windows(2).all(|w| w[0].0 <= w[1].0) {
+                post.sort_by_key(|(d, _)| *d);
+            }
+            let mut buf = Vec::with_capacity(post.len() * 3 + 4);
+            buf.extend_from_slice(&(post.len() as u32).to_le_bytes());
+            let mut prev: u32 = 0;
+            for (d, f) in post.iter() {
+                vi_put(&mut buf, d.wrapping_sub(prev));
+                vi_put(&mut buf, *f);
+                prev = *d;
+            }
+            lote.push((
+                vec![
+                    Subscript::String("t".to_string()),
+                    Subscript::String(term),
+                ],
+                buf,
+            ));
+            if lote.len() >= 1024 {
+                terminos += lote.len() as u64;
+                match host.lmdb_store_mut() {
+                    Some(s) => {
+                        if let Err(e) = s.ragidx_put_many(&lote) {
+                            let _ = s.ragidx_clear();
+                            return format!("put_many(t): {e} (índice borrado, sin meta)");
+                        }
+                    }
+                    None => return "sin LMDB (put t)".to_string(),
+                }
+                lote.clear();
+            }
+        }
+        if !lote.is_empty() {
+            terminos += lote.len() as u64;
+            match host.lmdb_store_mut() {
+                Some(s) => {
+                    if let Err(e) = s.ragidx_put_many(&lote) {
+                        let _ = s.ragidx_clear();
+                        return format!("put_many(t final): {e} (índice borrado, sin meta)");
+                    }
+                }
+                None => return "sin LMDB (put t final)".to_string(),
+            }
+        }
+        let _ = std::fs::remove_file(&p);
+    }
+    let _ = std::fs::remove_dir(&dir);
+
+    // 5-dic-2026 (FIX): NUNCA publicar un índice vacío. Antes, un fallo en la
+    // recolección (0 docs) publicaba `state=ready` con n=0; el guard de
+    // `rag_query_idx` lo dejaba inerte, pero el estado mentía y el bench medía
+    // un índice fantasma. Mejor borrar y decirlo.
+    if i == 0 {
+        if let Some(s) = host.lmdb_store_mut() {
+            let _ = s.ragidx_clear();
+        }
+        return format!(
+            "ABORTADO: 0 docs en ns={} — no se publica (el RAG sigue en scan)",
+            ns
+        );
+    }
+
+    // 3. Publicar. `meta` PRIMERO de los dos, `state=ready` al final: si algo
+    //    se corta entre medias, el índice no se usa.
+    let ms = t0.elapsed().as_millis();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let meta = format!(
+        "v=1;ns={};n={};totaltok={};chars={};hash={:x};buckets={};terms={};ms={};built={}",
+        ns, i, totaltok, chars, hash, buckets, terminos, ms, stamp
+    );
+    let headroom1 = match host.lmdb_store() {
+        Some(s) => s.headroom_bytes(),
+        None => 0,
+    };
+    match host.lmdb_store_mut() {
+        Some(s) => {
+            let filas = vec![
+                (
+                    vec![Subscript::String("meta".to_string())],
+                    meta.clone().into_bytes(),
+                ),
+                (
+                    vec![Subscript::String("state".to_string())],
+                    b"ready".to_vec(),
+                ),
+            ];
+            if let Err(e) = s.ragidx_put_many(&filas) {
+                let _ = s.ragidx_clear();
+                return format!("publicar(meta): {e} (índice borrado)");
+            }
+        }
+        None => return "sin LMDB (publicar)".to_string(),
+    }
+    let avgdl = if i > 0 { totaltok as f64 / i as f64 } else { 0.0 };
+    format!(
+        "ok;docs={};terminos={};claves_doc={};totaltok={};avgdl={:.1};chars={};ms={};mapa_libre_MB={}->{}",
+        i,
+        terminos,
+        escritas,
+        totaltok,
+        avgdl,
+        chars,
+        ms,
+        headroom0 / 1_048_576,
+        headroom1 / 1_048_576
+    )
+}
+
+/// Camino indexado. Devuelve None si no hay índice utilizable → el llamante
+/// cae al scan (correctitud por encima de velocidad, siempre).
+fn rag_query_idx(host: &MemoryHost, args: &[Value]) -> Option<String> {
+    let store = host.lmdb_store()?;
+    let state = store.ragidx_state().ok()??;
+    if state != "ready" {
+        return None;
+    }
+    let meta = ragidx_meta_parse(&store.ragidx_meta().ok()??)?;
+
+    let q = args.first().map(|v| v.as_string()).unwrap_or_default();
+    let ns = args
+        .get(1)
+        .map(|v| v.as_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "RAG".to_string());
+    let k = args
+        .get(2)
+        .map(|v| v.as_number() as usize)
+        .unwrap_or(4)
+        .clamp(1, 20);
+    let filtro = args.get(3).map(|v| v.as_string()).unwrap_or_default();
+    let min_score = args.get(4).map(|v| v.as_number()).unwrap_or(0.70);
+
+    if q.trim().is_empty() || meta.ns != ns || meta.n == 0 {
+        return None;
+    }
+
+    let mut q_set: Vec<String> = Vec::new();
+    for t in rag_tokens(&q) {
+        if !q_set.contains(&t) {
+            q_set.push(t);
+        }
+    }
+    if q_set.is_empty() {
+        return Some(String::new());
+    }
+
+    // Postings de los términos de la consulta (point-gets, no recorrido).
+    let mut posts: Vec<(String, Vec<(u32, u32)>)> = Vec::new();
+    for t in q_set.iter() {
+        match store.ragidx_posting(t).ok()? {
+            Some(buf) => {
+                if let Some((_df, p)) = ragidx_decode(&buf) {
+                    posts.push((t.clone(), p));
+                }
+            }
+            None => {}
+        }
+    }
+
+    // Con `filtro`, la paridad exige recalcular N Y avgdl sobre el subconjunto
+    // (no solo df): el scorer original filtra los docs ANTES de calcular los
+    // tres. Roberto (5-dic) lo señaló y tiene razón.
+    let filtros: Vec<&str> = filtro.split('|').filter(|s| !s.trim().is_empty()).collect();
+    let mut dlc = DlbCache::nueva(store);
+    let (n_eff, totaltok_eff, allowed): (f64, u64, Option<std::collections::HashSet<u32>>) =
+        if filtros.is_empty() {
+            (meta.n as f64, meta.totaltok, None)
+        } else {
+            let docmap = store.ragidx_docmap().ok()?;
+            let mut al = std::collections::HashSet::new();
+            let mut tot: u64 = 0;
+            for (i, id) in docmap.iter() {
+                if filtros.iter().any(|f| id.starts_with(*f)) {
+                    al.insert(*i);
+                    tot += dlc.dl(*i) as u64;
+                }
+            }
+            (al.len() as f64, tot, Some(al))
+        };
+    if n_eff < 1.0 {
+        return Some(String::new());
+    }
+    let avgdl = ((totaltok_eff as f64) / n_eff).max(1.0);
+
+    const K1: f64 = 1.2;
+    const B: f64 = 0.75;
+
+    // df efectivo por término (sobre el subconjunto si hay filtro).
+    let mut dfmap: HashMap<String, u32> = HashMap::new();
+    for (t, p) in posts.iter() {
+        let d = match &allowed {
+            None => p.len() as u32,
+            Some(al) => p.iter().filter(|(i, _)| al.contains(i)).count() as u32,
+        };
+        dfmap.insert(t.clone(), d);
+    }
+    let mut masa_q = 0.0f64;
+    for (_t, p) in posts.iter() {
+        let d = match &allowed {
+            None => p.len() as f64,
+            Some(al) => p.iter().filter(|(i, _)| al.contains(i)).count() as f64,
+        };
+        if d > 0.0 {
+            masa_q += (1.0 + (n_eff - d + 0.5) / (d + 0.5)).ln();
+        }
+    }
+    let masa_q = if masa_q > 0.0 { masa_q } else { 1.0 };
+
+    let mut acc: HashMap<u32, f64> = HashMap::new();
+    for (t, p) in posts.iter() {
+        let d = *dfmap.get(t).unwrap_or(&0) as f64;
+        if d <= 0.0 {
+            continue;
+        }
+        let idf = (1.0 + (n_eff - d + 0.5) / (d + 0.5)).ln();
+        for (di, tf) in p.iter() {
+            if let Some(ref al) = allowed {
+                if !al.contains(di) {
+                    continue;
+                }
+            }
+            let len = dlc.dl(*di) as f64;
+            if len == 0.0 {
+                continue;
+            }
+            let f = *tf as f64;
+            let tfn = f * (K1 + 1.0) / (f + K1 * (1.0 - B + B * len / avgdl));
+            *acc.entry(*di).or_insert(0.0) += idf * tfn;
+        }
+    }
+
+    let mut scored: Vec<(f64, u32)> = acc
+        .into_iter()
+        .map(|(i, s)| (s / masa_q, i))
+        .filter(|(s, _)| *s > 0.0 && *s >= min_score)
+        .collect();
+    // Mismo criterio de orden que el scan: score desc y, en empate, docidx asc
+    // (el scan usa un sort ESTABLE sobre docs en orden, que da exactamente eso).
+    scored.sort_by(|a, b| a.1.cmp(&b.1));
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored.truncate(k);
+
+    let mut out = String::new();
+    for (score, i) in scored.iter() {
+        let id = match store.ragidx_docid(*i) {
+            Ok(Some(x)) => x,
+            _ => continue,
+        };
+        let sub = encode_subkey(&[
+            Subscript::String("doc".to_string()),
+            Subscript::String(id.clone()),
+            Subscript::String("texto".to_string()),
+        ]);
+        let txt = match store.get_raw_subkey(&ns, &sub) {
+            Ok(Some(v)) => String::from_utf8_lossy(&v).into_owned(),
+            _ => continue,
+        };
+        let short = rag_trozo(&txt, &q_set, &dfmap, n_eff);
+        out.push_str(&format!(
+            "— [{}] (s={:.2}) {}\n",
+            id,
+            score,
+            short.replace(['\n', '\r'], " ")
+        ));
+    }
+    Some(out.trim_end().to_string())
+}
+
+/// Estado del índice y deriva contra el corpus real.
+fn rag_index_stats(host: &MemoryHost, args: &[Value]) -> String {
+    let ns = args
+        .first()
+        .map(|v| v.as_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "RAG".to_string());
+    let store = match host.lmdb_store() {
+        Some(s) => s,
+        None => return "sin LMDB".to_string(),
+    };
+    let state = store.ragidx_state().ok().flatten().unwrap_or_else(|| "ausente".to_string());
+    let reales = store.ragidx_docmap().map(|v| v.len()).unwrap_or(0);
+    let headroom_mb = store.headroom_bytes() / 1_048_576;
+    match store.ragidx_meta().ok().flatten().and_then(|m| ragidx_meta_parse(&m)) {
+        Some(m) => {
+            let avgdl = if m.n > 0 { m.totaltok as f64 / m.n as f64 } else { 0.0 };
+            format!(
+                "state={};ns={};n_index={};n_reales={};deriva={};totaltok={};avgdl={:.1};chars={};hash={:x};built_unix={};mapa_libre_MB={}",
+                state,
+                m.ns,
+                m.n,
+                reales,
+                reales as i64 - m.n as i64,
+                m.totaltok,
+                avgdl,
+                m.chars,
+                m.hash,
+                m.built,
+                headroom_mb
+            )
+        }
+        None => format!(
+            "state={};ns={};meta=ausente;n_reales={};mapa_libre_MB={} (el RAG usa el scan)",
+            state, ns, reales, headroom_mb
+        ),
+    }
+}
+
+/// Banco de medida honesto: alterna scan / índice repetición a repetición, de
+/// modo que ninguno de los dos se lleve la caché caliente del otro. Devuelve
+/// latencias y un hash de la salida de cada vía para ver la paridad de un vistazo.
+///
+/// `$DEVICE("rag:bench", consulta, modo, reps)` con modo = ambos|scan|idx.
+fn rag_bench(host: &MemoryHost, args: &[Value]) -> String {
+    let q = args.first().map(|v| v.as_string()).unwrap_or_default();
+    let modo = args.get(1).map(|v| v.as_string()).unwrap_or_else(|| "ambos".to_string());
+    let reps = args.get(2).map(|v| v.as_number() as usize).unwrap_or(5).clamp(1, 50);
+    if q.trim().is_empty() {
+        return "bench: consulta vacía".to_string();
+    }
+    let qargs: Vec<Value> = vec![Value::String(q.clone())];
+
+    let mut t_scan: Vec<f64> = Vec::new();
+    let mut t_idx: Vec<f64> = Vec::new();
+    let mut h_scan = 0u64;
+    let mut h_idx = 0u64;
+    let mut l_scan = 0usize;
+    let mut l_idx = 0usize;
+
+    for _ in 0..reps {
+        if modo == "ambos" || modo == "scan" {
+            let t0 = std::time::Instant::now();
+            let a = rag_query_scan(host, &qargs);
+            t_scan.push(t0.elapsed().as_secs_f64() * 1000.0);
+            h_scan = fnv1a(a.as_bytes());
+            l_scan = a.chars().count();
+        }
+        if modo == "ambos" || modo == "idx" {
+            let t1 = std::time::Instant::now();
+            let b = rag_query_idx_solo(host, &qargs);
+            t_idx.push(t1.elapsed().as_secs_f64() * 1000.0);
+            h_idx = fnv1a(b.as_bytes());
+            l_idx = b.chars().count();
+        }
+    }
+
+    let stat = |v: &mut Vec<f64>| -> (f64, f64, f64) {
+        if v.is_empty() {
+            return (0.0, 0.0, 0.0);
+        }
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let media = v.iter().sum::<f64>() / v.len() as f64;
+        (media, v[0], v[v.len() - 1])
+    };
+    let (ms_s, min_s, max_s) = stat(&mut t_scan);
+    let (ms_i, min_i, max_i) = stat(&mut t_idx);
+
+    let mut out = String::new();
+    if !t_scan.is_empty() {
+        out.push_str(&format!(
+            "scan: media={ms_s:.1}ms min={min_s:.1}ms max={max_s:.1}ms chars={l_scan} hash={h_scan:016x} | "
+        ));
+    }
+    if !t_idx.is_empty() {
+        out.push_str(&format!(
+            "idx: media={ms_i:.1}ms min={min_i:.1}ms max={max_i:.1}ms chars={l_idx} hash={h_idx:016x} | "
+        ));
+    }
+    if !t_scan.is_empty() && !t_idx.is_empty() {
+        let igual = h_scan == h_idx && l_scan == l_idx;
+        let x = if ms_i > 0.0 { ms_s / ms_i } else { 0.0 };
+        out.push_str(&format!(
+            "paridad={} x{:.1}",
+            if igual { "SI" } else { "NO" },
+            x
+        ));
+    }
+    out.trim_end_matches(" | ").to_string()
 }
 
 fn rag_stats(host: &MemoryHost, args: &[Value]) -> String {
@@ -4509,6 +5279,13 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 //   $DEVICE("rag:stats",[ns])                         → "docs=N;chars=M"
                 match action {
                     "query" => Ok(Value::String(rag_query(self, &args))),
+                    // 5-dic-2026: índice invertido. `query:idx` nunca cae al
+                    // scan y `query:scan` nunca usa el índice → A/B de paridad.
+                    "query:idx" => Ok(Value::String(rag_query_idx_solo(self, &args))),
+                    "query:scan" => Ok(Value::String(rag_query_scan(self, &args))),
+                    "bench" => Ok(Value::String(rag_bench(self, &args))),
+                    "index:build" => Ok(Value::String(rag_index_build(self, &args))),
+                    "index:stats" => Ok(Value::String(rag_index_stats(self, &args))),
                     "stats" => Ok(Value::String(rag_stats(self, &args))),
                     // 21-nov-2026: busqueda VECTORIAL (coseno sobre vectores
                     // precalculados fuera del motor y cargados como datos)
