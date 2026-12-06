@@ -89,11 +89,21 @@ impl Compiler {
         // string y NO debe compilarse como código M.
         // Fix 2026-08-09: prompts largos con comillas rompían el parser
         // (MUNDEF/MFUNCTION) porque source.lines() partía el string.
-        let lines: Vec<String> = split_lines_respecting_strings(source);
+        // Cada línea lleva su NÚMERO ORIGINAL junto al texto. El fix del `D` a
+        // mitad de línea (más abajo) REINYECTA líneas: si el número saliera del
+        // índice del vector, cada reinyección desplazaría el número de TODAS las
+        // instrucciones siguientes. Medido con el binario anterior: hasta +544
+        // líneas de desfase en _pct_DBSYNC.m y 52 rutinas con >10 — los errores
+        // en producción apuntarían a la línea equivocada.
+        let mut lines: Vec<(String, usize)> = split_lines_respecting_strings(source)
+            .into_iter()
+            .enumerate()
+            .map(|(k, s)| (s, k + 1))
+            .collect();
         let mut i = 0;
         while i < lines.len() {
-            let raw_line = lines[i].as_str();
-            let line_number = i + 1 + line_offset;
+            let raw_line = lines[i].0.as_str();
+            let line_number = lines[i].1 + line_offset;
             let trimmed = strip_comment(raw_line).trim();
             let (dot_count, line) = split_dots(trimmed);
             if line.is_empty() { i += 1; continue; }
@@ -124,54 +134,76 @@ impl Compiler {
                 let for_with_do = ends_with_do && has_for;
                 let if_with_do = ends_with_do && has_if && !has_for;
 
-                // Helper: collect body lines at higher dot level
-                let mut collect_body = |base_dots: u32, start: usize| -> (String, usize) {
-                    let mut body = String::new();
-                    let mut j = start;
-                    while j < lines.len() {
-                        let raw = strip_comment(lines[j].as_str());
-                        if raw.trim().is_empty() { j += 1; continue; }
-                        let (nd, nline) = split_dots(raw);
-                        // Línea de SOLO comentario (`. ; texto`): tras quitar dots y
-                        // comentario no queda código → saltarla SIN añadir un DO vacío
-                        // al body (un DO sin argumento rompe el bloque → MUNDEF).
-                        if nline.trim().is_empty() { j += 1; continue; }
-                        if nd > base_dots {
-                            // Preservar todos los dots originales para que
-                            // la compilación recursiva (FOR DO anidado)
-                            // pueda detectar indentación correctamente
-                            body.push_str(&".".repeat(nd as usize));
-                            body.push(' ');
-                            body.push_str(nline.trim());
-                            body.push('\n');
-                            j += 1;
-                        } else { break; }
+                // La recogida de bloque vive en `collect_dot_body` (función libre):
+                // así esta rama puede REINYECTAR líneas en `lines` sin chocar con
+                // el préstamo inmutable que imponía la antigua closure.
+
+                // Fix 2026-12-06: `D` desargumentado A MITAD de línea + bloque dot.
+                //
+                // Formas reales: `I ch=cur D  W "sin cambios"` (%LAPL.m:77),
+                // `I sec="c" D  Q` (%LS5.m:13), `F  D  Q:P=""` (%AGENTE.m:157).
+                // `ends_with_do` es false porque la línea acaba en OTRA orden, así
+                // que la rama de bloque no se activaba y las líneas con punto
+                // siguientes se compilaban como sentencias SUELTAS: corrían
+                // siempre que se llegara a la línea, ignorando la condición.
+                // Medido: con `I x>5 D  Q` y x=1 el bloque se ejecutaba.
+                //
+                // Se reescribe a la forma que el motor ya trata bien y se
+                // REINYECTA en `lines`, para que la recogida de bloque de abajo
+                // (for_with_do / if_with_do) haga el trabajo ya probado:
+                //     <cabeza> D
+                //     . <cola de la misma línea>
+                //     <cuerpo con sus dots>
+                // Condición ESTRECHA: sólo `D`/`DO` seguido de DOS O MÁS espacios.
+                // `D SUBC` (un espacio) es una LLAMADA con argumento y NO se toca:
+                // la convención MSM escribe `D  <orden>` con doble espacio justo
+                // para distinguirlo. Verificado con T22 (L1–L5) y T23 (N1–N6).
+                if enable_block_collection && !ends_with_do {
+                    if let Some((head, tail)) = do_desargumentado(code) {
+                        let (body_lines, j) = collect_dot_body(&lines, dot_count, i + 1);
+                        let pad = ".".repeat(dot_count as usize);
+                        let numero = lines[i].1;
+                        let mut new_lines: Vec<(String, usize)> = vec![
+                            (format!("{}{} D", pad, head.trim()), numero),
+                            (format!("{}. {}", pad, tail.trim()), numero),
+                        ];
+                        for (l, n) in body_lines {
+                            if !l.trim().is_empty() {
+                                new_lines.push((l, n));
+                            }
+                        }
+                        // [i, j) → las líneas nuevas; el bucle vuelve a entrar en
+                        // la MISMA posición, ya sin `D` a mitad. Conservan el
+                        // número de línea original para no desfasar diagnósticos.
+                        lines.splice(i..j, new_lines);
+                        continue;
                     }
-                    (body, j)
-                };
+                }
 
                 if enable_block_collection && for_with_do {
-                    let (body_lines, j) = collect_body(dot_count, i + 1);
-                    let body_trimmed = format!("{}\n{}", code, body_lines).trim().to_string();
+                    let (body_lines, j) = collect_dot_body(&lines, dot_count, i + 1);
+                    let body_trimmed = format!("{}\n{}", code, join_body(&body_lines)).trim().to_string();
                     if !body_trimmed.is_empty() {
                         compile_line(&body_trimmed, line_number, &mut instructions)?;
                     }
                     i = j - 1;
                 } else if enable_block_collection && if_with_do {
                     // IF ... DO with optional ELSE DO
-                    let (true_body, j) = collect_body(dot_count, i + 1);
+                    let (true_body, j) = collect_dot_body(&lines, dot_count, i + 1);
+                    let true_body = join_body(&true_body);
                     let mut false_body = String::new();
                     let mut k = j;
                     // Check if next non-empty line at base dots starts with ELSE/E
                     while k < lines.len() {
-                        let nl = strip_comment(lines[k].as_str()).trim();
+                        let nl = strip_comment(lines[k].0.as_str()).trim();
                         if nl.is_empty() { k += 1; continue; }
                         let (nd, eline) = split_dots(nl);
                         if nd == dot_count {
                             let eu = eline.trim().to_uppercase();
                             if eu.starts_with("ELSE") || eu.starts_with("E ") || eu == "E" {
                                 // Collect ELSE body
-                                let (else_body, l) = collect_body(dot_count, k + 1);
+                                let (else_body, l) = collect_dot_body(&lines, dot_count, k + 1);
+                                let else_body = join_body(&else_body);
                                 // Fix 2026-08-28 (ELSE con IF anidado): si el ELSE
                                 // es `E I cond D`, el false_body DEBE conservar la
                                 // condición (`I cond D\n...`) — antes solo guardaba
@@ -684,6 +716,108 @@ fn is_if_segment(segment: &str) -> bool {
 /// pegados a un operador). `next_command_boundary` ya hace ese trabajo; aquí
 /// sólo se acumula. La primera entrada puede ser una condición sin comando
 /// (p.ej. `c1,c2` cuando la línea ya venía precedida de su `I`).
+/// Recoge las líneas de cuerpo más indentadas que `base_dots`, devolviéndolas
+/// con sus dots ORIGINALES (la compilación recursiva los necesita para detectar
+/// anidamiento) y el índice de la primera línea NO consumida.
+///
+/// Antes era una closure dentro de `compile_with_opts`; se sacó a función libre
+/// porque la rama del `D` a mitad de línea necesita REINYECTAR líneas en `lines`
+/// y el préstamo inmutable de la closure lo impedía.
+/// Devuelve el cuerpo con el NÚMERO DE LÍNEA de cada una (no el índice del
+/// vector): las líneas reinyectadas por el fix del `D` a mitad llevan el número
+/// de la línea original, y el cuerpo tiene que propagarlo.
+fn collect_dot_body(
+    lines: &[(String, usize)],
+    base_dots: u32,
+    start: usize,
+) -> (Vec<(String, usize)>, usize) {
+    let mut body: Vec<(String, usize)> = Vec::new();
+    let mut j = start;
+    while j < lines.len() {
+        let raw = strip_comment(lines[j].0.as_str());
+        if raw.trim().is_empty() { j += 1; continue; }
+        let (nd, nline) = split_dots(raw);
+        // Línea de SOLO comentario (`. ; texto`): tras quitar dots y
+        // comentario no queda código → saltarla SIN añadir un DO vacío
+        // al body (un DO sin argumento rompe el bloque → MUNDEF).
+        if nline.trim().is_empty() { j += 1; continue; }
+        if nd > base_dots {
+            // Preservar todos los dots originales para que
+            // la compilación recursiva (FOR DO anidado)
+            // pueda detectar indentación correctamente
+            body.push((
+                format!("{}{}", ".".repeat(nd as usize), format_args!(" {}", nline.trim())),
+                lines[j].1,
+            ));
+            j += 1;
+        } else { break; }
+    }
+    (body, j)
+}
+
+/// Une un cuerpo recogido en el texto multilínea que espera `compile_line`.
+/// Los números de línea se ignoran aquí: el cuerpo se compila inline y hereda
+/// el de la instrucción que lo gobierna (comportamiento previo).
+fn join_body(body: &[(String, usize)]) -> String {
+    let mut s = String::new();
+    for (l, _) in body {
+        s.push_str(l);
+        s.push('\n');
+    }
+    s
+}
+
+/// Busca un `D`/`DO` DESARGUMENTADO a mitad de línea y devuelve `(cabeza, cola)`.
+///
+/// El criterio es el DOBLE ESPACIO: en M `D SUBC` es una llamada (un espacio +
+/// entryref) y `D  Q:P=""` es «abre bloque». MSM escribe el desargumentado con
+/// dos o más espacios, y eso es lo único que lo distingue sin ambigüedad. Con la
+/// condición anterior (cualquier segmento que fuera `D`) también se reescribían
+/// llamadas, y aunque las pruebas no mostraron daño, el radio era innecesario.
+fn do_desargumentado(code: &str) -> Option<(String, String)> {
+    let b = code.as_bytes();
+    let mut i = 0usize;
+    let mut prof = 0i32;
+    let mut en_str = false;
+    let mut inicio: Option<usize> = None;
+    while i < b.len() {
+        let c = b[i] as char;
+        if en_str {
+            if c == '"' { en_str = false; }
+            i += 1;
+            continue;
+        }
+        match c {
+            '"' => { en_str = true; inicio = None; }
+            '(' | '[' | '{' => { prof += 1; inicio = None; }
+            ')' | ']' | '}' => { prof -= 1; inicio = None; }
+            ' ' | '\t' => {
+                if let Some(ini) = inicio.take() {
+                    let tok = &code[ini..i];
+                    if tok.eq_ignore_ascii_case("d") || tok.eq_ignore_ascii_case("do") {
+                        let mut k = i;
+                        while k < b.len() && (b[k] as char == ' ' || b[k] as char == '\t') {
+                            k += 1;
+                        }
+                        if k - i >= 2 && k < b.len() {
+                            let head = code[..ini].trim();
+                            let tail = code[k..].trim();
+                            if !head.is_empty() && !tail.is_empty() {
+                                return Some((head.to_string(), tail.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                if inicio.is_none() { inicio = Some(i); }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 fn split_top_segments(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut rest = text.trim();
