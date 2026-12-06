@@ -3635,6 +3635,224 @@ pub fn sys_ps_top(n: usize) -> String {
     v.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("\n")
 }
 
+// ── Windows: muestreo del sistema para $DEVICE("sys:top") ────────────────────
+// Rama `windows` (dic-2026). En Windows no existen /proc, /proc/uptime ni
+// statvfs, así que el contrato de claves se cumple con las APIs nativas:
+//   Kernel32: GetProcessTimes · K32GetProcessMemoryInfo · GetProcessHandleCount
+//             CreateToolhelp32Snapshot/Thread32First/Next · GlobalMemoryStatusEx
+//             GetDiskFreeSpaceExW
+// Sin crates nuevas: `extern "system"` a pelo, el mismo patrón que ya usa
+// mvm-nas::peak_rss_mb.
+//
+// Honestidad del dato (lo que NO se finge):
+//   · load1/load5/load15 → NO se emiten. Windows no tiene load average; una
+//     cola de CPU instantánea no es lo mismo y ponerla ahí sería mentir en %SS.
+//   · fds → GetProcessHandleCount: handles del proceso, el equivalente real.
+//   · uptime_s → uptime DEL PROCESO, igual que en Linux (no de la máquina).
+#[cfg(windows)]
+mod win_sys {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    impl FileTime {
+        fn as_u64(&self) -> u64 {
+            ((self.high as u64) << 32) | self.low as u64
+        }
+    }
+
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+
+    #[repr(C)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+
+    #[repr(C)]
+    struct ThreadEntry32 {
+        size: u32,
+        usage: u32,
+        thread_id: u32,
+        owner_process_id: u32,
+        base_pri: i32,
+        delta_pri: i32,
+        flags: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn GetCurrentProcessId() -> u32;
+        fn GetProcessTimes(
+            handle: *mut c_void,
+            creation: *mut FileTime,
+            exit: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+        fn GetSystemTimeAsFileTime(out: *mut FileTime);
+        fn GetTickCount64() -> u64;
+        fn K32GetProcessMemoryInfo(
+            handle: *mut c_void,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
+        fn GetProcessHandleCount(handle: *mut c_void, count: *mut u32) -> i32;
+        fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> *mut c_void;
+        fn Thread32First(snapshot: *mut c_void, entry: *mut ThreadEntry32) -> i32;
+        fn Thread32Next(snapshot: *mut c_void, entry: *mut ThreadEntry32) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+        fn GetDiskFreeSpaceExW(
+            dir: *const u16,
+            free_to_caller: *mut u64,
+            total: *mut u64,
+            total_free: *mut u64,
+        ) -> i32;
+    }
+
+    const TH32CS_SNAPTHREAD: u32 = 0x0000_0004;
+
+    /// Hilos del proceso actual vía Toolhelp (kernel32). None si la API falla:
+    /// devolver 0 sería afirmar que el proceso no tiene hilos.
+    fn thread_count() -> Option<u32> {
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            if snap.is_null() || snap as isize == -1 {
+                return None;
+            }
+            let me = GetCurrentProcessId();
+            let mut e: ThreadEntry32 = std::mem::zeroed();
+            e.size = std::mem::size_of::<ThreadEntry32>() as u32;
+            let mut n = 0u32;
+            let mut ok = Thread32First(snap, &mut e);
+            while ok != 0 {
+                if e.owner_process_id == me {
+                    n += 1;
+                }
+                ok = Thread32Next(snap, &mut e);
+            }
+            CloseHandle(snap);
+            Some(n)
+        }
+    }
+
+    /// Base para medir disco: LUMEN_DISK_PATH si está, si no el cwd del nodo.
+    fn disk_root() -> std::path::PathBuf {
+        match std::env::var("LUMEN_DISK_PATH") {
+            Ok(p) if !p.trim().is_empty() => std::path::PathBuf::from(p),
+            _ => std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")),
+        }
+    }
+
+    pub fn sample() -> String {
+        let mut s = String::new();
+        unsafe {
+            let h = GetCurrentProcess();
+
+            // --- proceso: CPU, uptime propio ---
+            let mut cre: FileTime = std::mem::zeroed();
+            let mut exi: FileTime = std::mem::zeroed();
+            let mut ker: FileTime = std::mem::zeroed();
+            let mut usr: FileTime = std::mem::zeroed();
+            if GetProcessTimes(h, &mut cre, &mut exi, &mut ker, &mut usr) != 0 {
+                // FILETIME va en unidades de 100 ns
+                let cpu_100ns = ker.as_u64().saturating_add(usr.as_u64());
+                // ticks de 10 ms: la misma unidad que /proc/self/stat en Linux
+                s.push_str(&format!(";cpu_ticks={}", cpu_100ns / 100_000));
+                let mut now: FileTime = std::mem::zeroed();
+                GetSystemTimeAsFileTime(&mut now);
+                let up_100ns = now.as_u64().saturating_sub(cre.as_u64());
+                // Se emite SIEMPRE, aunque sea 0: un proceso recién lanzado tiene
+                // uptime 0 s, y eso es un dato — no un «n/d».
+                s.push_str(&format!(";uptime_s={}", up_100ns / 10_000_000));
+                if up_100ns > 0 {
+                    let pct = (cpu_100ns as f64 / up_100ns as f64) * 100.0;
+                    s.push_str(&format!(";cpu_pct={pct:.1}"));
+                }
+            }
+
+            // Uptime de la MÁQUINA, misma clave que en Linux (/proc/uptime).
+            let boot_ms = GetTickCount64();
+            if boot_ms > 0 {
+                s.push_str(&format!(";boot_s={}", boot_ms / 1000));
+            }
+
+            // --- memoria del proceso: RSS actual y pico ---
+            let mut pmc: ProcessMemoryCounters = std::mem::zeroed();
+            pmc.cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+            if K32GetProcessMemoryInfo(h, &mut pmc, pmc.cb) != 0 {
+                s.push_str(&format!(";rss_kb={}", pmc.working_set_size / 1024));
+                s.push_str(&format!(";hwm_kb={}", pmc.peak_working_set_size / 1024));
+            }
+
+            if let Some(t) = thread_count() {
+                s.push_str(&format!(";threads={t}"));
+            }
+
+            let mut handles = 0u32;
+            if GetProcessHandleCount(h, &mut handles) != 0 {
+                s.push_str(&format!(";fds={handles}"));
+            }
+
+            // --- sistema: RAM física ---
+            let mut ms: MemoryStatusEx = std::mem::zeroed();
+            ms.length = std::mem::size_of::<MemoryStatusEx>() as u32;
+            if GlobalMemoryStatusEx(&mut ms) != 0 {
+                s.push_str(&format!(";mem_total_kb={}", ms.total_phys / 1024));
+                s.push_str(&format!(";mem_avail_kb={}", ms.avail_phys / 1024));
+            }
+            // load1/load5/load15: no existen en Windows — se omiten, no se finge.
+
+            // --- disco ---
+            let root = disk_root();
+            let wide: Vec<u16> = root
+                .to_string_lossy()
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let mut free_caller = 0u64;
+            let mut total = 0u64;
+            let mut total_free = 0u64;
+            if GetDiskFreeSpaceExW(wide.as_ptr(), &mut free_caller, &mut total, &mut total_free) != 0
+                && total > 0
+            {
+                let total_mb = total / 1_048_576;
+                let free_mb = free_caller / 1_048_576;
+                let used_pct = 100u64.saturating_mul(total.saturating_sub(total_free)) / total;
+                let shown = root.to_string_lossy();
+                s.push_str(&format!(
+                    ";disk_path={shown};disk_total_mb={total_mb};disk_free_mb={free_mb};disk_used_pct={used_pct}"
+                ));
+            }
+        }
+        s
+    }
+}
+
 /// Top del nodo. En wasm32 no hay procesos ni /proc: se devuelve un conjunto
 /// vacío en vez de llamar a `std::process::id()` (que en wasm PANIQUEA y rompe
 /// el módulo JS con "unreachable").
@@ -3695,6 +3913,13 @@ pub fn sys_top() -> String {
                 }
             }
         }
+        // Uptime de la MÁQUINA (no del proceso): es lo que hace honesto el
+        // `arranque` de ^SYSINFO — HORA − arranque = tiempo encendida.
+        if let Ok(up) = std::fs::read_to_string("/proc/uptime") {
+            if let Some(secs) = up.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()) {
+                s.push_str(&format!(";boot_s={}", secs as u64));
+            }
+        }
         if let Ok(ld) = std::fs::read_to_string("/proc/loadavg") {
             let p: Vec<&str> = ld.split_whitespace().collect();
             if p.len() >= 3 {
@@ -3736,6 +3961,11 @@ pub fn sys_top() -> String {
                 }
             }
         }
+    }
+    // Windows (rama `windows`): mismas claves, APIs nativas. Ver `win_sys`.
+    #[cfg(windows)]
+    {
+        s.push_str(&win_sys::sample());
     }
     s
 }
@@ -6948,3 +7178,56 @@ mod rag_trozo_tests {
 }
 
 // longitudes esperadas: v1=222 v2=220 v3=21
+
+// ── Contrato de $DEVICE("sys:top") entre plataformas ─────────────────────────
+// El %SS y el dashboard leen estas claves por nombre: si una plataforma deja de
+// emitirlas, la salida se llena de «n/d» sin que nada falle. Este test es el
+// que impide que eso vuelva a pasar en silencio.
+#[cfg(test)]
+mod sys_top_contrato {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn kv(s: &str) -> HashMap<String, String> {
+        s.split(';')
+            .filter_map(|p| p.split_once('='))
+            .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+            .collect()
+    }
+
+    fn num_u64(m: &HashMap<String, String>, k: &str) -> u64 {
+        m.get(k)
+            .unwrap_or_else(|| panic!("falta la clave `{k}` en sys:top"))
+            .parse()
+            .unwrap_or_else(|e| panic!("`{k}` no es número: {e}"))
+    }
+
+    #[test]
+    fn sys_top_emite_el_contrato_minimo() {
+        if cfg!(target_arch = "wasm32") {
+            return; // en wasm no hay proceso ni disco
+        }
+        let s = sys_top();
+        let m = kv(&s);
+        assert!(m.contains_key("pid"), "pid obligatorio — raw={s}");
+        assert!(num_u64(&m, "mem_total_kb") > 100_000, "mem_total_kb absurdo — raw={s}");
+        assert!(num_u64(&m, "disk_total_mb") > 1_000, "disk_total_mb absurdo — raw={s}");
+        assert!(num_u64(&m, "boot_s") > 0, "boot_s (uptime de máquina) > 0 — raw={s}");
+        assert!(m.contains_key("uptime_s"), "uptime_s siempre presente — raw={s}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_no_inventa_lo_que_no_tiene() {
+        let s = sys_top();
+        let m = kv(&s);
+        assert!(num_u64(&m, "threads") >= 1, "hilos ≥ 1 — raw={s}");
+        assert!(num_u64(&m, "fds") >= 1, "handles ≥ 1 — raw={s}");
+        assert!(num_u64(&m, "rss_kb") > 0, "rss_kb > 0 — raw={s}");
+        assert!(
+            !m.contains_key("load1"),
+            "Windows no tiene load average: load1 NO debe fabricarse — raw={s}"
+        );
+    }
+}
+
