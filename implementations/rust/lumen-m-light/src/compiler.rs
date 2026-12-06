@@ -198,16 +198,49 @@ impl Compiler {
                         break;
                     }
                     // Strip trailing DO/D from IF line since blocks are already collected
-                    let condition = code.trim_end_matches(" DO").trim_end_matches(" D");
+                    let condition_text = code.trim_end_matches(" DO").trim_end_matches(" D");
                     // Fix 2026-09-18 (cadena `I c1 I c2 … D` + bloque dot): el resto de
                     // condicionales quedaba DENTRO de la condición (\x01) y eval_expr la
                     // rompía — MUNDEF «undefined variable: …» con operandos simples, o
                     // (comparando strings) evaluaba solo el primer comparando → el bloque
                     // se disparaba SIEMPRE. Normalizar a comas: AND con short-circuit
                     // (misma semántica M que la cadena de IFs).
-                    let condition = normalize_if_chain(condition);
-                    let if_arg = format!("{}{}{}{}{}", condition, "\x01", true_body.trim(), "\x01", false_body.trim());
-                    compile_line(&if_arg, line_number, &mut instructions)?;
+                    //
+                    // Fix 2026-12-06 (comando ANTES del IF que abre el bloque):
+                    // `I 'mrok S mrc=$$CLASE^%ERRLLM(resp) I mrc=1!(mrc=2) D` + cuerpo.
+                    // La normalización a comas daba por hecho que TODO lo anterior a la
+                    // `D` era condición, así que el `S` caía dentro de la condición y
+                    // eval_expr reventaba con «undefined variable: mrok S mrc…». Además
+                    // mandaba el bloque al primer IF, cuando en M la D pertenece a la
+                    // ÚLTIMA condición: el `S` tiene que ejecutarse y decidir el segundo.
+                    //
+                    // Regla real de M: un `I` gobierna el RESTO de la línea. Si hay
+                    // segmentos no condicionales, se reproduce anidando:
+                    //     I c1 D
+                    //     . resto de la línea … D
+                    //     . . cuerpo
+                    // y la compilación recursiva del cuerpo inline vuelve a entrar aquí
+                    // hasta que sólo queda el IF que abre el bloque.
+                    let segments = split_top_segments(condition_text);
+                    let pure_chain =
+                        !segments.is_empty() && segments.iter().all(|s| is_if_segment(s));
+                    if pure_chain {
+                        let condition = normalize_if_chain(condition_text);
+                        let if_arg = format!(
+                            "{}{}{}{}{}",
+                            condition, "\x01", true_body.trim(), "\x01", false_body.trim()
+                        );
+                        compile_line(&if_arg, line_number, &mut instructions)?;
+                    } else {
+                        // Segmentos con comandos intercalados: anidar (ver emit_if_governs).
+                        emit_if_governs(
+                            &segments,
+                            true_body.trim(),
+                            false_body.trim(),
+                            line_number,
+                            &mut instructions,
+                        )?;
+                    }
                     i = k - 1;  // Skip ELSE and its body too
                 } else {
                     compile_line(code, line_number, &mut instructions)?;
@@ -638,6 +671,99 @@ fn normalize_if_chain(condition: &str) -> String {
     out
 }
 
+/// ¿El segmento empieza por `I`/`IF` (condicional)?
+fn is_if_segment(segment: &str) -> bool {
+    let t = segment.trim_start();
+    let end = t.find(char::is_whitespace).unwrap_or(t.len());
+    let token = t[..end].split(':').next().unwrap_or("");
+    token.eq_ignore_ascii_case("I") || token.eq_ignore_ascii_case("IF")
+}
+
+/// Parte una línea M en segmentos de comando top-level, respetando paréntesis,
+/// llaves, strings y los espacios que pertenecen a una expresión (los que van
+/// pegados a un operador). `next_command_boundary` ya hace ese trabajo; aquí
+/// sólo se acumula. La primera entrada puede ser una condición sin comando
+/// (p.ej. `c1,c2` cuando la línea ya venía precedida de su `I`).
+fn split_top_segments(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let b = next_command_boundary(rest);
+        if b >= rest.len() {
+            out.push(rest.trim().to_string());
+            break;
+        }
+        out.push(rest[..b].trim().to_string());
+        rest = rest[b..].trim_start();
+    }
+    out.retain(|s| !s.is_empty());
+    out
+}
+
+/// Emite la línea y su bloque dot reproduciendo la regla de M: **un `I`
+/// gobierna el resto de la línea**. Los segmentos no condicionales se emiten
+/// como instrucciones normales; al llegar a un `I`, todo lo que queda (más el
+/// bloque) pasa a ser su cuerpo inline, y la compilación recursiva de ese
+/// cuerpo vuelve a aplicar esta misma regla.
+///
+/// Caso que motivó esto (`%MR.m:29`):
+/// `I 'mrok S mrc=$$CLASE^%ERRLLM(resp) I mrc=1!(mrc=2) D` + cuerpo
+///   → `I 'mrok` \x01 `S mrc=… I mrc=1!(mrc=2) D` + cuerpo
+///   → dentro: `S mrc=…` y luego `I mrc=1!(mrc=2)` \x01 cuerpo
+/// El `S` se ejecuta (ya está bajo el guard de `'mrok`) y la última condición
+/// decide el bloque — antes el `S` acababa DENTRO de la condición y el bloque
+/// colgaba del primer IF.
+fn emit_if_governs(
+    segments: &[String],
+    body: &str,
+    false_body: &str,
+    line_number: usize,
+    instructions: &mut Vec<Instruction>,
+) -> Result<(), String> {
+    let mut idx = 0;
+    while idx < segments.len() {
+        let seg = segments[idx].trim();
+        if is_if_segment(seg) {
+            let after = seg[seg.find(char::is_whitespace).unwrap_or(seg.len())..].trim();
+            if after.is_empty() {
+                // `I` suelto sin condición: emitir tal cual y seguir
+                compile_line(seg, line_number, instructions)?;
+                idx += 1;
+                continue;
+            }
+            let rest = segments[idx + 1..].join(" ");
+            // Sólo hace falta reañadir la `D` (marcador de bloque) si en el resto
+            // queda otro IF que deba adoptar el cuerpo; si no, el bloque entra
+            // como líneas siguientes dentro de este mismo guard.
+            let rest_has_if = segments[idx + 1..].iter().any(|s| is_if_segment(s));
+            let inner = if rest.trim().is_empty() {
+                body.trim().to_string()
+            } else if body.trim().is_empty() {
+                rest.trim().to_string()
+            } else if rest_has_if {
+                // El resto de la línea MÁS el bloque: al compilarse inline vuelve
+                // a entrar en esta misma rama hasta quedarse con un solo IF.
+                format!("{} D\n{}", rest.trim(), body.trim())
+            } else {
+                format!("{}\n{}", rest.trim(), body.trim())
+            };
+            let if_arg = format!("{}\x01{}\x01{}", seg, inner, false_body.trim());
+            compile_line(&if_arg, line_number, instructions)?;
+            return Ok(());
+        }
+        // Comando no condicional: se ejecuta en secuencia (sin guard propio) y
+        // se sigue buscando el IF que gobierna el bloque.
+        compile_line(seg, line_number, instructions)?;
+        idx += 1;
+    }
+    // Sin ningún IF en la línea: el bloque queda sin guard (no debería ocurrir,
+    // porque esta rama exige `has_if`), pero mejor ejecutarlo que perderlo.
+    if !body.trim().is_empty() {
+        compile_line(body.trim(), line_number, instructions)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,6 +803,103 @@ mod tests {
             let mut vm = crate::Vm::new(program, &mut host);
             let execution = vm.run();
             assert!(!matches!(execution, crate::Execution::Error), "{code:?} got {execution:?}");
+            assert_eq!(vm.state.output, want, "salida para {code:?}");
+        }
+    }
+
+    /// Fix 2026-12-06 (`%MR.m:29`): comandos ANTES del IF que abre el bloque.
+    /// `I 'mrok S mrc=… I mrc=1!(mrc=2) D` + cuerpo. Antes el `S` caía dentro
+    /// de la condición (MUNDEF «undefined variable: mrok S mrc…») y el bloque
+    /// colgaba del primer IF → el 404 del LLM se volvía invisible en vez de
+    /// decidir la rama de error.
+    #[test]
+    fn if_line_with_command_before_do_block() {
+        // (código, salida esperada)
+        let cases: Vec<(&str, &str)> = vec![
+            // 'mrok cierto (mrok=0) y mrc=2 → el bloque SÍ corre
+            (
+                "S mrok=0\nI 'mrok S mrc=2 I mrc=1!(mrc=2) D\n. S ^R=\"ok\"\nW $G(^R) Q",
+                "ok",
+            ),
+            // ya estaba ok (mrok=1): no se ejecuta nada — ni el S ni el bloque,
+            // y sin MUNDEF por evaluar mrc sin definir
+            (
+                "S mrok=1\nI 'mrok S mrc=2 I mrc=1!(mrc=2) D\n. S ^R=\"ok\"\nW $G(^R) Q",
+                "",
+            ),
+            // el S corre (mrc=3) pero la ÚLTIMA condición es falsa → bloque NO.
+            // Este es el caso que distingue «arreglado» de «enmascarado».
+            (
+                "S mrok=0\nI 'mrok S mrc=3 I mrc=1!(mrc=2) D\n. S ^R=\"ok\"\nW $G(^R) Q",
+                "",
+            ),
+        ];
+        for (code, want) in cases {
+            let program = crate::compiler::Compiler::compile(code).unwrap();
+            let mut host = crate::MemoryHost::default();
+            let mut vm = crate::Vm::new(program, &mut host);
+            let execution = vm.run();
+            assert!(
+                !matches!(execution, crate::Execution::Error),
+                "{code:?} got {execution:?}"
+            );
+            assert_eq!(vm.state.output, want, "salida para {code:?}");
+        }
+    }
+
+    /// Fix 2026-12-06: tres comandos con dos condicionales intercalados —
+    /// cada `I` gobierna el resto de la línea, así que un fallo en el primero
+    /// impide llegar al segundo.
+    #[test]
+    fn interleaved_guards_nest_in_order() {
+        let cases: Vec<(&str, &str)> = vec![
+            // b=0 → corta antes del bloque
+            (
+                "S a=1,b=0\nI a S x=1 I b S y=2 I y=2 D\n. S ^R=\"no\"\nW $G(^R) Q",
+                "",
+            ),
+            // b=1 → el bloque corre
+            (
+                "S a=1,b=1\nI a S x=1 I b S y=2 I y=2 D\n. S ^R=\"no\"\nW $G(^R) Q",
+                "no",
+            ),
+            // a=0 → no corre ni el primer S ni el bloque
+            (
+                "S a=0,b=1\nI a S x=1 I b S y=2 I y=2 D\n. S ^R=\"no\"\nW $G(^R) Q",
+                "",
+            ),
+        ];
+        for (code, want) in cases {
+            let program = crate::compiler::Compiler::compile(code).unwrap();
+            let mut host = crate::MemoryHost::default();
+            let mut vm = crate::Vm::new(program, &mut host);
+            let execution = vm.run();
+            assert!(
+                !matches!(execution, crate::Execution::Error),
+                "{code:?} got {execution:?}"
+            );
+            assert_eq!(vm.state.output, want, "salida para {code:?}");
+        }
+    }
+
+    /// Fix 2026-12-06: `I cond S x=1 D` + bloque (el `S` es el último comando antes
+    /// de la `D`, sin otro IF detrás). El bloque pertenece al guard: corre con cond
+    /// cierta y no con cond falsa.
+    #[test]
+    fn block_after_trailing_command_stays_guarded() {
+        let cases: Vec<(&str, &str)> = vec![
+            ("S a=1\nI a S y=1 D\n. S ^R=\"yes\"\nW $G(^R) Q", "yes"),
+            ("S a=0\nI a S y=1 D\n. S ^R=\"yes\"\nW $G(^R) Q", ""),
+        ];
+        for (code, want) in cases {
+            let program = crate::compiler::Compiler::compile(code).unwrap();
+            let mut host = crate::MemoryHost::default();
+            let mut vm = crate::Vm::new(program, &mut host);
+            let execution = vm.run();
+            assert!(
+                !matches!(execution, crate::Execution::Error),
+                "{code:?} got {execution:?}"
+            );
             assert_eq!(vm.state.output, want, "salida para {code:?}");
         }
     }
