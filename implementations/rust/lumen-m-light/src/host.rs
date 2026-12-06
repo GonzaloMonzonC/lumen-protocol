@@ -1588,6 +1588,11 @@ pub const DEVICE_CATALOG: &[&str] = &[
     "ddp:health",
     "ddp:pull",
     "ddp:push",
+    // Descubrimiento en LAN (07-dic-2026): un nodo se anuncia por UDP broadcast
+    // y escucha a los demás. Sin hub y sin lista escrita a mano.
+    "lan:anunciar",
+    "lan:descubrir",
+    "lan:ip",
     "mcp:list",
     "mcp:ping",
     "mcp:tools",
@@ -5776,6 +5781,37 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     Err("search:web no disponible en este build (feature minreq off). \
                          En el navegador, usa POST /api/fetch del sitio."
                         .to_string())
+                }
+            }
+            // ── Descubrimiento en LAN (07-dic-2026) ──────────────────────────
+            //   $DEVICE("lan:anunciar","id=L13|port=8140|ver=0.3.2|host=X")
+            //       → bytes enviados ("0" si el sistema cortó el broadcast)
+            //   $DEVICE("lan:descubrir",[segundos])  → "id=..|ip=..|port=..~id2=.."
+            //   $DEVICE("lan:ip")                    → IP local de salida, o ""
+            //
+            // El anuncio es SOLO identidad y capacidad; no lleva claves. El
+            // receptor sustituye la `ip` que diga el emisor por la IP real de
+            // origen del datagrama (ver crate::lan::descubrir).
+            "lan" => {
+                match action {
+                    "anunciar" | "anuncia" | "broadcast" => {
+                        let campos = args.first().map(|v| v.as_string()).unwrap_or_default();
+                        if campos.trim().is_empty() {
+                            return Err(
+                                "uso: $DEVICE(\"lan:anunciar\",\"id=L13|port=8140|ver=0.3.2|host=PC\",[\"192.168.1.20\"])"
+                                    .to_string(),
+                            );
+                        }
+                        let destino = args.get(1).map(|v| v.as_string());
+                        crate::lan::anunciar_a(&campos, destino.as_deref()).map(Value::String)
+                    }
+                    "descubrir" | "descubre" | "buscar" => {
+                        let s = args.first().map(|v| v.as_string()).unwrap_or_default();
+                        let segs = s.trim().parse::<u64>().unwrap_or(3).max(1);
+                        crate::lan::descubrir(segs).map(Value::String)
+                    }
+                    "ip" | "mi_ip" => Ok(Value::String(crate::lan::ip_local())),
+                    _ => Err(format!("Unknown LAN action: {action}")),
                 }
             }
             "ddp" => {
