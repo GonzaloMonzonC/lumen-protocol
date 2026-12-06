@@ -848,6 +848,103 @@ def _evidence_block(mode) -> str:
     )
 
 
+# ── Escritura de texto hacia el MVM ──────────────────────────────────────────
+# Tres defectos medidos en ^DECISIONS (2026-12-06) que se corrigen aquí, en el
+# borde de escritura, no en el lector:
+#   1. doble codificación UTF-8 (bytes C3 83 C2 xx) → se escribe UTF-8 una vez
+#   2. comillas literales como dato ('"consulta"', '"active"') → sin comillas
+#   3. repr de bytes colado como texto (b'...') → decode, nunca str(bytes)
+_MOJI = ("Ã", "Â", "â€")
+
+
+def _limpiar_texto(t) -> str:
+    """Normaliza texto antes de escribirlo en la PDB.
+
+    Repara doble codificación UTF-8 ('Ã³' → 'ó'), desempaqueta repr de bytes y
+    aplica NFC. Devuelve siempre str limpio (nunca bytes, nunca repr).
+    """
+    import ast
+    import unicodedata as _ud
+
+    if t is None:
+        return ""
+    if isinstance(t, (bytes, bytearray)):
+        t = bytes(t).decode("utf-8", "replace")
+    t = str(t)
+    # repr de bytes que se coló como texto: b'...' / b"..."
+    if len(t) > 3 and t[0] == "b" and t[1] in "'\"" and t[-1] == t[1]:
+        try:
+            inner = ast.literal_eval(t)
+            if isinstance(inner, bytes):
+                t = inner.decode("utf-8", "replace")
+        except (ValueError, SyntaxError):
+            pass
+    # doble codificación: intento reversible; si no, se deja como está
+    if any(m in t for m in _MOJI):
+        try:
+            t = t.encode("latin-1").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+    return _ud.normalize("NFC", t).strip()
+
+
+def _sin_comillas(t: str) -> str:
+    """Quita comillas JSON que se quedaron como parte del dato."""
+    t = _limpiar_texto(t)
+    for _ in range(3):
+        s = t.strip()
+        if len(s) > 1 and s[0] == s[-1] and s[0] in "\"'":
+            t = s[1:-1]
+        else:
+            break
+    return t.strip()
+
+
+def _m_str(t, maxlen: int = 0) -> str:
+    """Literal M seguro: una sola línea, comillas dobladas, sin saltos."""
+    s = " ".join(_limpiar_texto(t).split())
+    if maxlen and len(s) > maxlen:
+        s = s[: maxlen - 1].rstrip(" ,;:.") + "…"
+    return s.replace('"', '""')
+
+
+def _titulo_de(mensaje, maxlen: int = 100) -> str:
+    """Título legible de una decisión: primera cláusula, sin mandato inicial."""
+    s = " ".join(_limpiar_texto(mensaje).split())
+    for sep in (". ", "; ", "\n", " — "):
+        if sep in s:
+            s = s.split(sep)[0]
+            break
+    s = s.strip(" .,:;-–—")
+    if len(s) > maxlen:
+        s = s[: maxlen - 1].rstrip(" ,;:.") + "…"
+    if not s:
+        return "(sin título)"
+    return s[0].upper() + s[1:]
+
+
+_FRASES_DECISION = (
+    "registra la decision", "registra esta decision", "registra decision",
+    "anota la decision", "anota esta decision",
+    "deja constancia de la decision", "decision tomada:",
+    "log de la decision", "registra el log de la decision",
+)
+
+
+def _es_intencion_decision(msg_lower: str) -> bool:
+    """¿Pide REGISTRAR una decisión? Deliberado, no por la palabra suelta.
+
+    Antes bastaba con que el mensaje contuviera 'log' o 'decision' en cualquier
+    posición — 'login', 'diálogo', 'tecnología', 'mira el log' — y creaba una
+    decisión titulada 'consulta'. Eso produjo 67 registros inservibles.
+    """
+    import unicodedata as _ud
+
+    q = _ud.normalize("NFKD", msg_lower).encode("ascii", "ignore").decode("ascii")
+    q = " ".join(q.split())
+    return any(f in q for f in _FRASES_DECISION)
+
+
 def tool_poli_chat(args: dict) -> dict:
     """Procesa un mensaje conversacional hacia Poli.
     
@@ -1004,11 +1101,16 @@ def tool_poli_chat(args: dict) -> dict:
                 "recent_count": recent,
             }
     
-    elif any(w in msg_lower for w in ["decide", "decisión", "decision", "log"]):
-        # DECISIONS
-        esc_msj = mensaje.replace('"', '""')
+    elif _es_intencion_decision(msg_lower):
+        # DECISIONS — registro DELIBERADO.
+        # Antes: `any(w in msg_lower for w in ["decide","decision","log"])` creaba
+        # una decisión con CUALQUIER mensaje que llevara 'log' en cualquier parte
+        # (login, diálogo, tecnología, "mira el log de fabella") y el título iba
+        # hardcodeado a "consulta" → 67 registros indistinguibles.
+        titulo = _titulo_de(mensaje, 120)
         r = _STATE.exec(
-            f'S ^DIDRESULT=$$LOG^DECISIONS("hermes","consulta","{esc_msj}","[]","","active")',
+            f'S ^DIDRESULT=$$LOG^DECISIONS("hermes","{_m_str(titulo)}",'
+            f'"{_m_str(mensaje, 1900)}","[]","","active")',
             gas=30000,
         )
         did = None
@@ -1862,6 +1964,89 @@ def tool_poli_smith(args: dict) -> dict:
 
 
 # ── Definición de herramientas ────────────────────────────────────────────────
+def tool_decision_record(args: dict) -> dict:
+    """Registra una decisión con el contrato REAL de DECISIONS.mac.
+
+    LOG^DECISIONS(agente,titulo,rationale,alternativas,id,estado):
+      ^DECISIONS(id)          = titulo   (qué se decidió)
+      ^DECISIONS(id,"rationale") = por qué
+      ^DECISIONS(id,"alternatives") = JSON array
+
+    El título es la decisión, NO 'consulta'. Si se recibe un payload JSON en
+    'decision' se descompone en sus campos en vez de guardar el JSON como título
+    (defecto medido: 7 filas con b'{"decision":...}' como valor del título).
+    """
+    raw = args.get("decision") or args.get("titulo") or ""
+    payload = None
+    if isinstance(raw, str) and raw.strip()[:1] == "{":
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            payload = None
+    if isinstance(payload, dict):
+        decision = payload.get("decision") or payload.get("titulo") or ""
+        rationale = args.get("rationale") or payload.get("rationale") or ""
+        alternativas = args.get("alternativas") or payload.get("alternativas") \
+            or payload.get("alternatives") or []
+        agente = args.get("agente") or payload.get("agente") or payload.get("agent") or "hermes"
+        estado = args.get("estado") or payload.get("estado") or payload.get("status") or "active"
+    else:
+        decision = _limpiar_texto(raw)
+        rationale = args.get("rationale", "")
+        alternativas = args.get("alternativas") or args.get("alternatives") or []
+        agente = args.get("agente") or "hermes"
+        estado = args.get("estado") or "active"
+
+    decision = _limpiar_texto(decision)
+    if not decision:
+        return {"ok": False, "error": "decision requerida (qué se decidió)"}
+    if isinstance(alternativas, str):
+        alternativas = [alternativas] if alternativas.strip() else []
+    try:
+        alts_json = json.dumps(list(alternativas), ensure_ascii=False)
+    except (TypeError, ValueError):
+        alts_json = "[]"
+
+    r = _STATE.exec(
+        f'S ^DR=$$LOG^DECISIONS("{_m_str(agente, 40) or "hermes"}",'
+        f'"{_m_str(decision, 300)}","{_m_str(rationale, 1900)}",'
+        f'"{_m_str(alts_json, 900)}","","{_m_str(estado, 20) or "active"}")',
+        gas=30000,
+    )
+    did = None
+    for g in (r.get("globals") or []):
+        if g.get("ns") == "DR":
+            did = g.get("value")
+    return {
+        "ok": bool(r.get("ok")) and bool(did),
+        "decision_id": did,
+        "titulo": _m_str(decision, 120),
+        "error": r.get("state", {}).get("error"),
+    }
+
+
+def tool_decision_resolve(args: dict) -> dict:
+    """Cierra una decisión con su desenlace — el 0 % que hoy no existe.
+
+    RESOLVE^DECISIONS(decId,outcome) mueve el índice de 'active' a 'resolved'
+    y sella resolved_at. Sin esto el registro sólo acumula intenciones.
+    """
+    dec_id = _sin_comillas(args.get("decision_id") or args.get("id") or "")
+    if not dec_id:
+        return {"ok": False, "error": "decision_id requerido"}
+    outcome = _m_str(args.get("outcome") or args.get("desenlace") or "", 1900)
+    r = _STATE.exec(
+        f'S ^RR=$$RESOLVE^DECISIONS("{_m_str(dec_id, 80)}","{outcome}")',
+        gas=30000,
+    )
+    res = None
+    for g in (r.get("globals") or []):
+        if g.get("ns") == "RR":
+            res = g.get("value")
+    return {"ok": bool(r.get("ok")), "decision_id": dec_id, "resultado": res,
+            "error": r.get("state", {}).get("error")}
+
+
 TOOLS = [
     {
         "name": "poli_chat",
@@ -1995,10 +2180,39 @@ TOOLS = [
             "required": ["path"],
         },
     },
+    {
+        "name": "decision_record",
+        "description": "Registra una decisión con su contrato completo en ^DECISIONS: qué se decidió (decision = el título), por qué (rationale) y alternativas. Usa esto en vez de colar 'decisión'/'log' en poli_chat: el registro debe ser deliberado. Devuelve decision_id para cerrarla luego con decision_resolve.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "decision": {"type": "string", "description": "Qué se decidió, en una frase (se guarda como título del registro)"},
+                "rationale": {"type": "string", "description": "Por qué se decidió así"},
+                "alternativas": {"type": "array", "items": {"type": "string"}, "description": "Alternativas consideradas y descartadas"},
+                "agente": {"type": "string", "description": "Quién decide (default hermes)"},
+                "estado": {"type": "string", "description": "active | resolved | discarded", "default": "active"},
+            },
+            "required": ["decision"],
+        },
+    },
+    {
+        "name": "decision_resolve",
+        "description": "Cierra una decisión registrando su desenlace (outcome): estado='resolved' + resolved_at. Sin esto el registro sólo acumula intenciones sin resultado.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "decision_id": {"type": "string", "description": "id devuelto por decision_record (p.ej. dec_1785954701)"},
+                "outcome": {"type": "string", "description": "Qué pasó realmente / resultado obtenido"},
+            },
+            "required": ["decision_id"],
+        },
+    },
 ]
 
 HANDLERS = {
     "poli_chat": tool_poli_chat,
+    "decision_record": tool_decision_record,
+    "decision_resolve": tool_decision_resolve,
     "poli_exec": tool_poli_exec,
     "poli_status": tool_poli_status,
     "poli_seed": tool_poli_seed,
