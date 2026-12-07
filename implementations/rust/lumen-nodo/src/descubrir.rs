@@ -145,12 +145,35 @@ impl Descubrimiento {
 
     /// Emite un anuncio al grupo.
     pub fn anunciar(&self, anuncio: &Anuncio) -> io::Result<usize> {
-        let marco = lumen::datagram::build_dgram(
-            TIPO_ANUNCIO,
-            0,
-            &anuncio.a_payload(),
-        );
+        self.anunciar_payload(&anuncio.a_payload())
+    }
+
+    /// Emite un **payload crudo** con el tipo de frame de descubrimiento.
+    ///
+    /// Existe para el anuncio v2 (ADR-004), que es binario y firmado: el
+    /// transporte no debe entender de versiones, sólo de frames.
+    pub fn anunciar_payload(&self, payload: &[u8]) -> io::Result<usize> {
+        let marco = lumen::datagram::build_dgram(TIPO_ANUNCIO, 0, payload);
         self.transporte.send_frame_to(&marco, self.grupo)
+    }
+
+    /// Lee un frame de descubrimiento y devuelve su **payload crudo**.
+    ///
+    /// Frente a [`Descubrimiento::recibir`], no interpreta: sirve para versiones
+    /// que el transporte no conoce (v2 y las que vengan).
+    pub fn recibir_crudo(&mut self) -> io::Result<Option<(Vec<u8>, SocketAddr)>> {
+        let Some((bytes, origen)) = self.transporte.recv_frame()? else {
+            return Ok(None);
+        };
+        match frame::parse(bytes) {
+            frame::ParseResult::Complete { frame, .. } => {
+                if frame.frame_type != TIPO_ANUNCIO {
+                    return Ok(None);
+                }
+                Ok(Some((frame.payload.to_vec(), origen)))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// Lee un anuncio si hay uno esperando (no bloquea).

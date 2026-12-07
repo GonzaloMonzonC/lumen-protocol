@@ -24,3 +24,4 @@ pub mod identidad;
 pub mod nodo;
 pub mod profile;
 pub mod replicacion;
+pub mod servicio_anuncio;
