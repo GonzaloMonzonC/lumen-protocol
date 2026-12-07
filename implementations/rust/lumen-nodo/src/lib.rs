@@ -4,12 +4,10 @@
 //! El binario (`main.rs`) queda como capa fina de CLI sobre esto.
 
 pub mod aplicar;
-pub mod anuncio;
 pub mod cadena;
 pub mod conflicto;
 pub mod cota_epoch;
 pub mod carga;
-pub mod descubrir;
 pub mod digest;
 pub mod destino;
 pub mod entrada;
@@ -20,8 +18,12 @@ pub mod hechos_store;
 pub mod hechos_wire;
 pub mod host_mvm;
 pub mod merkle;
-pub mod identidad;
 pub mod nodo;
 pub mod profile;
 pub mod replicacion;
-pub mod servicio_anuncio;
+
+// Identidad y descubrimiento viven ahora en `lumen-flota` para que el motor M
+// (`lumen-m-light`, donde está `$DEVICE("lan:*")`) pueda usarlos sin que este
+// crate dependa de la MVM. Se re-exportan: las rutas `crate::identidad::…` y
+// `lumen_nodo_lib::anuncio::…` siguen funcionando igual.
+pub use lumen_flota::{anuncio, descubrir, identidad, servicio_anuncio};

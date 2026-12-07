@@ -19,6 +19,8 @@ path = "src/main.rs"
 # RAM. El perfil elige motor (sqlite | lmdb); compilar sin `lmdb` deja el nodo
 # con sqlite como único motor disponible y lo dice al arrancar.
 lumen = { path = ".." }
+# Identidad + descubrimiento firmado (ADR-003/004), compartidos con lumen-m-light.
+lumen-flota = { path = "../lumen-flota" }
 lumen-m-light = { path = "../lumen-m-light", default-features = false, features = ["sqlite", "lmdb"] }
 lumen-znet = { path = "../lumen-znet", features = ["quic"] }
 rusqlite = { version = "0.31", features = ["bundled"], optional = true }

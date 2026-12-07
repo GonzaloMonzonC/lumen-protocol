@@ -1,0 +1,23 @@
+[package]
+name = "lumen-flota"
+version = "0.1.0"
+edition = "2021"
+description = "LUMEN — identidad de nodo y descubrimiento firmado (ADR-003 / ADR-004)"
+license = "MIT"
+
+[lib]
+name = "lumen_flota"
+path = "src/lib.rs"
+
+[dependencies]
+# Solo el protocolo base (frames, datagramas): nada de MVM ni de QUIC, para que
+# pueda usarlo tanto el nodo como el motor M sin arrastrar medio árbol.
+lumen = { path = ".." }
+sha2 = "0.10"
+# Ed25519: firma del anuncio y de las muestras (ADR-003).
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+hkdf = "0.12"
+# ML-DSA-65 (post-cuántico). Vive aquí y no en `lumen` core a propósito: el core
+# se compila a WASM y no debe cargar con la PKI de la flota.
+ml-dsa = "0.1"

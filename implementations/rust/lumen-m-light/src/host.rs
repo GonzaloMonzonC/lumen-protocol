@@ -5783,34 +5783,103 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         .to_string())
                 }
             }
-            // ── Descubrimiento en LAN (07-dic-2026) ──────────────────────────
-            //   $DEVICE("lan:anunciar","id=L13|port=8140|ver=0.3.2|host=X")
-            //       → bytes enviados ("0" si el sistema cortó el broadcast)
-            //   $DEVICE("lan:descubrir",[segundos])  → "id=..|ip=..|port=..~id2=.."
-            //   $DEVICE("lan:ip")                    → IP local de salida, o ""
+            // ── Descubrimiento (ADR-004, 7-dic-2026) ─────────────────────────
+            //   $DEVICE("lan:ip")                         → IP local de salida
+            //   $DEVICE("lan:anunciar","id=NODO|port=8140")→ "ok" (anuncio v2 FIRMADO)
+            //   $DEVICE("lan:descubrir",[segundos])        → "id=..|ip=..|port=..|cap=..~…"
             //
-            // El anuncio es SOLO identidad y capacidad; no lleva claves. El
-            // receptor sustituye la `ip` que diga el emisor por la IP real de
-            // origen del datagrama (ver crate::lan::descubrir).
+            // El protocolo por debajo es el del ADR-004 (multicast, payload
+            // binario firmado con capacidades), no el broadcast de texto viejo.
+            // Se mantienen los nombres de acción para no romper rutinas.
             "lan" => {
+                let grupo = lumen_flota::descubrir::GRUPO_POR_DEFECTO;
+                let iface = std::env::var("LUMEN_LAN_IFACE")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(crate::lan::ip_local);
                 match action {
+                    "ip" | "mi_ip" => Ok(Value::String(crate::lan::ip_local())),
                     "anunciar" | "anuncia" | "broadcast" => {
                         let campos = args.first().map(|v| v.as_string()).unwrap_or_default();
-                        if campos.trim().is_empty() {
+                        // Compatibilidad: acepta "id=NODO|port=8140|..." o sólo "NODO".
+                        let mut id = campos.trim().to_string();
+                        let mut puerto: u16 = 0;
+                        for trozo in campos.split('|') {
+                            if let Some((k, v)) = trozo.split_once('=') {
+                                match k.trim() {
+                                    "id" => id = v.trim().to_string(),
+                                    "port" | "puerto" => {
+                                        puerto = v.trim().parse().unwrap_or(0)
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        if id.is_empty() || id.contains('=') {
                             return Err(
-                                "uso: $DEVICE(\"lan:anunciar\",\"id=L13|port=8140|ver=0.3.2|host=PC\",[\"192.168.1.20\"])"
-                                    .to_string(),
+                                "uso: $DEVICE(\"lan:anunciar\",\"id=NODO|port=8140\")".to_string(),
                             );
                         }
-                        let destino = args.get(1).map(|v| v.as_string());
-                        crate::lan::anunciar_a(&campos, destino.as_deref()).map(Value::String)
+                        let cap_txt = std::env::var("LUMEN_NET_CAP")
+                            .unwrap_or_else(|_| "mvm,llm.serve,mcp.client".to_string());
+                        let cap = lumen_flota::anuncio::cap::desde_nombres(&cap_txt)
+                            .map_err(|e| format!("lan: LUMEN_NET_CAP: {e}"))?;
+                        let ruta = std::env::var("LUMEN_CLAVE")
+                            .unwrap_or_else(|_| "clave.key".to_string());
+                        let (yo, _creada) = lumen_flota::identidad::Identidad::cargar_o_crear(&ruta)
+                            .map_err(|e| format!("lan: clave {ruta}: {e}"))?;
+                        let ip = lumen_flota::descubrir::interfaz_v4(&iface)
+                            .unwrap_or(std::net::Ipv4Addr::UNSPECIFIED);
+                        let ts = lumen_flota::servicio_anuncio::epoch_s();
+                        let a = lumen_flota::anuncio::Anuncio::firmado(
+                            &id, &yo, puerto, cap, ts, ts, ip,
+                        )
+                        .map_err(|e| format!("lan: {e}"))?;
+                        let d = lumen_flota::descubrir::Descubrimiento::unirse(grupo, &iface)
+                            .map_err(|e| format!("lan: {e}"))?;
+                        d.anunciar_payload(&a.a_bytes())
+                            .map_err(|e| format!("lan: {e}"))?;
+                        Ok(Value::String("ok".to_string()))
                     }
                     "descubrir" | "descubre" | "buscar" => {
-                        let s = args.first().map(|v| v.as_string()).unwrap_or_default();
-                        let segs = s.trim().parse::<u64>().unwrap_or(3).max(1);
-                        crate::lan::descubrir(segs).map(Value::String)
+                        let segs: u64 = args
+                            .first()
+                            .map(|v| v.as_string())
+                            .unwrap_or_default()
+                            .trim()
+                            .parse()
+                            .unwrap_or(3)
+                            .max(1);
+                        let mut d = lumen_flota::descubrir::Descubrimiento::unirse(grupo, &iface)
+                            .map_err(|e| format!("lan: {e}"))?;
+                        let mut estado = lumen_flota::servicio_anuncio::Estado::nuevo();
+                        let fin = std::time::Instant::now() + std::time::Duration::from_secs(segs);
+                        let mut vistos: Vec<String> = Vec::new();
+                        while std::time::Instant::now() < fin {
+                            match d.recibir_crudo() {
+                                Ok(Some((payload, origen))) => {
+                                    let ahora = lumen_flota::servicio_anuncio::epoch_s();
+                                    if let lumen_flota::servicio_anuncio::Resultado::Valido(a) =
+                                        estado.procesar(&payload, ahora)
+                                    {
+                                        vistos.push(format!(
+                                            "id={}|ip={}|port={}|cap={}",
+                                            a.id,
+                                            origen.ip(),
+                                            a.puerto,
+                                            lumen_flota::anuncio::cap::lista(a.cap)
+                                        ));
+                                    }
+                                }
+                                Ok(None) => {
+                                    std::thread::sleep(std::time::Duration::from_millis(50))
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        Ok(Value::String(vistos.join("~")))
                     }
-                    "ip" | "mi_ip" => Ok(Value::String(crate::lan::ip_local())),
                     _ => Err(format!("Unknown LAN action: {action}")),
                 }
             }
