@@ -220,10 +220,23 @@ impl LmdbStore {
     pub fn open_con_durabilidad(dir: &str, nosync: bool) -> Result<Self, String> {
         std::fs::create_dir_all(dir).map_err(|e| map_err(&format!("mkdir({dir})"), e))?;
 
-        let mut mapsize_mb: usize = std::env::var("LUMEN_LMDB_MAPSIZE_MB")
+        let pedido = std::env::var("LUMEN_LMDB_MAPSIZE_MB")
             .ok()
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(1024);
+            .and_then(|v| v.trim().parse::<usize>().ok());
+        let mut mapsize_mb: usize = match pedido {
+            Some(v) => v,
+            // Sin variable NO se pone un default plano de 1024 MB: en 32 bits ese
+            // mapa se come el espacio de direcciones y el proceso muere al pedir
+            // su primera asignacion grande («memory allocation of 1179648 bytes
+            // failed» en la NAS, 7-dic-2026). Se deduce del fichero: 2x su tamaño,
+            // mínimo 128 MB (suficiente para una PDB nueva).
+            None if cfg!(target_pointer_width = "32") => {
+                let f = std::path::Path::new(dir).join("data.mdb");
+                let bytes = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+                (((bytes / (1024 * 1024)) * 2).max(128) as usize).min(1400)
+            }
+            None => 1024,
+        };
         // 32-bit: el mapa debe caber en el espacio de direcciones (DS216se:
         // 2048 MB = ENOMEM; 1536 MB OK). Clamp de seguridad.
         if cfg!(target_pointer_width = "32") && mapsize_mb > 1400 {
