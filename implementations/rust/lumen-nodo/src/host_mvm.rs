@@ -505,6 +505,27 @@ impl RegistroPdb {
     pub fn insertar(&mut self, nombre: impl Into<String>, barco: crate::entrada::BarcoConocido) {
         self.barcos.insert(nombre.into(), barco);
     }
+
+    /// Busca un barco por su **clave pública** (hex), que es como llega la
+    /// identidad en un anuncio de descubrimiento (ADR-004).
+    ///
+    /// El registro indexa por nombre, así que se recorre. La comparación es
+    /// insensible a mayúsculas: el hex del anuncio y el de `^FLOTA` pueden
+    /// haberse escrito con distinto caso.
+    pub fn por_clave(&self, clave_hex: &str) -> Option<&crate::entrada::BarcoConocido> {
+        let buscada = clave_hex.trim().to_ascii_lowercase();
+        if buscada.is_empty() {
+            return None;
+        }
+        self.barcos
+            .values()
+            .find(|b| b.clave.trim().to_ascii_lowercase() == buscada)
+    }
+
+    /// ¿La clave es de esta flota? Es la pregunta que decide `confianza=si`.
+    pub fn contiene_clave(&self, clave_hex: &str) -> bool {
+        self.por_clave(clave_hex).is_some()
+    }
 }
 
 impl crate::entrada::RegistroFlota for RegistroPdb {
@@ -607,6 +628,35 @@ pub const NS_FLOTA: &str = "FLOTA";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_registro_encuentra_por_clave_y_no_por_nombre() {
+        let mut r = RegistroPdb::default();
+        r.insertar(
+            "ESTRELLA",
+            crate::entrada::BarcoConocido {
+                clave: "AB".repeat(32),
+                certificado: "cert".into(),
+                ml_dsa: None,
+            },
+        );
+        r.insertar(
+            "SIRIUS",
+            crate::entrada::BarcoConocido {
+                clave: "cd".repeat(32),
+                certificado: "cert".into(),
+                ml_dsa: None,
+            },
+        );
+        // Case-insensitive: el anuncio puede traer otro caso.
+        assert!(r.contiene_clave(&"ab".repeat(32)));
+        assert!(r.contiene_clave(&"CD".repeat(32)));
+        assert!(!r.contiene_clave(&"ee".repeat(32)));
+        assert!(r.contiene_clave(&format!("  {}  ", "Ab".repeat(32))));
+        // Vacío nunca es de la flota.
+        assert!(!r.contiene_clave(""));
+        assert_eq!(r.por_clave(&"ab".repeat(32)).unwrap().certificado, "cert");
+    }
 
     #[test]
     fn sub_entero_se_reconoce() {

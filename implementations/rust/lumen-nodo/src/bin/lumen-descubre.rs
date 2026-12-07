@@ -50,19 +50,37 @@ fn main() {
         }
     };
 
-    let yo = match valor(&args, "--semilla") {
-        Some(hex) => match Identidad::desde_hex(&hex) {
-            Ok(i) => i,
+    let yo = match valor(&args, "--clave-file") {
+        // Forma recomendada por ADR-003: la semilla en fichero 0600, nunca en la PDB.
+        Some(ruta) => match Identidad::cargar_o_crear(&ruta) {
+            Ok((i, creada)) => {
+                if creada {
+                    println!("(clave nueva en {ruta} — ¡respáldala! es la identidad del nodo)");
+                }
+                i
+            }
             Err(e) => {
-                eprintln!("semilla invalida: {e:?}");
+                eprintln!("no puedo usar {ruta}: {e}");
                 std::process::exit(2);
             }
         },
-        None => {
-            let i = Identidad::generar();
-            println!("(semilla nueva: {} — pasala con --semilla para mantener identidad)", i.semilla_hex());
-            i
-        }
+        None => match valor(&args, "--semilla") {
+            Some(hex) => match Identidad::desde_hex(&hex) {
+                Ok(i) => i,
+                Err(e) => {
+                    eprintln!("semilla invalida: {e:?}");
+                    std::process::exit(2);
+                }
+            },
+            None => {
+                let i = Identidad::generar();
+                println!(
+                    "(semilla nueva: {} — pasala con --semilla o usa --clave-file)",
+                    i.semilla_hex()
+                );
+                i
+            }
+        },
     };
 
     let mut cfg = Config::nueva(&interfaz);

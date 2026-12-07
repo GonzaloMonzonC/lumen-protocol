@@ -184,6 +184,60 @@ impl Identidad {
         bytes_a_hex(&self.firmar(mensaje))
     }
 
+    /// Carga la semilla desde un fichero (hex, 64 caracteres).
+    ///
+    /// ADR-003 manda que la semilla **no** viva en la PDB ni en el perfil: quien
+    /// copie la base no debe llevarse la identidad del nodo. Se ignoran líneas
+    /// en blanco y comentarios (`#`).
+    pub fn desde_fichero(ruta: impl AsRef<std::path::Path>) -> std::io::Result<Identidad> {
+        let txt = std::fs::read_to_string(ruta)?;
+        let hex = txt
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with('#'))
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "fichero de semilla vacío",
+                )
+            })?;
+        Identidad::desde_hex(hex).map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("semilla inválida en el fichero: {e:?}"),
+            )
+        })
+    }
+
+    /// Guarda la semilla con permisos **0600** (Unix). En Windows el modo no
+    /// aplica: la protección es la ACL de la carpeta.
+    pub fn guardar_en_fichero(&self, ruta: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut opciones = std::fs::OpenOptions::new();
+        opciones.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opciones.mode(0o600);
+        }
+        let mut f = opciones.open(ruta)?;
+        writeln!(f, "{}", self.semilla_hex())?;
+        f.sync_all()?;
+        Ok(())
+    }
+
+    /// Carga la identidad o la crea si no existe. Devuelve `(identidad, creada)`.
+    pub fn cargar_o_crear(ruta: impl AsRef<std::path::Path>) -> std::io::Result<(Identidad, bool)> {
+        let ruta = ruta.as_ref();
+        if ruta.exists() {
+            Ok((Identidad::desde_fichero(ruta)?, false))
+        } else {
+            let i = Identidad::generar();
+            i.guardar_en_fichero(ruta)?;
+            Ok((i, true))
+        }
+    }
+
     /// Clave pública ML-DSA-65 (1952 bytes).
     pub fn clave_publica_ml_dsa(&self) -> Vec<u8> {
         self.ml_dsa.verifying_key().to_bytes().as_slice().to_vec()
@@ -583,6 +637,55 @@ fn bytes_a_hex(b: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_semilla_va_y_vuelve_por_fichero() {
+        let dir = std::env::temp_dir().join(format!("lumen_id_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("clave.key");
+
+        let a = Identidad::generar();
+        a.guardar_en_fichero(&ruta).unwrap();
+        let b = Identidad::desde_fichero(&ruta).unwrap();
+        assert_eq!(a.clave_publica(), b.clave_publica());
+
+        // En Unix la semilla no debe ser legible por el resto del mundo.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let modo = std::fs::metadata(&ruta).unwrap().permissions().mode() & 0o777;
+            assert_eq!(modo, 0o600, "la semilla debe quedar en 0600");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cargar_o_crear_crea_una_vez_y_reutiliza() {
+        let dir = std::env::temp_dir().join(format!("lumen_id_cc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("clave.key");
+        let _ = std::fs::remove_file(&ruta);
+
+        let (a, creada) = Identidad::cargar_o_crear(&ruta).unwrap();
+        assert!(creada, "la primera vez debe crearla");
+        let (b, creada2) = Identidad::cargar_o_crear(&ruta).unwrap();
+        assert!(!creada2, "la segunda debe reutilizarla");
+        assert_eq!(a.clave_publica(), b.clave_publica());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn un_fichero_de_semilla_corrupto_da_error() {
+        let dir = std::env::temp_dir().join(format!("lumen_id_bad_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ruta = dir.join("mala.key");
+        std::fs::write(&ruta, "esto no es hex\n").unwrap();
+        assert!(Identidad::desde_fichero(&ruta).is_err());
+        // Sin líneas útiles (sólo comentarios) también es error, no identidad nueva.
+        std::fs::write(&ruta, "# comentario\n\n").unwrap();
+        assert!(Identidad::desde_fichero(&ruta).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn identidad_genera_clave_de_32_bytes() {

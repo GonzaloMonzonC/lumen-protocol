@@ -321,6 +321,18 @@ impl Anuncio {
         identidad::verificar(&self.clave, &b[..firmables], &self.firma)
     }
 
+    /// Clave pública del emisor en hex (64 caracteres).
+    ///
+    /// Es lo que se busca en `^FLOTA` para decidir si sus capacidades valen
+    /// (ADR-003 + ADR-004): la firma prueba la clave, `^FLOTA` prueba la flota.
+    pub fn clave_hex(&self) -> String {
+        let mut s = String::with_capacity(64);
+        for b in &self.clave {
+            s.push_str(&format!("{b:02x}"));
+        }
+        s
+    }
+
     /// ¿El payload es de un nodo v1 (texto) y por tanto entra como no verificado?
     pub fn es_legacy_v1(d: &[u8]) -> bool {
         d.first() == Some(&PRIMER_BYTE_V1)
