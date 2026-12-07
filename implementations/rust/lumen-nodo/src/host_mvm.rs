@@ -606,13 +606,22 @@ pub fn registro_de_flota(host: &MemoryHost) -> RegistroPdb {
             continue;
         }
 
-        if let (Some(clave), Some(cert)) = (clave, cert) {
-            if !clave.trim().is_empty() && !cert.trim().is_empty() {
+        // ADR-003 describe una flota con raíz: clave + certificado emitido por
+        // el armador. Una LAN sin PKI usa el modelo `pin` (TOFU): se conoce la
+        // clave del par, no hay certificado que la acredite. Antes esto se
+        // descartaba en silencio, así que sembrar `^FLOTA(<nodo>,"clave")` no
+        // servía de nada y todo entraba como no confiable (visto el 7-dic-2026).
+        //
+        // Se acepta la entrada con certificado vacío = «clave conocida, sin
+        // flota». NO se relaja la verificación de flota: quien necesite probar
+        // pertenencia (entrada.rs) sigue exigiendo certificado y falla sin él.
+        if let Some(clave) = clave {
+            if !clave.trim().is_empty() {
                 reg.barcos.insert(
                     nombre,
                     crate::entrada::BarcoConocido {
                         clave: clave.trim().to_string(),
-                        certificado: cert.trim().to_string(),
+                        certificado: cert.unwrap_or_default().trim().to_string(),
                         ml_dsa: ml_dsa.map(|m| m.trim().to_string()),
                     },
                 );
@@ -628,6 +637,23 @@ pub const NS_FLOTA: &str = "FLOTA";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn el_registro_acepta_clave_conocida_sin_certificado() {
+        // Modelo `pin` de una LAN sin PKI: se conoce la clave y no hay
+        // certificado. Debe entrar (y `contiene_clave` debe verla).
+        let mut r = RegistroPdb::default();
+        r.insertar(
+            "LAN1",
+            crate::entrada::BarcoConocido {
+                clave: "ab".repeat(32),
+                certificado: String::new(),
+                ml_dsa: None,
+            },
+        );
+        assert!(r.contiene_clave(&"ab".repeat(32)));
+        assert_eq!(r.por_clave(&"ab".repeat(32)).unwrap().certificado, "");
+    }
 
     #[test]
     fn el_registro_encuentra_por_clave_y_no_por_nombre() {
