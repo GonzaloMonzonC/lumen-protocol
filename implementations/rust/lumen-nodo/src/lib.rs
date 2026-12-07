@@ -4,6 +4,7 @@
 //! El binario (`main.rs`) queda como capa fina de CLI sobre esto.
 
 pub mod aplicar;
+pub mod anuncio;
 pub mod cadena;
 pub mod conflicto;
 pub mod cota_epoch;
