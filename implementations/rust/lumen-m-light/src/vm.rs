@@ -1684,7 +1684,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
         } else if is_identifier(&resolved) {
             self.state.vars.insert(resolved, value);
             Ok(())
-        } else if let Some(flat) = flatten_local_sub(&resolved) {
+        } else if let Some(flat) = flatten_local_sub(&resolved, &self.state.vars) {
             // Evaluate subscript variables: modes(i) with i=2 → modes[2]
             let evaluated = if let Some(bracket) = flat.find('[') {
                 let base = &flat[..bracket];
@@ -1758,7 +1758,22 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     .kill(&ns, &subs)
                     .map_err(|e| VmError::new("MKILL", e, line))?;
             } else {
+                // KILL de un array local borra SU ARBOL, no solo el escalar:
+                // `K a` elimina a, a[1], a[1,"x"]... y `K a(1)` elimina a[1]
+                // y sus descendientes a[1,...]. (7-dic-2026)
+                let flat = flatten_local_sub(&target, &self.state.vars);
                 self.state.vars.remove(&target);
+                let pref = format!("{target}[");
+                self.state.vars.retain(|k, _| !k.starts_with(&pref));
+                if let Some(flat) = flat {
+                    // OJO: `flat` acaba en `]` ("a[1]"), asi que el prefijo de los
+                    // hijos es "a[1," — sin el corchete. Con "a[1]," no casaba
+                    // con "a[1,1]" y los hijos sobrevivian (7-dic-2026).
+                    let base = flat.trim_end_matches(']').to_string();
+                    self.state.vars.remove(&flat);
+                    let pref_hijos = format!("{base},");
+                    self.state.vars.retain(|k, _| !k.starts_with(&pref_hijos));
+                }
             }
         }
         Ok(())
@@ -2473,7 +2488,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
         if let Some(value) = self.state.vars.get(atom).cloned() {
             return Ok(value);
         }
-        if let Some(flat) = flatten_local_sub(atom) {
+        if let Some(flat) = flatten_local_sub(atom, &self.state.vars) {
             if let Some(value) = self.state.vars.get(&flat).cloned() {
                 return Ok(value);
             }
@@ -2511,7 +2526,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         .unwrap_or(Value::Number(0.0))
                 } else {
                     self.state.vars.get(&var_ref).cloned()
-                        .or_else(|| flatten_local_sub(&var_ref).and_then(|k| self.state.vars.get(&k).cloned()))
+                        .or_else(|| flatten_local_sub(&var_ref, &self.state.vars).and_then(|k| self.state.vars.get(&k).cloned()))
                         .unwrap_or(Value::Number(0.0))
                 };
                 let new_value = Value::Number(current.as_number() + 1.0);
@@ -2532,7 +2547,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     // Local variable: look up directly or via flattened key
                     let key = first.trim();
                     let val = self.state.vars.get(key).cloned()
-                        .or_else(|| flatten_local_sub(key).and_then(|k| self.state.vars.get(&k).cloned()))
+                        .or_else(|| flatten_local_sub(key, &self.state.vars).and_then(|k| self.state.vars.get(&k).cloned()))
                         .unwrap_or(Value::Null);
                     val
                 };
@@ -2559,9 +2574,9 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     // Local variable or array: hierarchical $DATA
                     let key_first = first_arg.trim();
                     let has_value = self.state.vars.get(key_first).cloned()
-                        .or_else(|| flatten_local_sub(key_first).and_then(|k| self.state.vars.get(&k).cloned()));
+                        .or_else(|| flatten_local_sub(key_first, &self.state.vars).and_then(|k| self.state.vars.get(&k).cloned()));
                     // Check for children (subordinate keys)
-                    let flat_prefix = flatten_local_sub(key_first)
+                    let flat_prefix = flatten_local_sub(key_first, &self.state.vars)
                         .unwrap_or_else(|| format!("{}[", key_first));
                     let has_children = self.state.vars.keys()
                         .any(|k| k != &flat_prefix && k.starts_with(&flat_prefix[..flat_prefix.len().saturating_sub(1)]));
@@ -2591,45 +2606,58 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         .map(|v| v.map_or(Value::String(String::new()), |s| s.to_value()))
                         .map_err(|e| VmError::new("MORDER", e, line))
                 } else {
-                    // Local array $ORDER
+                    // Local array $ORDER por PREFIJO DE NIVEL (7-dic-2026).
+                    // Las claves planas guardan todos los niveles juntos
+                    // ("a[1,1]"), asi que el subindice a devolver es SOLO el
+                    // segmento siguiente al prefijo, no la cola entera:
+                    //   $O(a(""))     -> primer subindice de a
+                    //   $O(a(1,""))   -> primer hijo de a(1)
                     let direction = args.get(1)
                         .map(|v| self.eval_expr(v, line).map(|x| x.as_number() as i32))
                         .transpose()?
                         .unwrap_or(1);
-                    let flat_key = flatten_local_sub(raw_first)
-                        .unwrap_or_else(|| raw_first.to_string());
-                    let brack = flat_key.find('[').map(|i| i + 1).unwrap_or(0);
-                    let prefix = if brack > 0 { format!("{}[", &flat_key[..brack-1]) } else { format!("{}[", flat_key) };
-                    let current_sub: Option<String> = if brack > 0 {
-                        let inner = &flat_key[brack..];
-                        Some(if inner.ends_with(']') { inner[..inner.len()-1].to_string() } else { inner.to_string() })
-                    } else {
-                        None
+                    let (nombre, subs) = partir_local_ref(raw_first, &self.state.vars)
+                        .unwrap_or_else(|| (raw_first.trim().to_string(), Vec::new()));
+                    let (nivel, current): (Vec<String>, Option<String>) = match subs.split_last() {
+                        Some((ult, resto)) if !ult.is_empty() => (resto.to_vec(), Some(ult.clone())),
+                        Some((_, resto)) => (resto.to_vec(), None),
+                        None => (Vec::new(), None),
                     };
-                    let mut matched: Vec<String> = self.state.vars.keys()
-                        .filter(|k| k.starts_with(&prefix))
-                        .map(|k| k[prefix.len()..].to_string())
-                        .filter(|suffix| suffix.ends_with(']'))
-                        .map(|suffix| suffix[..suffix.len()-1].to_string())
-                        .collect();
-                    matched.sort();
-                    let result: Option<String> = if direction > 0 {
-                        if let Some(ref cur) = current_sub {
-                            matched.into_iter().find(|k| k > cur)
-                        } else {
-                            matched.into_iter().next()
+                    let prefix = if nivel.is_empty() {
+                        format!("{nombre}[")
+                    } else {
+                        format!("{}[{},", nombre, nivel.join(","))
+                    };
+                    let mut candidatos: Vec<String> = Vec::new();
+                    for k in self.state.vars.keys() {
+                        if !k.starts_with(&prefix) {
+                            continue;
+                        }
+                        let resto = &k[prefix.len()..];
+                        let seg = resto.split([',', ']']).next().unwrap_or("");
+                        if seg.is_empty() || candidatos.iter().any(|c| c == seg) {
+                            continue;
+                        }
+                        candidatos.push(seg.to_string());
+                    }
+                    candidatos.sort_by(|a, b| orden_sub(a, b));
+                    let result: Option<String> = if direction >= 0 {
+                        match &current {
+                            Some(c) => candidatos
+                                .into_iter()
+                                .find(|k| orden_sub(k, c) == std::cmp::Ordering::Greater),
+                            None => candidatos.into_iter().next(),
                         }
                     } else {
-                        if let Some(ref cur) = current_sub {
-                            matched.into_iter().rev().find(|k| k < cur)
-                        } else {
-                            matched.into_iter().rev().next()
+                        match &current {
+                            Some(c) => candidatos
+                                .into_iter()
+                                .rev()
+                                .find(|k| orden_sub(k, c) == std::cmp::Ordering::Less),
+                            None => candidatos.into_iter().next_back(),
                         }
                     };
-                    Ok(match result {
-                        Some(s) => Value::String(s),
-                        None => Value::String(String::new()),
-                    })
+                    Ok(result.map_or(Value::String(String::new()), Value::String))
                 }
             }
             "$L" | "$LENGTH" => {
@@ -3560,7 +3588,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 let value = if argument.trim().starts_with('"')
                     || argument.trim().parse::<f64>().is_ok()
                     || self.state.vars.contains_key(argument.trim())
-                    || flatten_local_sub(argument.trim()).as_ref().map_or(false, |k| self.state.vars.contains_key(k))
+                    || flatten_local_sub(argument.trim(), &self.state.vars).as_ref().map_or(false, |k| self.state.vars.contains_key(k))
                     || argument.trim().starts_with('$')
                     || argument.trim().starts_with('@')
                     || argument.trim().starts_with('+')
@@ -3618,7 +3646,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     let value = if argument.trim().starts_with('"')
                         || argument.trim().parse::<f64>().is_ok()
                         || self.state.vars.contains_key(argument.trim())
-                        || flatten_local_sub(argument.trim()).as_ref().map_or(false, |k| self.state.vars.contains_key(k))
+                        || flatten_local_sub(argument.trim(), &self.state.vars).as_ref().map_or(false, |k| self.state.vars.contains_key(k))
                         || argument.trim().starts_with('$')
                         || argument.trim().starts_with('@')
                         || argument.trim().starts_with('+')
@@ -3863,7 +3891,7 @@ fn parse_formal_params(source: &str, label: &str) -> Option<Vec<String>> {
 
 /// Flatten a local array reference like `m("type")` to `m["type"]`.
 /// Returns None if the atom is not a local array subscript reference.
-fn flatten_local_sub(atom: &str) -> Option<String> {
+fn flatten_local_sub(atom: &str, vars: &BTreeMap<String, Value>) -> Option<String> {
     let trimmed = atom.trim();
     // Must NOT start with ^ (global) or $ (special)
     if trimmed.starts_with('^') || trimmed.starts_with('$') {
@@ -3881,15 +3909,84 @@ fn flatten_local_sub(atom: &str) -> Option<String> {
         return None;
     }
     let inner = rest[1..rest.len()-1].trim();
-    // Evaluate subscripts: for now, take as literal string if quoted, or as number
-    let sub_flat = if (inner.starts_with('"') && inner.ends_with('"') && inner.len() >= 2) {
-        inner[1..inner.len()-1].to_string()
-    } else if let Ok(n) = inner.parse::<f64>() {
-        n.to_string()
+    if inner.is_empty() {
+        return Some(format!("{name}[]"));
+    }
+    // Multidimensional: `a(i,"x",j)`. Cada subindice se EVALUA (7-dic-2026):
+    // antes se copiaba el texto, asi que `a(i)` buscaba la clave `a[i]` con
+    // la letra i dentro en vez del valor de i.
+    let partes: Vec<String> = split_top_level(inner, ',')
+        .iter()
+        .map(|raw| sub_canonico(raw.trim(), vars))
+        .collect();
+    Some(format!("{}[{}]", name, partes.join(",")))
+}
+
+/// Valor canonico de un subindice: literal entrecomillado, numero, o el
+/// VALOR de una variable local (`a(i)` con i=1 -> "1"). Si no se reconoce,
+/// se deja el texto tal cual (compatible con lo anterior).
+/// Parte una referencia local en (nombre, subindices ya evaluados).
+/// `a(1,"x")` -> ("a", ["1", "x"]). Los subindices vacios se conservan porque
+/// en $O significan "antes del primero".
+fn partir_local_ref(atom: &str, vars: &BTreeMap<String, Value>) -> Option<(String, Vec<String>)> {
+    let trimmed = atom.trim();
+    if trimmed.starts_with('^') || trimmed.starts_with('$') {
+        return None;
+    }
+    let paren = trimmed.find('(')?;
+    let name = trimmed[..paren].trim();
+    if !is_identifier(name) {
+        return None;
+    }
+    let rest = &trimmed[paren..];
+    if !rest.ends_with(')') {
+        return None;
+    }
+    let inner = rest[1..rest.len() - 1].trim();
+    if inner.is_empty() {
+        return Some((name.to_string(), Vec::new()));
+    }
+    let subs = split_top_level(inner, ',')
+        .iter()
+        .map(|raw| sub_canonico(raw.trim(), vars))
+        .collect();
+    Some((name.to_string(), subs))
+}
+
+/// Orden canonico de subindices: numeros ascendentes y despues textos.
+fn orden_sub(a: &str, b: &str) -> std::cmp::Ordering {
+    match (a.parse::<f64>(), b.parse::<f64>()) {
+        (Ok(x), Ok(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+        (Err(_), Err(_)) => a.cmp(b),
+    }
+}
+
+fn sub_canonico(raw: &str, vars: &BTreeMap<String, Value>) -> String {
+    if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
+        return raw[1..raw.len() - 1].to_string();
+    }
+    if let Ok(n) = raw.parse::<f64>() {
+        return numero_canonico(n);
+    }
+    if let Some(v) = vars.get(raw) {
+        return match v {
+            Value::Number(n) => numero_canonico(*n),
+            otro => otro.as_string(),
+        };
+    }
+    raw.to_string()
+}
+
+/// Enteros sin decimales ("1", no "1.0"): escritura y lectura tienen que
+/// producir EXACTAMENTE la misma clave.
+fn numero_canonico(n: f64) -> String {
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        format!("{}", n as i64)
     } else {
-        inner.to_string()
-    };
-    Some(format!("{}[{}]", name, sub_flat))
+        format!("{n}")
+    }
 }
 
 fn split_if(value: &str) -> (&str, &str, &str) {
@@ -5154,5 +5251,95 @@ mod indirection_tests {
     fn xecute_shares_locals() {
         let out = run_m("S k=1\nX \"S k=k+1\"\nW k Q");
         assert_eq!(out.trim(), "2");
+    }
+}
+
+#[cfg(test)]
+mod arrays_locales_tests {
+    use super::*;
+
+    fn run_m(source: &str) -> String {
+        let program = crate::compiler::Compiler::compile(source).unwrap();
+        let mut host = crate::MemoryHost::default();
+        let mut vm = crate::Vm::new(program, &mut host);
+        let execution = vm.run();
+        assert!(
+            !matches!(execution, crate::Execution::Error),
+            "error ejecutando: {source:?}"
+        );
+        vm.state.output.clone()
+    }
+
+    // El caso que fallaba: subindice por VARIABLE (antes buscaba la clave "a[i]"
+    // con la letra i dentro y daba "undefined variable").
+    #[test]
+    fn subindice_por_variable() {
+        assert_eq!(run_m("S a(1)=10,a(2)=20 S i=2 W a(i) Q").trim(), "20");
+    }
+
+    // Multidimensional: a(i,"x") con i por variable.
+    #[test]
+    fn multidimensional_con_variable() {
+        assert_eq!(run_m("S b(1,\"x\")=7 S k=1 W b(k,\"x\") Q").trim(), "7");
+    }
+
+    // Tres niveles, mezclando numero y texto.
+    #[test]
+    fn tres_niveles() {
+        assert_eq!(
+            run_m("S c(1,\"f\",2)=\"ok\" S i=1,j=2 W c(i,\"f\",j) Q").trim(),
+            "ok"
+        );
+    }
+
+    // $ORDER sobre array local, en orden de subindices.
+    #[test]
+    fn order_local() {
+        assert_eq!(
+            run_m("S m(1)=\"a\",m(2)=\"b\",m(3)=\"c\" S k=$O(m(\"\")) W k,\",\" S k=$O(m(k)) W k Q").trim(),
+            "1,2"
+        );
+    }
+
+    // $DATA distingue 0 / 1 / 10.
+    #[test]
+    fn data_local() {
+        assert_eq!(
+            run_m("S m(1)=1 W $D(m(1)),\"/\",$D(m(9)) Q").trim(),
+            "1/0"
+        );
+        assert_eq!(run_m("S m(1,2)=1 W $D(m(1)) Q").trim(), "10");
+        assert_eq!(run_m("S m(1)=1,m(1,2)=1 W $D(m(1)) Q").trim(), "11");
+    }
+
+    #[test]
+    fn order_multinivel() {
+        let out = run_m("S a(1,1)=1,a(1,2)=2,a(2)=9 W $O(a(\"\")),\"/\",$O(a(1,\"\")),\"/\",a(2) Q");
+        assert_eq!(out.trim(), "1/1/9");
+    }
+
+    // KILL de un array local elimina TODO el subarbol.
+    #[test]
+    fn kill_de_arbol_local() {
+        assert_eq!(
+            run_m("S a(1)=1,a(2)=2,a(1,\"x\")=3 K a W $D(a(1)),\"/\",$D(a) Q").trim(),
+            "0/0"
+        );
+    }
+
+    // KILL de un subindice borra ese nodo y sus hijos, no los hermanos.
+    #[test]
+    fn kill_de_un_nodo() {
+        assert_eq!(
+            run_m("S a(1,1)=1,a(1,2)=2,a(2)=9 K a(1) W $D(a(1)),\"/\",a(2) Q").trim(),
+            "0/9"
+        );
+    }
+
+    // Escritura y lectura tienen que generar la MISMA clave canonica.
+    #[test]
+    fn clave_canonica_estable() {
+        assert_eq!(run_m("S a(1.0)=\"v\" S i=1 W a(i) Q").trim(), "v");
+        assert_eq!(run_m("S a(\"1\")=\"w\" S i=1 W a(i) Q").trim(), "w");
     }
 }
