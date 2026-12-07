@@ -63,7 +63,7 @@ es una mentira con forma de bandera.
 | `role=hub` | sí | acepta y escribe en PDB |
 | `role=store` | sí | idem + sirve `pull` |
 | `role=edge` | sí | conecta hacia afuera |
-| `discovery=multicast` | **no** | `datagram.rs:165` tiene `join_multicast`, nadie lo usa |
+| `discovery=multicast` | **sí** (ver ADR-004) | `lumen-nodo::descubrir`: multicast, `bind_reutilizable`, huella de identidad; el payload **firmado v2 con capacidades** es lo que falta |
 | `discovery=none` | sí | requiere peer explícito |
 | `transport=quic` | **sí** | `lumen-znet/tests/quic_e2e.rs:20` verde |
 | `transport=shm` | sí | `shm.rs` |
@@ -151,7 +151,7 @@ es incoherente. No avisa y sigue: no arranca.
 |---|---|---|---|
 | `mode` | `lan` | `lan` | `wan` |
 | `role` | `hub` | `store` | `edge` |
-| `discovery` | `multicast`* | `multicast`* | `seeds`* |
+| `discovery` | `multicast` | `multicast` | `seeds`* |
 | `transport` | `quic` | `quic` | `quic` |
 | `identity` | `pin` | `pin` | `pubkey` |
 | `sign` | `none` | `none` | `hash-chain` |
