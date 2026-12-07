@@ -6770,6 +6770,49 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     _ => Vec::new(),
                 };
                 match action {
+                    "run" | "ejecutar" => {
+                        // Ejecución remota de una rutina `MCP*` (lista blanca) y
+                        // solo si este nodo firma con una clave que el par tiene
+                        // en su ^FLOTA. La firma cubre rutina+ts+seq: no se puede
+                        // reutilizar para otra rutina ni repetir.
+                        let rutina = args
+                            .get(1)
+                            .map(|v| v.as_string())
+                            .unwrap_or_default()
+                            .trim()
+                            .to_ascii_uppercase();
+                        if rutina.is_empty() {
+                            return Err("uso: $DEVICE(\"mcp:run\", servidor, \"MCPRUTINA\")"
+                                .to_string());
+                        }
+                        let ruta = std::env::var("LUMEN_CLAVE")
+                            .unwrap_or_else(|_| "clave.key".to_string());
+                        let (yo, _) =
+                            lumen_flota::identidad::Identidad::cargar_o_crear(&ruta)
+                                .map_err(|e| format!("mcp:run: clave {ruta}: {e}"))?;
+                        let clave_hex = yo.clave_publica_hex();
+                        let ahora = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default();
+                        let ts = ahora.as_secs();
+                        let seq = ahora.as_millis() as u64;
+                        let mensaje =
+                            format!("MCP-RUN/v1\n{clave_hex}\n{rutina}\n{ts}\n{seq}");
+                        let firma = yo.firmar_hex(mensaje.as_bytes());
+                        let mut extra2 = extra.clone();
+                        extra2.push(("X-Lumen-Clave".to_string(), clave_hex));
+                        extra2.push(("X-Lumen-Firma".to_string(), firma));
+                        extra2.push(("X-Lumen-Ts".to_string(), ts.to_string()));
+                        extra2.push(("X-Lumen-Seq".to_string(), seq.to_string()));
+                        mcp_http_request(
+                            &url,
+                            "tools/call",
+                            &serde_json::json!({"name": "mcp_run", "arguments": {"routine": rutina}}),
+                            &hmac_key,
+                            &auth,
+                            &extra2,
+                        )
+                    }
                     "call" => {
                         let tool = args.get(1).map(|v| v.as_string()).unwrap_or_default();
                         if tool.trim().is_empty() {
