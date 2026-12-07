@@ -238,7 +238,18 @@ impl LmdbStore {
         };
 
         let mut opts = EnvOpenOptions::new();
-        opts.map_size(mapsize_mb * 1024 * 1024).max_dbs(4);
+        // Lectores: el default de LMDB son 126, y cada proceso que muere con una
+        // lectura abierta deja su slot ocupado (no se libera hasta el siguiente
+        // reader_check). En la NAS eso se agotó el 7-dic: el nodo arrancó "sin
+        // rutas" porque sus lecturas de ^CONFIG fallaban con MDB_READERS_FULL.
+        // 512 slots cuestan ~32 KB de tabla y quitan el problema de raíz.
+        let max_readers: u32 = std::env::var("LUMEN_LMDB_MAXREADERS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(512);
+        opts.map_size(mapsize_mb * 1024 * 1024)
+            .max_dbs(4)
+            .max_readers(max_readers);
         if nosync {
             // SAFETY: NO_SYNC solo relaja la durabilidad (sin fsync por commit);
             // el env se usa en un nodo monoproceso con acceso controlado.
@@ -255,6 +266,14 @@ impl LmdbStore {
             .create_database(&mut wtxn, Some("globals"))
             .map_err(|e| map_err("create_database", e))?;
         wtxn.commit().map_err(|e| map_err("commit(init)", e))?;
+        // Recupera los slots de lectores de procesos que murieron sin cerrar su
+        // lectura. Sin esto, tras unos cuantos `-e` interrumpidos el store puede
+        // devolver MDB_READERS_FULL a todo el que llegue después.
+        if let Ok(n) = env.clear_stale_readers() {
+            if n > 0 {
+                eprintln!("[lmdb] {n} lector(es) obsoleto(s) liberado(s) en {dir}");
+            }
+        }
 
         Ok(Self {
             env,
