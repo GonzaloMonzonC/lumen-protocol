@@ -38,6 +38,7 @@
 | [`DDP-BARCO-CODIGO-REAL.md`](DDP-BARCO-CODIGO-REAL.md) | Del prototipo a código: Ed25519 real, perfil desde fichero, cadena real |
 | [`DDP-FLOTA-E2E.md`](DDP-FLOTA-E2E.md) | Verificación de flota: los 5 casos, incluido el barco que firma a nombre de otro |
 | [`FLOTA-EN-RECEPCION.md`](FLOTA-EN-RECEPCION.md) | El certificado viaja por el cable; el hub ya no acepta a cualquiera con una clave |
+| [`DEVICE-mcp-run.md`](DEVICE-mcp-run.md) | `$DEVICE("mcp:run")`: ejecutar una rutina en **otro** nodo con orden firmada. Las 5 puertas, el mensaje `MCP-RUN/v1` y por qué `^FLOTA` no es escribible por red (certificado 8-dic-2026) |
 | [`DDP-EPOCH-CUSTODIA.md`](DDP-EPOCH-CUSTODIA.md) | Un salto de epoch exige la firma del anterior. Sin esto, cualquiera sube el epoch |
 | [`DDP-QUIC-E2E.md`](DDP-QUIC-E2E.md) | 200 mensajes por un socket TLS 1.3 de verdad |
 | [`QUIC-SERVIDOR-PARALELO.md`](../operations/QUIC-SERVIDOR-PARALELO.md) | Aceptación paralela: de 10 a 40 barcos |
