@@ -1,9 +1,23 @@
 # ADR-004 — Descubrimiento de nodos: un protocolo, firmado y con capacidades
 
 **Fecha:** 7-dic-2026
-**Estado:** aceptado (diseño cerrado por Gonzalo); implementación pendiente
+**Estado:** **implementado y verificado en 4 nodos** (8-dic-2026)
 **Contexto:** ADR-002 (perfil de nodo), ADR-003 (identidad de flota) y el estado
 medido del nodo Neferu el 7-dic-2026.
+
+> **Actualización 8-dic-2026.** El diseño se implementó y se certificó contra cuatro
+> nodos reales (neferu, asus, surface6, L13): el anuncio v2 firmado está vivo, cada
+> nodo ve a los otros tres y los marca `confianza=si` según `^FLOTA`. El estado
+> «implementación pendiente» de la cabecera original era falso a esa fecha.
+>
+> Medido: la flota completa pasó 25/25 pruebas (descubrimiento, identidad, RAG propio
+> y MCP entre pares). El detalle operativo —y las trampas que costaron horas— está en
+> `mvm-nas/docs/servidor-llm/10-flota-descubrimiento-mcp.md`.
+>
+> Lo que sigue vigente de este ADR: **`^FLOTA` se siembra a mano y no es escribible
+> por red** (confirmado: `pdb_set` remoto rechaza el namespace `FLOTA`). El
+> descubrimiento descubre y etiqueta; **no auto-registra**. Eso no es una carencia:
+> es el diseño, y ahora está comprobado en negativo.
 
 ---
 
