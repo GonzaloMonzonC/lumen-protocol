@@ -154,3 +154,6 @@ implementations/rust/lumen-m-light/pkg/
 
 # Target de cargo creado por error dentro del repo (los builds van a C:/cargo-target)
 cargo-target/
+
+# Salidas de smoke test de Poli (artefacto de ejecucion, no fuente — 8-dic-2026)
+implementations/mcp-servers/poli/mvm_smoke_result.json
