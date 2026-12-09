@@ -2070,7 +2070,18 @@ fn rag_tokens(s: &str) -> Vec<String> {
         }
     }
     t.split_whitespace()
-        .filter(|w| w.chars().count() >= 3 && !STOP.contains(w))
+        // Los identificadores cortos son legítimos: F4, v2, q1, 3d. Antes se
+        // descartaba TODO lo de <3 caracteres, así que en un nodo cuyas rutinas
+        // se llaman %F4, %E, %G, %Z la pregunta «¿qué hace F4?» era
+        // inencontrable por construcción (medido 9-dic-2026 con el banco de 45:
+        // devolvía vacío teniendo %F4.m en el corpus).
+        // Regla: >=3 caracteres, o exactamente 2 CON algún dígito (identificador),
+        // y nunca una palabra vacía.
+        .filter(|w| {
+            let n = w.chars().count();
+            let ident = n == 2 && w.chars().any(|c| c.is_ascii_digit());
+            (n >= 3 || ident) && !STOP.contains(w)
+        })
         .map(|w| w.to_string())
         .collect()
 }
@@ -2364,6 +2375,14 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
     // ~70 % de la masa idf de la consulta. Con 0 se recupera el comportamiento
     // antiguo (todo lo que case algo, sin abstención).
     let min_score = args.get(4).map(|v| v.as_number()).unwrap_or(MIN_SCORE_DEF);
+    // Diagnóstico opcional (7º argumento = "1"): en vez de resultados, devuelve
+    // cuántos se descartaron por el umbral. Sin esto el consumidor no puede
+    // distinguir «el corpus no tiene el dato» de «lo tiene pero por debajo del
+    // corte» — que es justo el fallo que dejó a un nodo diciendo «sin
+    // coincidencias» con la respuesta en el puesto 1 (medido 9-dic-2026).
+    let diag = args.get(5).map(|v| v.as_string().trim() == "1").unwrap_or(false);
+    let mut bajo_umbral: usize = 0;
+    let mut max_bajo: f64 = 0.0;
     let mut scored: Vec<(f64, usize)> = Vec::new();
     for (i, tf) in tfs.iter().enumerate() {
         let len: f64 = tf.values().map(|v| *v as f64).sum();
@@ -2385,6 +2404,11 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         let score = score / masa_q;
         if score > 0.0 && score >= min_score {
             scored.push((score, i));
+        } else if score > 0.0 {
+            bajo_umbral += 1;
+            if score > max_bajo {
+                max_bajo = score;
+            }
         }
     }
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -2398,6 +2422,16 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
             score,
             short.replace(['\n', '\r'], " ")
         ));
+    }
+    if diag {
+        return format!(
+            "n={};bajo_umbral={};max_bajo={:.2};umbral={:.2};docs={}",
+            scored.len(),
+            bajo_umbral,
+            max_bajo,
+            min_score,
+            n
+        );
     }
     out.trim_end().to_string()
 }
