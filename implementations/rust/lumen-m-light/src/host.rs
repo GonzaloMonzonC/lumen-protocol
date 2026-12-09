@@ -2086,6 +2086,72 @@ fn rag_tokens(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// Tests del diagnóstico del RAG (7º argumento = "1").
+///
+/// Sin este canal, el consumidor no puede distinguir «el corpus no tiene el
+/// dato» de «lo tiene y el umbral lo tira»: el nodo decía «sin coincidencias»
+/// con la respuesta correcta en el puesto 1 (0,57 frente a umbral 0,70).
+#[cfg(test)]
+mod tests_rag_diag {
+    use super::*;
+
+    fn host_con(docs: &[(&str, &str)]) -> MemoryHost {
+        let entries = docs
+            .iter()
+            .map(|(id, txt)| GlobalEntry {
+                ns: "RAG".to_string(),
+                subs: vec![
+                    Subscript::String("doc".to_string()),
+                    Subscript::String(id.to_string()),
+                    Subscript::String("texto".to_string()),
+                ],
+                value: Value::String(txt.to_string()),
+            })
+            .collect();
+        MemoryHost::from_entries(entries)
+    }
+
+    #[test]
+    fn diag_informa_de_los_descartados_por_umbral() {
+        // Dos documentos: cada termino de la consulta existe en el corpus pero en
+        // uno distinto, asi que ninguno cubre toda la masa IDF y ambos quedan
+        // por debajo del umbral (un termino ausente del corpus no cuenta en la
+        // masa y normalizaria a 1,0 — por eso hacen falta los dos).
+        let h = host_con(&[
+            ("d1", "el protocolo usa vectores"),
+            ("d2", "la memoria es compartida"),
+        ]);
+        let args = vec![
+            Value::String("protocolo memoria".into()),
+            Value::String("RAG".into()),
+            Value::Number(2.0),
+            Value::String("".into()),
+            Value::Number(0.99),
+            Value::String("1".into()),
+        ];
+        let out = rag_query(&h, &args);
+        assert!(out.starts_with("n=0;bajo_umbral=2;"), "salida: {out}");
+        assert!(out.contains("umbral=0.99"), "salida: {out}");
+        assert!(out.contains("docs=2"), "salida: {out}");
+        assert!(!out.contains("max_bajo=0.00"), "max_bajo deberia ser >0: {out}");
+    }
+
+    #[test]
+    fn sin_diag_la_salida_no_cambia() {
+        let h = host_con(&[("d1", "el protocolo usa vectores y memoria compartida")]);
+        let args = vec![
+            Value::String("protocolo".into()),
+            Value::String("RAG".into()),
+            Value::Number(2.0),
+            Value::String("".into()),
+            Value::Number(0.0),
+        ];
+        let out = rag_query(&h, &args);
+        assert!(out.contains("[d1]"), "salida: {out}");
+        assert!(!out.contains("bajo_umbral"), "salida: {out}");
+    }
+}
+
 /// Tests del tokenizador del RAG.
 ///
 /// El caso que motivó el cambio (9-dic-2026): con el filtro `>=3 caracteres`,
