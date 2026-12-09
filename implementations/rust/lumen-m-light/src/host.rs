@@ -2086,6 +2086,49 @@ fn rag_tokens(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// Tests del tokenizador del RAG.
+///
+/// El caso que motivó el cambio (9-dic-2026): con el filtro `>=3 caracteres`,
+/// preguntar por `F4` devolvía vacío aunque `%F4.m` estuviera en el corpus. Un
+/// nodo cuyas rutinas se llaman %F4, %E, %G, %Z no podía responder preguntas
+/// sobre ellas — y en silencio.
+#[cfg(test)]
+mod tests_rag_tokens {
+    use super::rag_tokens;
+
+    #[test]
+    fn conserva_identificadores_de_dos_caracteres() {
+        for caso in ["F4", "v2", "q1", "3d"] {
+            assert!(
+                rag_tokens(caso).contains(&caso.to_lowercase()),
+                "{caso} deberia conservarse"
+            );
+        }
+    }
+
+    #[test]
+    fn descarta_dos_letras_sin_digito() {
+        assert!(rag_tokens("ab cd ef").is_empty());
+    }
+
+    #[test]
+    fn descarta_palabras_vacias() {
+        for w in ["de", "la", "el", "los", "para", "que"] {
+            assert!(
+                !rag_tokens(w).iter().any(|t| t == w),
+                "{w} es palabra vacia y no deberia pasar"
+            );
+        }
+    }
+
+    #[test]
+    fn conserva_palabras_normales_y_limpia_signos() {
+        let t = rag_tokens("¿Qué hace la rutina %ARB?");
+        assert!(t.contains(&"rutina".to_string()));
+        assert!(t.contains(&"arb".to_string()));
+    }
+}
+
 /// Documentos de ^NS("doc",id,"texto") → [(id, texto)]
 fn rag_docs(host: &MemoryHost, ns: &str) -> Vec<(String, String)> {
     #[cfg(feature = "lmdb")]
