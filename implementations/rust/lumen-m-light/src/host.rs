@@ -2060,6 +2060,39 @@ fn rag_tokens(s: &str) -> Vec<String> {
         "quienes","nada","muchos","cual","poco","estar","algo","solo","sólo","ser","fue","son",
         "han","pues","así","aqui","aquí","alli","allí",
     ];
+    // ── IDENTIFICADORES, EN ADITIVO ──────────────────────────────────────
+    // `$O`, `$D`, `%E`, `^X` no son palabras y el filtro de longitud los tira
+    // antes de llegar al índice: preguntar «¿qué hace $O?» no podía encontrar
+    // el manual que habla de $O. Se AÑADEN como token propio con prefijo '~'
+    // y se DEJA el texto intacto para las palabras normales.
+    //
+    // Quitar el texto fue el error del intento anterior: al convertir «%ARB»
+    // en «~%arb» y borrar «arb», se perdía el vínculo con «árbol» y el banco
+    // cayó de 28/30 a 22/30 (@4). En aditivo se conservan las dos señales.
+    let chars: Vec<char> = s.chars().collect();
+    let mut ids: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '%' || c == '^' || c == '$' {
+            let mut j = i + 1;
+            while j < chars.len()
+                && (chars[j].is_alphanumeric() || chars[j] == ':' || chars[j] == '_')
+            {
+                j += 1;
+            }
+            if j > i + 1 {
+                let id: String = chars[i..j].iter().collect::<String>().to_lowercase();
+                if !ids.contains(&id) {
+                    ids.push(format!("~{}", id));
+                }
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
     let low = s.to_lowercase();
     let mut t = String::with_capacity(low.len());
     for c in low.chars() {
@@ -2069,7 +2102,7 @@ fn rag_tokens(s: &str) -> Vec<String> {
             t.push(' ');
         }
     }
-    t.split_whitespace()
+    let prosa: Vec<String> = t.split_whitespace()
         // Los identificadores cortos son legítimos: F4, v2, q1, 3d. Antes se
         // descartaba TODO lo de <3 caracteres, así que en un nodo cuyas rutinas
         // se llaman %F4, %E, %G, %Z la pregunta «¿qué hace F4?» era
@@ -2083,7 +2116,10 @@ fn rag_tokens(s: &str) -> Vec<String> {
             (n >= 3 || ident) && !STOP.contains(w)
         })
         .map(|w| w.to_string())
-        .collect()
+        .collect();
+    let mut out = ids;
+    out.extend(prosa);
+    out
 }
 
 /// Tests del diagnóstico del RAG (7º argumento = "1").
