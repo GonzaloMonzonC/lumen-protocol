@@ -177,6 +177,19 @@ las ventanas de 6 s que hacían el descubrimiento cuestión de suerte.
 4. **Frescura**: `|ts − ahora| ≤ 300 s`. Fuera → descartado como viejo.
 5. **Anti-replay**: `seq` mayor que el último visto de esa clave. Si no →
    descartado.
+
+> **`seq` tiene que ser monótono ENTRE ARRANQUES, no sólo dentro de uno.**
+> Medido el 9-dic-2026: el emisor arrancaba en `seq = 0`, y los pares guardan la
+> última `seq` vista por clave en memoria. Al reiniciar un nodo que llevaba
+> `seq = 6622`, sus anuncios nuevos (`seq = 2`) se descartaron como replay: el
+> nodo quedó **invisible** para los demás. La poda de `^NODOS` a los 300 s no
+> arregla nada, porque el filtro anti-replay no vive en la PDB sino en el proceso
+> receptor. A un anuncio cada `TTL/3`, recuperar el contador serían ~12 horas.
+>
+> Arreglado arrancando `seq` desde `epoch_s()`: la epoch crece más rápido que el
+> contador (1/s frente a 1/6,7 s), así que un arranque posterior siempre da una
+> `seq` mayor, sin fichero de estado que custodiar y sin añadir una dependencia
+> que el `ts` no tuviera ya (la frescura de ±300 s ya exige relojes sanos).
 6. **IP**: si la `ipv4` del payload no coincide con la de origen, se marca
    `nat=si` y **se usa la de origen** (la del payload la elige el emisor).
 7. **Confianza**: si la clave no está en `^FLOTA`, entra con `confianza=no`.

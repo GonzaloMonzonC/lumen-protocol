@@ -213,7 +213,19 @@ impl Servicio {
             .name("descubrimiento".to_string())
             .spawn(move || {
                 let mut estado = Estado::nuevo();
-                let mut seq: u64 = 0;
+                // `seq` NO puede empezar en 0 en cada arranque. Los pares guardan
+                // la última `seq` vista por clave (anti-replay, `Estado::ultimos`)
+                // y un reinicio dejaría al nodo INVISIBLE hasta recuperar el
+                // contador: a un anuncio cada TTL/3 eso son horas. Medido el
+                // 9-dic-2026 al desplegar en asus (seq 6622 → 2: los pares lo
+                // rechazaron y el registro se podó sin que volviera a entrar).
+                //
+                // Arrancar desde el reloj mantiene la monotonía sin fichero de
+                // estado: un arranque posterior siempre da una `seq` mayor, porque
+                // la epoch crece más rápido que el contador (1/s frente a 1/6,7 s).
+                // No añade dependencia nueva: el `ts` del anuncio ya exige relojes
+                // sanos (frescura ±300 s), así que un reloj roto ya rompía esto.
+                let mut seq: u64 = epoch_s();
                 let mut ultimo_envio: u64 = 0;
                 while !p2.load(Ordering::Relaxed) {
                     let ahora = epoch_s();
