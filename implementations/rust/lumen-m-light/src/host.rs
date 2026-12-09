@@ -2542,12 +2542,21 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
     // distinguir «el corpus no tiene el dato» de «lo tiene pero por debajo del
     // corte» — que es justo el fallo que dejó a un nodo diciendo «sin
     // coincidencias» con la respuesta en el puesto 1 (medido 9-dic-2026).
-    let diag = args.get(5).map(|v| v.as_string().trim() == "1").unwrap_or(false);
+    let diag_arg = args
+        .get(5)
+        .map(|v| v.as_string().trim().to_string())
+        .unwrap_or_default();
+    let diag = diag_arg == "1";
+    // "2" = volcado de puntuaciones: los 10 mejores con su score, aunque estén
+    // por debajo del umbral. Es lo único que permite responder «¿por qué este
+    // documento no sale?» sin adivinar (medido: el manual de llm:call cargaba y
+    // no aparecía ni en el top-3, y no había forma de ver su puntuación).
+    let volcar = diag_arg == "2";
     let mut bajo_umbral: usize = 0;
     let mut max_bajo: f64 = 0.0;
     // Identificadores NOMBRADOS en la consulta (%AG, ^PERSONALIDAD, $DEVICE),
     // en minúsculas y con su sigilo. Se usan para el refuerzo por nombre.
-    let ids_q: Vec<String> = {
+    let mut ids_q: Vec<String> = {
         let mut v: Vec<String> = Vec::new();
         let chars: Vec<char> = q.chars().collect();
         let mut i = 0;
@@ -2573,6 +2582,29 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         }
         v
     };
+    // Un device se nombra con o sin sigilo: «llm:call», «rag:query», «ddp:pull».
+    // Si el usuario escribe «para qué sirve el device llm:call» (sin '$'), no se
+    // detectaba identificador y el manual del device no recibía NINGÚN refuerzo:
+    // medido con el volcado de puntuaciones, MANUAL/$DEVICE(llm:call) cargaba y
+    // quedaba fuera del top-10 mientras routines/%LEVREF.m#5 ganaba con 0,746.
+    for w in q.split_whitespace() {
+        let limpio: String = w
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == ':' || *c == '_')
+            .collect::<String>()
+            .to_lowercase();
+        // Al menos una letra: «10:30» es una hora, no un device. Sin esto, una
+        // pregunta con hora dispararía el refuerzo por tipo en toda la doc.
+        if limpio.contains(':')
+            && limpio.len() >= 5
+            && limpio.chars().any(|c| c.is_ascii_alphabetic())
+        {
+            let t = limpio.trim_matches(':').to_string();
+            if !t.is_empty() && !ids_q.contains(&t) {
+                ids_q.push(t);
+            }
+        }
+    }
     let mut scored: Vec<(f64, usize)> = Vec::new();
     for (i, tf) in tfs.iter().enumerate() {
         let len: f64 = tf.values().map(|v| *v as f64).sum();
@@ -2637,6 +2669,14 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
             score,
             short.replace(['\n', '\r'], " ")
         ));
+    }
+    if volcar {
+        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut v = String::new();
+        for (s, i) in scored.iter().take(10) {
+            v.push_str(&format!("{:.3} {}\n", s, docs[*i].0));
+        }
+        return v;
     }
     if diag {
         return format!(
