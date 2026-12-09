@@ -2093,7 +2093,24 @@ fn rag_tokens(s: &str) -> Vec<String> {
         i += 1;
     }
 
-    let low = s.to_lowercase();
+    // Normalización de acentos: en español «intrínseca» y «intrinseca» son la
+    // misma palabra, pero sin plegar los acentos no casan. Medido 9-dic-2026:
+    // la consulta «que hace la intrinseca $O» no encontraba el manual que
+    // empieza por «$O — intrínseca del M-Light», y el fallo parecía del RAG.
+    let low: String = s
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            otro => otro,
+        })
+        .collect();
     let mut t = String::with_capacity(low.len());
     for c in low.chars() {
         if c.is_alphanumeric() {
@@ -2585,6 +2602,20 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         let id_low = docs[i].0.to_lowercase();
         if ids_q.iter().any(|ident| id_low.contains(ident.as_str())) {
             score *= 1.45;
+        }
+        // ── Refuerzo por TIPO, solo si la consulta nombra un símbolo ─────
+        // Medido: «¿qué hace la intrínseca $O?» metía el manual en el contexto
+        // pero lo ganaba routines/%E.m#3 (0,47), porque un trozo de código
+        // repite el símbolo más veces que su propia ficha. Cuando la pregunta
+        // pide QUÉ ES algo, la documentación pesa más que el código que lo usa.
+        // Se limita a consultas con identificador: en preguntas conceptuales
+        // (sin símbolos) el tipo no interviene y el banco no se mueve.
+        if !ids_q.is_empty() {
+            if id_low.starts_with("manual/") {
+                score *= 1.60;
+            } else if id_low.starts_with("ficha/") {
+                score *= 1.25;
+            }
         }
         if score > 0.0 && score >= min_score {
             scored.push((score, i));
