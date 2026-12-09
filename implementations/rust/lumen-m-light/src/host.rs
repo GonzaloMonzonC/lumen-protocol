@@ -5870,6 +5870,62 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     }
                 }
             }
+            "pdb" => {
+                // Censo de la base: qué espacios hay, cuántas claves, hasta qué
+                // profundidad y cuántos bytes. SOLO agregados: es lo que se puede
+                // enseñar de un nodo ajeno sin filtrar contenido. Los namespaces
+                // de sistema no publican ni el nombre de sus claves de nivel 1.
+                match action {
+                    "censo" => {
+                        const SISTEMA: [&str; 6] =
+                            ["CONFIG", "SYS", "FLOTA", "LLMKEY", "NODOS", "SECRETS"];
+                        let entradas =
+                            self.entries_reales().map_err(|e| format!("pdb:censo: {e}"))?;
+                        use std::collections::BTreeMap;
+                        // (claves, profundidad, bytes, muestras de nivel 1)
+                        let mut por_ns: BTreeMap<String, (usize, usize, usize, Vec<String>)> =
+                            BTreeMap::new();
+                        for e in entradas.iter() {
+                            let n1 = match e.subs.first() {
+                                Some(Subscript::String(s)) => s.clone(),
+                                Some(Subscript::Number(n)) => format!("{n}"),
+                                None => String::new(),
+                            };
+                            let bytes = match &e.value {
+                                Value::String(s) => s.len(),
+                                _ => 8,
+                            };
+                            let ent =
+                                por_ns.entry(e.ns.clone()).or_insert((0, 0, 0, Vec::new()));
+                            ent.0 += 1;
+                            ent.1 = ent.1.max(e.subs.len());
+                            ent.2 += bytes;
+                            if !n1.is_empty() && ent.3.len() < 10 && !ent.3.contains(&n1) {
+                                ent.3.push(n1);
+                            }
+                        }
+                        let mut out = String::new();
+                        for (ns, (n, prof, bytes, nivel1)) in por_ns.iter() {
+                            let sis = SISTEMA.contains(&ns.as_str());
+                            let nivel = if sis {
+                                "(sistema: solo agregados)".to_string()
+                            } else {
+                                nivel1.join(",")
+                            };
+                            out.push_str(&format!(
+                                "ns={ns} claves={n} prof={prof} bytes={bytes} nivel1={nivel}\n"
+                            ));
+                        }
+                        out.push_str(&format!(
+                            "total_ns={} total_claves={}\n",
+                            por_ns.len(),
+                            entradas.len()
+                        ));
+                        Ok(Value::String(out))
+                    }
+                    otro => Err(format!("pdb:{otro} no existe (usa pdb:censo)")),
+                }
+            }
             "rag" => {
                 // ── F7 (14-sep-2026): RAG local TF-IDF sobre ^RAG("doc",id,…) ──
                 //   $DEVICE("rag:query","pregunta",[ns="RAG"],[k=4]) → líneas "— [id] …"
