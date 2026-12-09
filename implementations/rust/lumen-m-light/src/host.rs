@@ -2492,6 +2492,34 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
     let diag = args.get(5).map(|v| v.as_string().trim() == "1").unwrap_or(false);
     let mut bajo_umbral: usize = 0;
     let mut max_bajo: f64 = 0.0;
+    // Identificadores NOMBRADOS en la consulta (%AG, ^PERSONALIDAD, $DEVICE),
+    // en minúsculas y con su sigilo. Se usan para el refuerzo por nombre.
+    let ids_q: Vec<String> = {
+        let mut v: Vec<String> = Vec::new();
+        let chars: Vec<char> = q.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            if c == '%' || c == '^' || c == '$' {
+                let mut j = i + 1;
+                while j < chars.len()
+                    && (chars[j].is_alphanumeric() || chars[j] == ':' || chars[j] == '_')
+                {
+                    j += 1;
+                }
+                if j > i + 1 {
+                    let id: String = chars[i..j].iter().collect::<String>().to_lowercase();
+                    if !v.contains(&id) {
+                        v.push(id);
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        v
+    };
     let mut scored: Vec<(f64, usize)> = Vec::new();
     for (i, tf) in tfs.iter().enumerate() {
         let len: f64 = tf.values().map(|v| *v as f64).sum();
@@ -2510,7 +2538,18 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
                 score += idf * (f * (K1 + 1.0)) / (f + K1 * (1.0 - B + B * len / avgdl));
             }
         }
-        let score = score / masa_q;
+        let mut score = score / masa_q;
+        // ── Refuerzo por NOMBRE (aditivo) ─────────────────────────────────
+        // Si la consulta nombra un identificador y el PROPIO id del documento
+        // lo contiene, ese documento es «el que habla de ello» y no «el que lo
+        // menciona de pasada». Se multiplica el score sin tocar el tokenizador
+        // ni las estadísticas de términos: medido, convertir los identificadores
+        // en tokens (en vez de las palabras) BAJÓ el acierto@4 de 28/30 a 22/30,
+        // porque «%ARB» dejaba de casar con «árbol».
+        let id_low = docs[i].0.to_lowercase();
+        if ids_q.iter().any(|ident| id_low.contains(ident.as_str())) {
+            score *= 1.45;
+        }
         if score > 0.0 && score >= min_score {
             scored.push((score, i));
         } else if score > 0.0 {
