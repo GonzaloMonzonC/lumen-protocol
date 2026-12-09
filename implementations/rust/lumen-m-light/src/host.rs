@@ -2190,6 +2190,32 @@ mod tests_rag_diag {
     }
 
     #[test]
+    fn el_volcado_incluye_los_descartados_por_umbral() {
+        // El volcado ("2") existe para ver lo que el umbral tira. Si solo
+        // listara los que pasan, no serviría: con umbral 0.99 no devuelve nada
+        // y el volcado debe seguir enseñando los dos documentos con su score.
+        let h = host_con(&[
+            ("d1", "el protocolo usa vectores"),
+            ("d2", "la memoria es compartida"),
+        ]);
+        let args = |modo: &str| {
+            vec![
+                Value::String("protocolo memoria".into()),
+                Value::String("RAG".into()),
+                Value::Number(4.0),
+                Value::String("".into()),
+                Value::Number(0.99),
+                Value::String(modo.into()),
+            ]
+        };
+        let normal = rag_query(&h, &args(""));
+        assert!(normal.is_empty(), "con umbral 0.99 no devuelve nada: {normal}");
+        let volcado = rag_query(&h, &args("2"));
+        assert_eq!(volcado.lines().count(), 2, "deberia listar los 2: {volcado}");
+        assert!(volcado.contains("d1") && volcado.contains("d2"), "{volcado}");
+    }
+
+    #[test]
     fn sin_diag_la_salida_no_cambia() {
         let h = host_con(&[("d1", "el protocolo usa vectores y memoria compartida")]);
         let args = vec![
@@ -2606,6 +2632,11 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         }
     }
     let mut scored: Vec<(f64, usize)> = Vec::new();
+    // Todos los que puntúan algo, pasen o no el umbral: es de donde sale el
+    // volcado ("2"). Sin esta lista el volcado no servía para lo único que
+    // sirve, que es ver los documentos DESCARTADOS (medido: MANUAL/$DEVICE
+    // (llm:call) quedaba fuera del top-10 y no había forma de ver su score).
+    let mut todos: Vec<(f64, usize)> = Vec::new();
     for (i, tf) in tfs.iter().enumerate() {
         let len: f64 = tf.values().map(|v| *v as f64).sum();
         if len == 0.0 {
@@ -2632,8 +2663,13 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         // en tokens (en vez de las palabras) BAJÓ el acierto@4 de 28/30 a 22/30,
         // porque «%ARB» dejaba de casar con «árbol».
         let id_low = docs[i].0.to_lowercase();
+        // Refuerzo por NOMBRE, ADITIVO. Multiplicar no basta con símbolos ubicuos:
+        // $G tiene 819 usos, su IDF es mínimo y el manual de $G quedaba en 7ª
+        // posición con x1.45 (medido con el banco de identificadores). Un sumando
+        // fijo domina cuando todos los scores son bajos y parecidos, que es
+        // exactamente ese caso; en los símbolos raros no cambia el orden.
         if ids_q.iter().any(|ident| id_low.contains(ident.as_str())) {
-            score *= 1.45;
+            score += 0.55;
         }
         // ── Refuerzo por TIPO, solo si la consulta nombra un símbolo ─────
         // Medido: «¿qué hace la intrínseca $O?» metía el manual en el contexto
@@ -2648,6 +2684,9 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
             } else if id_low.starts_with("ficha/") {
                 score *= 1.25;
             }
+        }
+        if score > 0.0 {
+            todos.push((score, i));
         }
         if score > 0.0 && score >= min_score {
             scored.push((score, i));
@@ -2671,9 +2710,9 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         ));
     }
     if volcar {
-        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        todos.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         let mut v = String::new();
-        for (s, i) in scored.iter().take(10) {
+        for (s, i) in todos.iter().take(10) {
             v.push_str(&format!("{:.3} {}\n", s, docs[*i].0));
         }
         return v;
