@@ -56,6 +56,13 @@ mientras esas funciones se incorporaban a `lumen-protocol`.
 El descubrimiento vive **en `lumen-protocol`** y lo usan todos los productos.
 `lumen-m-light::lan` y `mvm-nas::lan_bg` **se borran**. No hay dos protocolos.
 
+> **Hecho el 9-dic-2026.** `mvm-nas::lan_bg` ya no existía (sólo quedaba el
+> comentario que lo sustituía). Faltaba `lumen-m-light::lan`: eran 319 líneas de
+> anuncio/discovery v1 de las que **sólo se usaba `ip_local()`** desde `host.rs`.
+> Se borró el fichero y `ip_local()` pasó a `lumen-m-light::red` — una utilidad de
+> red sin relación con el descubrimiento. El ADR decía «se borra» y no era cierto;
+> ahora lo es, y `red.rs` existe para que no vuelva a crecer un `lan.rs` a medias.
+
 Se mantiene el transporte del ADR-002: **multicast** `239.255.77.77:9444`, TTL 1
 (no cruza router), socket `bind_reutilizable` (varios nodos por máquina) y frame
 `TYPE_DISCOVER` (0x08). `MAX_FRAME_PAYLOAD` es 65500, así que el tamaño no es un
@@ -205,22 +212,79 @@ garantía.
 
 ---
 
-## Estado de implementación (honesto)
+## Estado de implementación (medido el 9-dic-2026)
 
-| pieza | estado |
-|---|---|
-| multicast + `bind_reutilizable` + TTL 1 + `TYPE_DISCOVER` | **existe** (`lumen-nodo::descubrir`, verificado 24-nov) |
-| identidad ed25519 (`firmar`/`verificar`, hex) | **existe** (`lumen-nodo::identidad`) |
-| `^FLOTA` como registro local | **existe** (ADR-003) |
-| payload binario v2 firmado | **falta** |
-| máscara `cap` y su validación | **falta** |
-| presets de `rol` → `cap` + validación al arrancar | **falta** |
-| escucha permanente (hilo lector) | **falta** |
-| `^NODOS` con `cap`/`confianza`/`seq`/`ts` | **falta** |
-| borrar `lumen-m-light::lan` y `mvm-nas::lan_bg` | **falta** |
+La tabla anterior decía «falta» en siete filas. **Era falsa**: se implementó el
+8-dic y no se actualizó aquí. Esta es la versión comprobada contra el cable.
 
-El ADR-002 tiene la fila `discovery=multicast` marcada como «no implementado».
-Es falso desde que existe `lumen-nodo::descubrir`; se corrige con este ADR.
+| pieza | estado | prueba |
+|---|---|---|
+| multicast + `bind_reutilizable` + TTL 1 + `TYPE_DISCOVER` | **existe** | `lumen-flota::descubrir`; 3 nodos capturados en el grupo `239.255.77.77:9444` |
+| identidad ed25519 (`firmar`/`verificar`, hex) | **existe** | `lumen-flota::identidad`; firmas verificadas de los 3 nodos |
+| `^FLOTA` como registro local | **existe** | `^FLOTA` con 4 nodos (asus, l13, neferu, surface6) |
+| payload binario v2 firmado | **existe** | 3 anuncios v2 decodificados, **firma ed25519 ✅ válida** en los 3 |
+| máscara `cap` y su validación | **existe** | `anuncio::cap`, `DEFINIDAS`, `EXIGEN_ENTRANTES` |
+| presets de `rol` → `cap` + validación al arrancar | **existe** | `PerfilRed::validar`; arranque rechazado si incoherente |
+| escucha permanente (hilo lector) | **existe** | `servicio_anuncio`: socket abierto una vez, anuncio cada `TTL/3` |
+| `^NODOS` con `cap`/`confianza`/`seq`/`ts` | **existe** | surface6 ve `{asus, neferu}` y no se ve a sí mismo |
+| borrar `lumen-m-light::lan` y `mvm-nas::lan_bg` | **existe** | `lan_bg` eliminado; `lan.rs` **borrado** el 9-dic, `ip_local()` movido a `red.rs` |
+
+### El envoltorio que este ADR no documentaba
+
+El anuncio **no viaja solo**: va dentro de un frame LUMEN de **5 bytes** que este
+documento omitía. Sin esto, quien implemente el parser desde el ADR falla (falló
+en la verificación del 9-dic).
+
+```
+off  tam  campo
+  0    1  0x80           (marca de frame)
+  1    1  len            longitud del anuncio = 61 + len_id + 64
+  2    2  tipo  BE       0x0008 = TYPE_DISCOVER
+  4    1  0x00           (reservado)
+  5    L  anuncio v2     el layout de la tabla de arriba
+```
+
+Comprobado en los tres nodos: `asus` id de 4 bytes → `len=129`, datagrama 134;
+`surface6` id de 8 → `len=133`, datagrama 138; `neferu` id de 6 → `len=131`,
+datagrama 136. El `len` del byte 1 cuadra exactamente con `61 + len_id + 64`.
+
+### Las capacidades se derivan del estado, no de una lista fija
+
+Hasta el 9-dic el nodo anunciaba siempre `mvm, llm.serve, mcp.client` (máscara
+`11`), aunque tuviera RAG (`rag_scope="*"`) y expusiera MCP (`/mcp` responde).
+Anunciar de menos **también es mentir**: el enrutamiento por capacidades no
+puede preguntar «quién tiene corpus» si nadie enciende el bit.
+
+Corregido en `mvm-nas::net::capacidades_reales`: `rag` se enciende si
+`^RAG` tiene datos y `rag_scope != "-"`; `cron` si `^CRON` tiene trabajos;
+`mcp.server`/`llm.serve` si el nodo escucha en un puerto. `^CONFIG("net_cap")`
+sigue mandando si está puesto.
+
+> **Trampa medida:** `$DATA` devuelve **1, 10 o 11** según haya valor y/o hijos.
+> `^RAG("doc",1,"texto")` da **10** (descendientes sin valor propio). Exigir
+> `$DATA=11` dejaba RAG apagado justo en el caso normal de un corpus indexado.
+> La condición correcta es `$DATA != 0`.
+
+### Un resto que queda a la vista
+
+`lumen-flota::descubrir` **no** está muerto: es la capa de socket
+(`Descubrimiento::unirse`, `GRUPO_POR_DEFECTO`, `interfaz_v4`) que usan
+`servicio_anuncio` y `host.rs`. Lo que sobrevive de v1 dentro de él son su
+`struct Anuncio` y `VERSION_ANUNCIO = 1`.
+
+Ese resto lo usa el **binario de referencia `lumen-nodo`**, que todavía anuncia
+v1. En producción no molesta (la flota corre `mvm-nas`, que anuncia v2 firmado),
+pero contradice el «una sola implementación» de este ADR mientras siga ahí. Lo
+correcto es migrar `lumen-nodo/main.rs` al anuncio v2 y borrar el `Anuncio` v1,
+o retirar ese binario. Queda anotado, no resuelto.
+
+### Lo que sigue sin resolverse
+
+`^NODOS` no volcó igual en los cuatro nodos: surface6 veía a `{asus, neferu}`,
+mientras **asus tenía `^NODOS` vacío** en la misma ventana. Los tres anunciaban
+(firma válida, `seq` creciente). Es un fallo del volcado al latido, no del
+descubrimiento — y demuestra que «anunciar» y «registrar» son dos pasos que hay
+que probar por separado.
 
 ---
 

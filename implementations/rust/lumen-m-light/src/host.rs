@@ -5797,9 +5797,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     .ok()
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
-                    .unwrap_or_else(crate::lan::ip_local);
+                    .unwrap_or_else(crate::red::ip_local);
                 match action {
-                    "ip" | "mi_ip" => Ok(Value::String(crate::lan::ip_local())),
+                    "ip" | "mi_ip" => Ok(Value::String(crate::red::ip_local())),
                     "anunciar" | "anuncia" | "broadcast" => {
                         let campos = args.first().map(|v| v.as_string()).unwrap_or_default();
                         // Compatibilidad: acepta "id=NODO|port=8140|..." o sólo "NODO".

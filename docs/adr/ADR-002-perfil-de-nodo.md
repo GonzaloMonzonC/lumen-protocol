@@ -63,7 +63,7 @@ es una mentira con forma de bandera.
 | `role=hub` | sí | acepta y escribe en PDB |
 | `role=store` | sí | idem + sirve `pull` |
 | `role=edge` | sí | conecta hacia afuera |
-| `discovery=multicast` | **sí** (ver ADR-004) | `lumen-nodo::descubrir`: multicast, `bind_reutilizable`, huella de identidad; el payload **firmado v2 con capacidades** es lo que falta |
+| `discovery=multicast` | **sí** (ver ADR-004) | `lumen-flota::descubrir` + `anuncio` v2: multicast, `bind_reutilizable`, anuncio binario **firmado con capacidades**, verificado en 3 nodos el 9-dic-2026 |
 | `discovery=none` | sí | requiere peer explícito |
 | `transport=quic` | **sí** | `lumen-znet/tests/quic_e2e.rs:20` verde |
 | `transport=shm` | sí | `shm.rs` |
@@ -147,15 +147,22 @@ es incoherente. No avisa y sigue: no arranca.
 
 ## Perfiles de referencia
 
+Actualizado el 9-dic-2026: la flota de cuatro nodos (neferu, asus, surface6, L13)
+corre con **`identity=pubkey`**, no `pin`. `pin` sigue siendo válido para un
+PC↔NAS suelto, pero no permite flota (no hay registro de quién es quién).
+
 | | PC (L13) | NAS (Neferu) | Barco |
 |---|---|---|---|
 | `mode` | `lan` | `lan` | `wan` |
 | `role` | `hub` | `store` | `edge` |
 | `discovery` | `multicast` | `multicast` | `seeds`* |
 | `transport` | `quic` | `quic` | `quic` |
-| `identity` | `pin` | `pin` | `pubkey` |
+| `identity` | `pubkey` | `pubkey` | `pubkey` |
 | `sign` | `none` | `none` | `hash-chain` |
 | `auth` | `hmac` | `hmac` | `macaroon` |
+
+`identity=pin` sigue disponible y es la capa de transporte (fija el certificado
+TLS); `pubkey` es la capa de autoría del dato. Pueden convivir.
 
 **Todos los valores de la tabla tienen código y test ejecutado.** Solo queda
 `discovery=seeds` sin implementar.
@@ -227,9 +234,10 @@ lo que permite verificar 21.600 muestras con 216 comprobaciones en vez de
 | que nadie alteró una muestra sin romper la cadena | que el emisor sea quien dice ser |
 | que el orden es el correcto | que el dato sea verdadero |
 
-Para autoría hace falta `identity=pin` (hoy) o `pubkey` (pendiente). Decir
-"firmado" cuando solo hay cadena es exactamente el tipo de exageración que este
-ADR existe para evitar.
+Para autoría hace falta `identity=pubkey` (implementado: `identidad.rs` +
+`tests/flota_pki.rs`). `pin` **no** da autoría del dato: sólo fija el certificado
+del transporte. Decir "firmado" cuando solo hay cadena —o sólo hay pin— es
+exactamente el tipo de exageración que este ADR existe para evitar.
 
 **Reescribir el pasado se rechaza:** encadenar una muestra anterior a la última
 de su serie rompería todo lo que cuelga de ella, así que el nodo lo niega.

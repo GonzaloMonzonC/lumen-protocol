@@ -10,8 +10,8 @@ pub mod compilation;
 pub mod ddp_client;
 pub mod ffi;
 pub mod host;
-// Descubrimiento de nodos en la LAN (UDP broadcast, sin dependencias).
-pub mod lan;
+// Utilidades de red (ip_local). El descubrimiento v1 se eliminó con ADR-004.
+pub mod red;
 #[cfg(feature = "lmdb")]
 pub mod lmdb_store;
 /// Alias estable del store LMDB para las firmas de `spawn`.
