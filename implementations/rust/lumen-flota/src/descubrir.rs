@@ -112,7 +112,7 @@ impl Descubrimiento {
     /// Se une al grupo en la interfaz indicada y queda listo para anunciar y
     /// escuchar.
     ///
-    /// `interfaz` es la IP local de la tarjeta (p.ej. `192.168.1.13`). En
+    /// `interfaz` es la IP local de la tarjeta (p.ej. `10.0.0.13`). En
     /// Windows es obligatoria: sin ella el join puede irse a la interfaz
     /// equivocada.
     pub fn unirse(grupo: &str, interfaz: &str) -> io::Result<Self> {
@@ -210,7 +210,7 @@ impl Descubrimiento {
 /// siempre; y tras un NAT varios nodos pueden compartir IP pública. La huella
 /// del certificado es única por nodo, así que identifica al emisor de verdad.
 ///
-/// Verificado 24-nov-2026: dos nodos en `192.168.1.17` con el filtro por IP no
+/// Verificado 24-nov-2026: dos nodos en `10.0.0.17` con el filtro por IP no
 /// se veían; por huella se ven correctamente.
 pub fn es_propio(anuncio: &Anuncio, mi_huella: &str) -> bool {
     anuncio.huella.eq_ignore_ascii_case(mi_huella)
@@ -237,7 +237,7 @@ mod tests {
         Anuncio {
             version: VERSION_ANUNCIO,
             role: "hub".into(),
-            quic: "192.168.1.13:9443".parse().unwrap(),
+            quic: "10.0.0.13:9443".parse().unwrap(),
             huella: "a".repeat(64),
         }
     }
@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn anuncio_con_version_distinta_se_ignora() {
-        let p = b"v9|hub|192.168.1.13:9443|".to_vec();
+        let p = b"v9|hub|10.0.0.13:9443|".to_vec();
         let mut p = p;
         p.extend("a".repeat(64).bytes());
         assert!(Anuncio::desde_payload(&p).is_none());
@@ -261,13 +261,13 @@ mod tests {
     #[test]
     fn anuncio_sin_huella_valida_se_ignora() {
         // Huella corta: no sirve para fijar pin, así que no es un anuncio útil.
-        let p = b"v1|hub|192.168.1.13:9443|abc";
+        let p = b"v1|hub|10.0.0.13:9443|abc";
         assert!(Anuncio::desde_payload(p).is_none());
     }
 
     #[test]
     fn anuncio_con_rol_desconocido_se_ignora() {
-        let mut p = b"v1|pirata|192.168.1.13:9443|".to_vec();
+        let mut p = b"v1|pirata|10.0.0.13:9443|".to_vec();
         p.extend("a".repeat(64).bytes());
         assert!(Anuncio::desde_payload(&p).is_none());
     }
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn anuncio_con_campos_de_mas_se_ignora() {
-        let mut p = b"v1|hub|192.168.1.13:9443|x|y|".to_vec();
+        let mut p = b"v1|hub|10.0.0.13:9443|x|y|".to_vec();
         p.extend("a".repeat(64).bytes());
         assert!(Anuncio::desde_payload(&p).is_none());
     }
@@ -302,7 +302,7 @@ mod tests {
         // Otro nodo en la MISMA IP (mismo host, otro puerto) NO es propio:
         // es un par legítimo y debe verse.
         let mut otro = anuncio_de_prueba();
-        otro.quic = "192.168.1.13:9444".parse().unwrap();
+        otro.quic = "10.0.0.13:9444".parse().unwrap();
         otro.huella = "b".repeat(64);
         assert!(
             !es_propio(&otro, &mio),
@@ -321,13 +321,13 @@ mod tests {
     fn grupo_valido_es_multicast() {
         assert!(grupo_v4("239.255.77.77:9444").is_some());
         // Una IP normal NO es un grupo multicast: unir ese grupo fallaría.
-        assert!(grupo_v4("192.168.1.13:9444").is_none());
+        assert!(grupo_v4("10.0.0.13:9444").is_none());
     }
 
     #[test]
     fn interfaz_unspecified_se_rechaza() {
         assert!(interfaz_v4("0.0.0.0").is_none());
-        assert!(interfaz_v4("192.168.1.13").is_some());
+        assert!(interfaz_v4("10.0.0.13").is_some());
         assert!(interfaz_v4("basura").is_none());
     }
 

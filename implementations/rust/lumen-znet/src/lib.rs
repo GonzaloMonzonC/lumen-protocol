@@ -399,9 +399,9 @@ mod tests {
     #[test]
     fn init_es_necesario_para_conectar() {
         let mut z = Znet::new();
-        assert_eq!(z.connect("192.168.1.10"), Err(ZnetError::NotInitialized));
+        assert_eq!(z.connect("10.0.0.10"), Err(ZnetError::NotInitialized));
         z.init();
-        assert!(z.connect("192.168.1.10").is_ok());
+        assert!(z.connect("10.0.0.10").is_ok());
     }
 
     #[test]

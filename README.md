@@ -168,7 +168,7 @@ headline; the wire, state and runtime are what make it usable by agents.
 **What's open here (MIT):**
 - **Protocol & transports** — Hyb128 framing, static + session dictionaries, binary compression, native streaming, macaroons (zero-trust capability auth), ChaCha20-Poly1305 wire encryption, X25519, MUX channels; 4 levels: stream (stdio/TCP/WS), SHM zero-copy (mmap), datagram (UDP+multicast), QUIC (WAN).
 - **PDB — Process Database** — hierarchical KV+SQL with MUMPS heritage: `$LOCK`, `^IDX` auto-indexes, `ON SET`/`ON KILL` triggers, WAL journaling, 15 μs/GET, 23 MCP tools.
-- **M-Light + MVM — the M Virtual Machine** — MUMPS evaluator and autonomous M processes: spawn, tick, mailbox, kill, persistence across restarts. Rust reference implementation (`lumen-m-light`, `lumen-mvm`, `lumen-pdb`).
+- **M-Light + MVM — the M Virtual Machine** — MUMPS evaluator and autonomous M processes: spawn, tick, mailbox, kill, persistence across restarts. Rust reference implementation (`lumen-m-light`, `lumen-pdb`). The deployable node that wraps this engine — one binary, own PDB, OpenAI-compatible gateway and MCP server — is **[`lumen-mvm`](https://github.com/GonzaloMonzonC/lumen-mvm)** (MIT), measured at 1.3–5.1 MB RSS on an ARMv7 NAS.
 - **Poli — the open agent** — the agent that lives inside the MVM: memory, personalities and M logic (`implementations/mcp-servers/poli/`).
 - **Smith — multi-personality orchestration** — detects domains, activates expert profiles in parallel, synthesizes a unified answer (`implementations/rust/lumen-m-light/src/smith.rs`).
 - **Astrid — the reference agent** — first native of Poli with open code: her identity lives in `^PERSONALITY`, her routines in her own MIT repo that depends on lumen-protocol. She demonstrates the faculties in real operation and serves as the living tutorial: clone her to build your own agent ([github.com/GonzaloMonzonC/astrid](https://github.com/GonzaloMonzonC/astrid)).
@@ -222,18 +222,29 @@ bash scripts/setup_hermes_mcp.sh    # Windows: scripts\setup_hermes_mcp.bat
 
 ---
 
-## External reference gateway (non-normative)
+## Run a node: `lumen-mvm`
 
-A LUMEN node can be consumed through an OpenAI-compatible gateway implemented by the separate
-[mvm-nas](https://github.com/GonzaloMonzonC/mvm-nas) project. It is **not part of this repository**
-and it is not a fifth protocol layer. It exposes a subset of the OpenAI API (`GET /v1/models`,
-`POST /v1/chat/completions`), model aliases, workspace/session memory over PDB/MVM, API keys with
-roles and optional quotas. Memory remains PDB/MVM state; RAG is only a retrieval adapter.
-Current limits: `stream:true` returns one SSE event, the gateway does not execute MCP/tools,
-stored history is skipped when the client sends `assistant` turns, the free tier is unstable,
-and there is no public PKI. See
-[`mvm-nas/docs/servidor-llm/`](https://github.com/GonzaloMonzonC/mvm-nas/tree/main/docs/servidor-llm)
-for the current contract and deployment notes.
+The protocol in this repository is a library. To **run** a LUMEN node — the engine, its own PDB,
+an OpenAI-compatible endpoint and an MCP server in a single binary — use
+**[`lumen-mvm`](https://github.com/GonzaloMonzonC/lumen-mvm)** (MIT, public):
+
+```bash
+git clone https://github.com/GonzaloMonzonC/lumen-mvm
+cd lumen-mvm && cargo build --release
+./mvm-nas -p pdb.db -r routines --serve --port 8140 --bind 0.0.0.0
+```
+
+It is **not part of this repository** and it is not a fifth protocol layer: it consumes the crates
+here (`lumen-m-light`, `lumen-flota`, `lumen-nodo`, `lumen-znet`) and exposes a subset of the
+OpenAI API (`GET /v1/models`, `POST /v1/chat/completions`), model aliases, workspace/session memory
+over PDB/MVM, API keys with roles and optional quotas. Memory remains PDB/MVM state; RAG is only a
+retrieval adapter. Measured footprint: **1.3–5.1 MB RSS** on a Synology DS216se (ARMv7, 256 MB RAM),
+no Python — the field notes are in
+[`docs/caso-nas-ds216se.md`](https://github.com/GonzaloMonzonC/lumen-mvm/blob/main/docs/caso-nas-ds216se.md).
+
+Current limits, stated so nobody has to discover them: `stream:true` returns one SSE event, the
+gateway does not execute MCP/tools on behalf of the client, stored history is skipped when the
+client sends `assistant` turns, the free model tier is unstable, and there is no public PKI.
 
 ---
 
@@ -518,7 +529,7 @@ See [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) for full guide.
 | **[RFC_LUMEN.md](RFC_LUMEN.md)** | Formal IETF-style protocol RFC |
 | **[SPEC_DEV.md](SPEC_DEV.md)** | Developer reference specification |
 | [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) | Hermes Agent setup guide |
-| **[mvm-nas reference gateway](https://github.com/GonzaloMonzonC/mvm-nas/tree/main/docs/servidor-llm)** | External (non-normative) OpenAI-compatible gateway: contract, limits and deployment |
+| **[lumen-mvm — the deployable node](https://github.com/GonzaloMonzonC/lumen-mvm)** | Public (MIT) node binary built on this protocol: engine + PDB + OpenAI-compatible gateway + MCP server, 1.3–5.1 MB RSS on ARMv7, no Python |
 | **[docs/architecture/COGNITIVE_OS_EN.md](docs/architecture/COGNITIVE_OS_EN.md)** | Cognitive OS architecture, 98 tool reference |
 | **[docs/security/post-quantum.md](docs/security/post-quantum.md)** | 🔐 PQC status (ES/EN): hybrid handshake, ML-DSA, TLS limits and verification |
 | **[docs/architecture/RAG-EMBEDDINGS_EN.md](docs/architecture/RAG-EMBEDDINGS_EN.md)** | 🔍 **Semantic search in M-Light**: `$DEVICE("rag:embed")` — vectors as data, cosine in a 1.2 MB engine, measured thresholds and why chunking beats the model |

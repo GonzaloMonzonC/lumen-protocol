@@ -174,7 +174,7 @@ use lumen_znet::{Znet, DdpMessage, msg_type, ddp_to_frame};
 
 let mut z = Znet::new();
 z.init();                                   // $ZNET(17)
-let circuit = z.connect("192.168.1.10")?;   // $ZNET(22, M)
+let circuit = z.connect("10.0.0.10")?;   // $ZNET(22, M)
 
 // Llega un mensaje de la red
 z.push_incoming(DdpMessage::new(msg_type::DATA, 1, circuit, 0, b"payload".to_vec()));

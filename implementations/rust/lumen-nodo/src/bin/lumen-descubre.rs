@@ -9,7 +9,7 @@
 //!  - diagnosticar una LAN: quién se anuncia, con qué capacidades y con qué clave.
 //!
 //! ```text
-//! lumen-descubre --id nodo-a --interfaz 192.168.1.17 --puerto 9001 \
+//! lumen-descubre --id nodo-a --interfaz 10.0.0.17 --puerto 9001 \
 //!                --cap mvm,llm.serve --cada 3 [--semilla <64 hex>]
 //! ```
 

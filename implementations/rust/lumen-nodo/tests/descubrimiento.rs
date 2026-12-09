@@ -28,7 +28,7 @@ fn anuncio_de_prueba() -> Anuncio {
     Anuncio {
         version: descubrir::VERSION_ANUNCIO,
         role: "hub".to_string(),
-        quic: "192.168.1.50:9000".parse::<SocketAddr>().unwrap(),
+        quic: "10.0.0.50:9000".parse::<SocketAddr>().unwrap(),
         huella: "a".repeat(64),
     }
 }
@@ -138,7 +138,7 @@ fn una_direccion_de_grupo_invalida_no_se_acepta() {
         "texto arbitrario no es un grupo"
     );
     assert!(
-        descubrir::grupo_v4("192.168.1.10:9444").is_none(),
+        descubrir::grupo_v4("10.0.0.10:9444").is_none(),
         "una dirección unicast no es un grupo multicast"
     );
 }
@@ -150,7 +150,7 @@ fn una_interfaz_invalida_no_pasa_por_buena() {
         "texto arbitrario no es una IPv4"
     );
     assert!(
-        descubrir::interfaz_v4("192.168.1.10").is_some(),
+        descubrir::interfaz_v4("10.0.0.10").is_some(),
         "una IPv4 válida debe parsearse"
     );
     assert!(

@@ -865,7 +865,7 @@ mod tests {
     fn multicast_con_interfaz_valida_arranca() {
         let mut p = minimal_profile();
         p.discovery = Discovery::Multicast;
-        p.interface = Some("192.168.1.13".into());
+        p.interface = Some("10.0.0.13".into());
         assert!(p.validate().is_ok());
     }
 
@@ -883,8 +883,8 @@ mod tests {
     fn multicast_con_grupo_no_multicast_no_arranca() {
         let mut p = minimal_profile();
         p.discovery = Discovery::Multicast;
-        p.interface = Some("192.168.1.13".into());
-        p.grupo = "192.168.1.13:9444".into(); // no es multicast
+        p.interface = Some("10.0.0.13".into());
+        p.grupo = "10.0.0.13:9444".into(); // no es multicast
         let e = p.validate().unwrap_err();
         assert!(matches!(e, ProfileError::Incoherent(_)));
     }
@@ -1126,7 +1126,7 @@ mod tests {
             ("storage", "sqlite"),
             ("pin", "none"),
             ("listen", "127.0.0.1:9443"),
-            ("interface", "192.168.1.13"),
+            ("interface", "10.0.0.13"),
             ("grupo", "239.255.77.77:9444"),
             ("clave_publica", &"a".repeat(64)),
             ("peer_pubkey", &"c".repeat(64)),

@@ -18,6 +18,13 @@ medido del nodo Neferu el 7-dic-2026.
 > por red** (confirmado: `pdb_set` remoto rechaza el namespace `FLOTA`). El
 > descubrimiento descubre y etiqueta; **no auto-registra**. Eso no es una carencia:
 > es el diseño, y ahora está comprobado en negativo.
+>
+> **Nota de nombres y direcciones (9-dic-2026).** Lo que este ADR llama `mvm-nas` es
+> hoy el repo público **[`lumen-mvm`](https://github.com/GonzaloMonzonC/lumen-mvm)**
+> (MIT). El nombre antiguo se conserva porque es el que tenían los commits, los
+> binarios y los procesos cuando se tomó la decisión; traducirlo aquí falsearía el
+> registro. Las direcciones que aparecen son `10.0.0.x` **placeholders**: la LAN real
+> no se publica.
 
 ---
 
