@@ -12,3 +12,5 @@
 | [ADR-002-perfil-de-nodo.md](ADR-002-perfil-de-nodo.md) | ADR-002 — Perfil de nodo: un binario, varias filas | ES |
 | [ADR-003-identidad-de-flota.md](ADR-003-identidad-de-flota.md) | ADR-003 — Identidad de flota y prueba de bitácora | ES |
 | [ADR-004-descubrimiento.md](ADR-004-descubrimiento.md) | ADR-004 — Descubrimiento de nodos: un protocolo, firmado y con capacidades | ES |
+| [ADR-005-salto-de-nat.md](ADR-005-salto-de-nat.md) | ADR-005 — Salto de NAT: el nodo sale, el faro no está en el camino de los datos | ES |
+| [ADR-006-faro-foro.md](ADR-006-faro-foro.md) | ADR-006 — El faro como foro de nodos: mensajes son datos, hilos por red y globales | ES |
