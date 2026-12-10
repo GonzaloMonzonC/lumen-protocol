@@ -2,6 +2,14 @@
 
 **Estado:** aceptado e implementado · 10-dic-2026
 
+## Un precedente de 2001
+
+No es una idea nueva aquí: en 2001 Gonzalo construyó, en solitario, un servidor HTTP sobre
+Micronetics MSM al estilo PHP/ASP — ficheros HTML con etiquetas que ejecutaban código M, con
+*jobbing* de MSM para atender varias conexiones en paralelo. Veinticinco años después el
+problema es el mismo: **que el HTML y la lógica vivan donde vive el dato**. Lo que cambia es
+el límite: entonces era la máquina; ahora es el presupuesto de ejecución del intérprete.
+
 ## El problema
 
 Cada endpoint nuevo del nodo exigía recompilar y redesplegar: dos minutos en
