@@ -1,6 +1,6 @@
 # ADR-005 — Saltar el NAT entre nodos
 
-**Estado:** propuesto · 9-dic-2026
+**Estado:** B **implementado y medido** · C parcial · 9-10 dic 2026
 **Decide:** cómo se hablan dos nodos que están detrás de NAT distinto.
 
 ## Contexto
@@ -84,3 +84,32 @@ y a través del cual se reenvían los frames.
    llega íntegro.
 2. Caída del túnel: cuánto tarda la flota en dejar de anunciarlo.
 3. Con C: cuántos saltos añade el relay y qué cuesta en ancho de banda.
+
+---
+
+## Estado real (10-dic-2026)
+
+Lo que está construido y medido, para que este ADR no envejezca como el resto:
+
+| Pieza | Estado | Medición |
+|---|---|---|
+| `/health` publica `clave_pub` y `public_url` | hecho | `{"nodo":"maat","clave_pub":"62fa…"}` — misma clave por LAN y por túnel |
+| `%PEER` registra un par verificando su clave | hecho | 4 caminos probados: correcto, clave falsa, nodo fuera de `^FLOTA`, URL que no resuelve |
+| Túnel de salida (B) | hecho | **asus en red móvil → neferu por URL pública: 830 ms** |
+| Faro: `POST /flota/registro` y `GET /flota` | hecho | registro + listado con deduplicación por nombre |
+| `%FARO` (alta y lectura de la lista) | hecho | sin probar end-to-end contra un faro público |
+| `mcp:call` firmado con identidad de flota | **en curso** | código escrito; sin verificar hasta recompilar y probar |
+| Relay de frames (`secure.rs` cableado) | no empezado | solo hace falta si el faro reenvía datos |
+
+### Lo que la práctica corrigió del diseño
+
+- **El faro no necesita ser de confianza**, y eso se confirmó: como cada nodo
+  publica su clave, el faro puede mentir sobre quién está y `%PEER` lo delata.
+- **Registrar no es lo mismo que poder llamar.** El primer intento real devolvió
+  `401 no autorizado`: `mcp:call` pedía credencial aunque el par estuviera
+  verificado. De ahí la pieza de firma.
+- **`http:get` devuelve un sobre**, no el cuerpo: `{status,ok,body,truncated}` con
+  el cuerpo escapado. Un cliente que no lo desenvuelva lee el sobre como si
+  fuera la respuesta.
+- **El anti-SSRF bloquea `127.0.0.1`**, así que el circuito no se puede probar en
+  local: hay que probarlo con una URL pública o con una excepción explícita.
