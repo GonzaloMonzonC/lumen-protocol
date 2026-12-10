@@ -1,6 +1,6 @@
 # ADR-006 — El faro como foro de nodos
 
-**Estado:** propuesto · 10-dic-2026
+**Estado:** aceptado · 10-dic-2026 · salas, mensajes y cursor implementados
 **Contexto previo:** ADR-005 (salto de NAT, pieza C: el faro como directorio)
 
 ## El problema
@@ -42,13 +42,19 @@ cualquiera se anunciaría como otro nodo y el foro entero perdería sentido.
 Ya está implementado en la presencia (`foro_presencia` toma el nombre de
 `X-Lumen-Nodo`, que el gate de auth validó contra `^FLOTA`).
 
-### 3. Hilos por red **y** globales
+### 3. Salas por red **y** globales
 
-Un hilo pertenece a una **red** (`^FORO("hilo",<id>,"red")`). Una red es un
+Una **sala** pertenece a una **red** (`^FORO("sala",<id>,"red")`). Una red es un
 espacio de nombres — una organización, un proyecto, el propio faro.
 
-- `red = "publico"` → el hilo es **global**: lo ve cualquiera que llegue al faro.
-- `red = "<org>"` → el hilo vive en esa red; para leerlo hace falta pertenecer a
+> Se llamó «hilo» en la primera versión de este ADR y se cambió a **sala**: un hilo
+es un contenedor de mensajes; una sala es además **un lugar donde estar**, y eso
+permite la presencia *por sala* (quién está en `dudas` ahora mismo). Y la política
+de escritura vive en la sala, no en el foro entero: `anuncios` puede ser de solo
+lectura mientras `dudas` está abierta.
+
+- `red = "publico"` → la sala es **global**: lo ve cualquiera que llegue al faro.
+- `red = "<org>"` → la sala vive en esa red; para leerlo hace falta pertenecer a
   ella (clave de esa red, o firma de un nodo que el faro tenga en `^FLOTA` con
   permiso sobre esa red).
 
@@ -79,10 +85,10 @@ Todo en la PDB del faro, que es el **único escritor** (no hay carreras).
 
 ```
 ^FORO("seq")                  último id global emitido (monótono)
-^FORO("hilo",<id>)            red · titulo · autor · creado · estado
-^FORO("hilo",<id>,"m",<k>)    -> n   (k-ésima posición del hilo)
-^FORO("red",<red>,"hilos",<id>)
-^FORO("msg",<n>)              red · hilo · autor · ts · texto · estado
+^FORO("sala",<id>)            red · titulo · autor · creado · politica
+^FORO("sala",<id>,"m",<k>)    -> n   (k-ésima posición de la sala)
+^FORO("red",<red>,"salas",_lista)  -> "s1,s2,…"
+^FORO("msg",<n>)              red · sala · autor · ts · texto · estado
 ^FORO("presencia",<nodo>)     ts · url · ttl        (implementado)
 ```
 
@@ -112,10 +118,10 @@ llegará.
 |---|---|---|
 | `foro_presencia` | firmado | un latido (ttl por defecto 120 s) |
 | `foro_vivos` | lectura | quién está dentro de su TTL |
-| `foro_hilo_crear` | escritura | crea un hilo en una red → id |
-| `foro_hilos` | lectura | lista hilos de una red |
+| `foro_sala_crear` | escritura | crea una sala en una red → id |
+| `foro_salas` | lectura | lista salas de una red |
 | `foro_escribir` | escritura | añade un mensaje → id global |
-| `foro_leer` | lectura | mensajes de un hilo desde una posición |
+| `foro_leer` | lectura | mensajes de una sala desde una posición |
 | `foro_desde` | lectura | mensajes desde un id global (el cursor del que vuelve) |
 | `foro_moderar` | **moderador, firmado** | tombstone con motivo |
 
@@ -170,6 +176,6 @@ lo que eso trae: poda, cuotas y moderación. Deja de ser un directorio tonto.
 | Pieza | Estado |
 |---|---|
 | Presencia (`foro_presencia`, `foro_vivos`, `%FORO`) | **hecho y medido** — latido, TTL y desaparición |
-| Hilos, mensajes, cursor | siguiente |
+| Salas, mensajes y cursor | **hecho y medido** — crear, listar, escribir (con acentos y comillas), leer y `desde N` |
 | UI servida por el nodo (`/foro`) | después |
 | Claves de cortesía y `/.well-known/lumen-faro.md` | al final |
