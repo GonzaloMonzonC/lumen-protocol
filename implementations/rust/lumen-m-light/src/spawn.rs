@@ -80,6 +80,27 @@ fn spawn_run(host: &mut MemoryHost, args: &[Value]) -> Result<Value, String> {
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("[SPAWN] spawn: {e}"))?;
+    // La salida se lee en DOS HILOS mientras se vigila el tiempo. Antes se hacia
+    // try_wait() en bucle y luego wait_with_output(): con el hijo ya recogido la
+    // salida llegaba vacia (medido 9-dic: el sandbox veia siempre 0). Leyendo las
+    // tuberias en paralelo, la salida se captura siempre.
+    use std::io::Read;
+    let mut o_pipe = child.stdout.take();
+    let mut e_pipe = child.stderr.take();
+    let ho = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(p) = o_pipe.as_mut() {
+            let _ = p.read_to_end(&mut b);
+        }
+        b
+    });
+    let he = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        if let Some(p) = e_pipe.as_mut() {
+            let _ = p.read_to_end(&mut b);
+        }
+        b
+    });
     let start = Instant::now();
     let deadline = Duration::from_secs_f64(timeout);
     loop {
@@ -93,18 +114,22 @@ fn spawn_run(host: &mut MemoryHost, args: &[Value]) -> Result<Value, String> {
                         "TIMEOUT: el codigo no termino en {timeout}s (posible bucle infinito) — hijo cancelado"
                     )));
                 }
-                std::thread::sleep(Duration::from_millis(80));
+                std::thread::sleep(Duration::from_millis(60));
             }
             Err(e) => return Err(format!("[SPAWN] wait: {e}")),
         }
     }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("[SPAWN] output: {e}"))?;
+    let status = child.wait().map_err(|e| format!("[SPAWN] wait: {e}"))?;
+    let out = std::process::Output {
+        status,
+        stdout: ho.join().unwrap_or_default(),
+        stderr: he.join().unwrap_or_default(),
+    };
     let mut s = String::from_utf8_lossy(&out.stdout).to_string();
     let err = String::from_utf8_lossy(&out.stderr);
     if !err.trim().is_empty() {
-        s.push_str("\n[stderr] ");
+        s.push_str("
+[stderr] ");
         s.push_str(&err);
     }
     let code_txt = if out.status.success() { "exit=0" } else { "exit!=0" };
