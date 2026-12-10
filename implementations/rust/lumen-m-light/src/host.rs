@@ -7209,10 +7209,68 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             serde_json::from_str(&args_json)
                                 .map_err(|e| format!("MCP call: args_json invalido: {e}"))?
                         };
+                        // ADR-005: una llamada entre nodos se FIRMA con la misma
+                        // identidad de flota que mcp:run. Sin secretos repartidos:
+                        // el receptor comprueba ^FLOTA(nodo,"clave"). La firma cubre
+                        // herramienta Y argumentos (forma canonica): la de pdb_censo
+                        // no vale para pdb_get, ni con otros argumentos.
+                        let mut extra2 = extra.clone();
+                        let ruta = std::env::var("LUMEN_CLAVE")
+                            .unwrap_or_else(|_| "clave.key".to_string());
+                        if let Ok((yo, _)) =
+                            lumen_flota::identidad::Identidad::cargar_o_crear(&ruta)
+                        {
+                            let clave_hex = yo.clave_publica_hex();
+                            let nodo_yo = {
+                                // Misma cadena que usa el servidor para /health: el
+                                // nombre vive en ^SYSINFO("nodo"), que el host siembra
+                                // al arrancar. En one-shot (-e) puede no estar, así que
+                                // se cae a ^SYS("NODO") y a ^CONFIG("nodo_id"); si los
+                                // tres están vacíos, el receptor rechazará la firma —
+                                // por eso NO se manda la cabecera vacía.
+                                let de = |ns: &str, k: &str| {
+                                    self.get(ns, &[Subscript::String(k.into())])
+                                        .ok()
+                                        .flatten()
+                                        .map(|v| v.as_string().trim().to_string())
+                                        .unwrap_or_default()
+                                };
+                                let mut n = de("SYSINFO", "nodo");
+                                if n.is_empty() {
+                                    n = de("SYS", "NODO");
+                                }
+                                if n.is_empty() {
+                                    n = de("CONFIG", "nodo_id");
+                                }
+                                n
+                            };
+                            let ahora = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default();
+                            let ts = ahora.as_secs();
+                            let seq = ahora.as_millis() as u64;
+                            let canon = serde_json::to_string(&parsed).unwrap_or_default();
+                            let mensaje = format!(
+                                "MCP-CALL/v1
+{clave_hex}
+{tool}
+{canon}
+{ts}
+{seq}"
+                            );
+                            let firma = yo.firmar_hex(mensaje.as_bytes());
+                            extra2.push(("X-Lumen-Clave".to_string(), clave_hex));
+                            if !nodo_yo.is_empty() {
+                                extra2.push(("X-Lumen-Nodo".to_string(), nodo_yo));
+                            }
+                            extra2.push(("X-Lumen-Firma".to_string(), firma));
+                            extra2.push(("X-Lumen-Ts".to_string(), ts.to_string()));
+                            extra2.push(("X-Lumen-Seq".to_string(), seq.to_string()));
+                        }
                         mcp_http_request(
                             &url, "tools/call",
                             &serde_json::json!({"name": tool, "arguments": parsed}),
-                            &hmac_key, &auth, &extra,
+                            &hmac_key, &auth, &extra2,
                         )
                     }
                     "tools" => mcp_http_request(&url, "tools/list", &serde_json::json!({}), &hmac_key, &auth, &extra),
