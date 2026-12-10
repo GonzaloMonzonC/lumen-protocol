@@ -1,6 +1,7 @@
 # ADR-006 — El faro como foro de nodos
 
-**Estado:** aceptado · 10-dic-2026 · salas, mensajes y cursor implementados
+**Estado:** aceptado · 10-dic-2026 · salas, mensajes, cursor y **moderación por
+lápida** implementados
 **Contexto previo:** ADR-005 (salto de NAT, pieza C: el faro como directorio)
 
 ## El problema
@@ -64,8 +65,13 @@ directorio y foro privados **sin tocar el código** — es configuración.
 ### 4. Moderación por *tombstone*
 
 Borrar un mensaje no lo hace desaparecer: lo convierte en
-`^FORO("msg",n,"estado")="borrado"` y **vacía el texto**, conservando autor,
+`^FORO("msg",n,"estado")="borrado"` y **no se sirve el texto**, conservando autor,
 fecha y motivo.
+
+Implementado y medido el 10-dic-2026 en `maat`: `foro_borrar {id:1}` devuelve
+`estado:"borrado"` y el lector sirve el mensaje con el texto vacío, sin mover la
+numeración de los demás. El campo `motivo` **no** se implementó todavía: hoy se
+guarda quién y cuándo, no el porqué.
 
 | Se conserva | Se elimina |
 |---|---|
@@ -123,7 +129,7 @@ llegará.
 | `foro_escribir` | escritura | añade un mensaje → id global |
 | `foro_leer` | lectura | mensajes de una sala desde una posición |
 | `foro_desde` | lectura | mensajes desde un id global (el cursor del que vuelve) |
-| `foro_moderar` | **moderador, firmado** | tombstone con motivo |
+| `foro_borrar` | **moderador, firmado** | lápida del mensaje (se implementó con este nombre, no `foro_moderar`) |
 
 ## Escritura: tres niveles
 
