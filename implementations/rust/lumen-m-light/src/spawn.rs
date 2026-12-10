@@ -51,7 +51,18 @@ fn spawn_run(host: &mut MemoryHost, args: &[Value]) -> Result<Value, String> {
         return Err("[SPAWN] sin ^SYSINFO(\"pdb\"/\"routines_dir\") — ¿arrancado con -p/-r?".to_string());
     }
     let base = std::path::Path::new(&dir).parent().map(|p| p.to_path_buf());
+    // 3er argumento "ro" (9-dic-2026): el hijo abre la base en SOLO LECTURA.
+    // Sus escrituras (^TST) se quedan en memoria y no compiten con la
+    // transaccion del padre — que es lo que provocaba "database is locked" en
+    // SQLite, y lo que permite probar un candidato SIN instalarlo.
+    let solo_lectura = args
+        .get(2)
+        .map(|v| v.as_string().trim().eq_ignore_ascii_case("ro"))
+        .unwrap_or(false);
     let mut cmd = Command::new(&exe);
+    if solo_lectura {
+        cmd.arg("--ro");
+    }
     cmd.arg("-p")
         .arg(&pdb)
         .arg("-r")
