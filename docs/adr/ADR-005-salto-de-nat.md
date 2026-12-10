@@ -97,8 +97,8 @@ Lo que está construido y medido, para que este ADR no envejezca como el resto:
 | `%PEER` registra un par verificando su clave | hecho | 4 caminos probados: correcto, clave falsa, nodo fuera de `^FLOTA`, URL que no resuelve |
 | Túnel de salida (B) | hecho | **asus en red móvil → neferu por URL pública: 830 ms** |
 | Faro: `POST /flota/registro` y `GET /flota` | hecho | registro + listado con deduplicación por nombre |
-| `%FARO` (alta y lectura de la lista) | hecho | sin probar end-to-end contra un faro público |
-| `mcp:call` firmado con identidad de flota | **en curso** | código escrito; sin verificar hasta recompilar y probar |
+| `%FARO` (alta, lectura, verificación y registro) | **hecho y medido** | 2 entradas: una registrada, otra rechazada por clave |
+| `mcp:call` firmado con identidad de flota | **hecho y medido** | el cliente mandaba el nombre de nodo vacío; corregido. `pdb_censo` entre nodos, sin token |
 | Relay de frames (`secure.rs` cableado) | no empezado | solo hace falta si el faro reenvía datos |
 
 ### Lo que la práctica corrigió del diseño
