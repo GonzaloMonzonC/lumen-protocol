@@ -7763,3 +7763,66 @@ mod sys_top_contrato {
     }
 }
 
+#[cfg(feature = "lmdb")]
+impl MemoryHost {
+    /// Host sobre una base abierta en **SOLO LECTURA**.
+    ///
+    /// El sandbox y la auditoría entre nodos lo necesitan: se puede consultar
+    /// todo, y cualquier escritura falla con un error explícito en vez de
+    /// bloquearse contra la transacción del padre o corromper su base.
+    pub fn from_lmdb_ro(dir: &str) -> Result<Self, String> {
+        let store = crate::lmdb_store::LmdbStore::open_ro(dir)?;
+        Ok(Self::from_store_generico(store))
+    }
+}
+
+#[cfg(feature = "sqlite")]
+impl MemoryHost {
+    /// Host sobre una base SQLite abierta en **SOLO LECTURA**.
+    ///
+    /// Para el sandbox y para auditar la base de otro nodo. Los datos se leen de
+    /// la base real; las escrituras del candidato se quedan en memoria y **no se
+    /// persisten** (sqlite_db = None), asi que el `database is locked` de SQLite
+    /// —que solo admite un escritor por fichero— desaparece: el hijo no escribe.
+    pub fn from_sqlite_ro(db_path: &str) -> Result<Self, String> {
+        let conn = rusqlite::Connection::open_with_flags(
+            db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|e| format!("SQLite open_ro({db_path}): {e}"))?;
+        conn.execute_batch("PRAGMA busy_timeout=5000; PRAGMA query_only=ON;")
+            .map_err(|e| format!("SQLite ro pragma: {e}"))?;
+
+        let mut values: BTreeMap<(String, Vec<Subscript>), Value> = BTreeMap::new();
+        if let Ok(mut stmt) = conn.prepare("SELECT ns, subkey, value FROM _globals") {
+            if let Ok(rows) = stmt.query_map([], |row| {
+                let ns: String = row.get(0)?;
+                let subkey: Vec<u8> = row.get(1)?;
+                let value: String = row.get(2)?;
+                Ok((ns, subkey, value))
+            }) {
+                for row in rows.flatten() {
+                    let (ns, subkey_bytes, value_str) = row;
+                    values.insert((ns, decode_subkey(&subkey_bytes)), Value::String(value_str));
+                }
+            }
+        }
+
+        Ok(Self {
+            values,
+            transactions: Vec::new(),
+            routines: HashMap::new(),
+            input: Vec::new(),
+            live_stdin: false,
+            locks: HashMap::new(),
+            llm_api_keys: HashMap::new(),
+            sandbox: false,
+            sqlite_db: None, // <- la clave: nada se persiste
+            slice_tx_open: false,
+            #[cfg(feature = "lmdb")]
+            lmdb: None,
+            smith_registry: Arc::new(global_smith_registry().clone()),
+            remote_cache: std::sync::Mutex::new(RemoteCache::default()),
+        })
+    }
+}

@@ -1271,3 +1271,44 @@ impl LmdbStore {
             .ok_or_else(|| "TROLLBACK without TSTART".to_string())
     }
 }
+
+impl LmdbStore {
+    /// Abre la base en **SOLO LECTURA** (MDB_RDONLY).
+    ///
+    /// Para el sandbox y para enseñar la base a otro nodo: cualquier intento de
+    /// escritura falla en vez de corromper nada. No crea la base si no existe
+    /// (en solo lectura no se puede) — devuelve error y quien llama lo dice.
+    pub fn open_ro(dir: &str) -> Result<Self, String> {
+        let mapsize_mb: usize = std::env::var("LUMEN_LMDB_MAPSIZE_MB")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1024);
+        let mut opts = EnvOpenOptions::new();
+        opts.map_size(mapsize_mb * 1024 * 1024)
+            .max_dbs(4)
+            .max_readers(512);
+        // SAFETY: MDB_RDONLY solo restringe; no relaja ninguna garantía.
+        unsafe {
+            opts.flags(heed::EnvFlags::READ_ONLY);
+        }
+        let env = unsafe {
+            opts.open(dir)
+                .map_err(|e| map_err(&format!("open_ro({dir})"), e))?
+        };
+        let rtxn = env.read_txn().map_err(|e| map_err("read_txn(ro)", e))?;
+        let db: Database<Bytes, Bytes> = env
+            .open_database(&rtxn, Some("globals"))
+            .map_err(|e| map_err("open_database(ro)", e))?
+            .ok_or_else(|| format!("{dir}: no existe la base 'globals' (en solo lectura no se crea)"))?;
+        drop(rtxn);
+        Ok(Self {
+            env,
+            mapsize_mb,
+            mapsize_max_mb: mapsize_mb,
+            db,
+            txns: Vec::new(),
+            order_cache: Mutex::new(OrderCache { version: 0, map: Default::default() }),
+            write_version: AtomicU64::new(1),
+        })
+    }
+}
