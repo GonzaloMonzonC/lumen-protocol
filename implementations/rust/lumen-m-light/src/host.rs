@@ -1,6 +1,7 @@
 use crate::compiler::Compiler;
 use crate::vm::{Execution, FiberState, VmState};
 use crate::{smith::SmithRegistry, Subscript, Value};
+use crate::value::num_canonico;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -4917,17 +4918,84 @@ fn ddp_cfg(host: &MemoryHost) -> Result<(String, String, String), String> {
 }
 
 /// Texto canónico de un subscript para JSON de DDP.
-fn sub_text(s: &Subscript) -> String {
-    match s {
-        Subscript::Number(n) => {
-            if n.fract() == 0.0 {
-                format!("{}", *n as i64)
-            } else {
-                format!("{n}")
-            }
+impl MemoryHost {
+    /// Migra las claves cuyo subíndice es TEXTO numérico (`"14"`) a su forma
+    /// canónica (`14`). Devuelve `(migradas, colapsadas)`.
+    ///
+    /// Hace falta porque el motor antiguo distinguía por tipo: Rust escribía
+    /// `^FORO("msg","14",…)` y M leía `^FORO("msg",14,…)`, y eran dos nodos.
+    /// Al canonicalizar la codificación, esas filas quedarían invisibles si no
+    /// se reescriben. Es idempotente: la segunda vez encuentra 0.
+    ///
+    /// `colapsada` = ya existía la clave canónica y las dos eran el mismo nodo:
+    /// se conserva la canónica y se borra la de texto, que es la duplicada.
+    pub fn migra_subindices(&mut self) -> Result<(u64, u64), String> {
+        #[cfg(feature = "lmdb")]
+        if let Some(store) = &mut self.lmdb {
+            return store.migra_subindices();
         }
-        Subscript::String(x) => x.clone(),
+        #[cfg(feature = "sqlite")]
+        if let Some(db) = &self.sqlite_db {
+            // El índice del RAG se queda con codificación cruda (sus claves son
+            // hashes): canonicalizarlo mezclaría términos.
+            let conn = db.lock().map_err(|e| format!("migra lock: {e}"))?;
+            let mut st = conn
+                .prepare("SELECT rowid, ns, subkey FROM _globals WHERE ns <> 'RAGIDX'")
+                .map_err(|e| format!("migra prepare: {e}"))?;
+            let filas: Vec<(i64, String, Vec<u8>)> = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(|e| format!("migra query: {e}"))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("migra filas: {e}"))?;
+            drop(st);
+
+            let mut migradas = 0u64;
+            let mut colapsadas = 0u64;
+            for (rowid, ns, subkey) in filas {
+                let subs = decode_subkey_crudo(&subkey);
+                let tiene_texto_num = subs
+                    .iter()
+                    .any(|s| matches!(s, Subscript::String(t) if num_canonico(t).is_some()));
+                if !tiene_texto_num {
+                    continue;
+                }
+                let nueva = encode_subkey(&subs);
+                if nueva == subkey {
+                    continue;
+                }
+                let existe: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM _globals WHERE ns=?1 AND subkey=?2",
+                        rusqlite::params![ns, nueva],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| format!("migra existe: {e}"))?;
+                if existe > 0 {
+                    conn.execute("DELETE FROM _globals WHERE rowid=?1", rusqlite::params![rowid])
+                        .map_err(|e| format!("migra borrar dup: {e}"))?;
+                    colapsadas += 1;
+                } else {
+                    conn.execute(
+                        "UPDATE _globals SET subkey=?1 WHERE rowid=?2",
+                        rusqlite::params![nueva, rowid],
+                    )
+                    .map_err(|e| format!("migra update: {e}"))?;
+                    migradas += 1;
+                }
+            }
+            return Ok((migradas, colapsadas));
+        }
+        let _ = &self.values;
+        Ok((0, 0))
     }
+}
+
+fn sub_text(s: &Subscript) -> String {
+    // El texto de un subíndice es su nombre canónico: `Number(14)` → "14" y
+    // `String("014")` → "14", porque son el mismo nodo. Se usa para las rutas
+    // DDP y para comparar contra lo que llega de fuera: si aquí se distinguiera
+    // por tipo, volvería el defecto de los nodos gemelos en el camino remoto.
+    s.canonico()
 }
 
 /// ── F2c (14-sep-2026): referencias DDP — namespaces remotos montados ──
@@ -7418,7 +7486,32 @@ fn hmac_sha256(key: &str, data: &str) -> String {
 /// terminator final \xff. (Fix 2026-09-04: antes los números se codificaban como
 /// \x01 + texto ASCII → incompatible con qpdb/Python en ambas direcciones.)
 /// Codifica UN subíndice (01+IEEE nums / 02+ascii+ff strings). Orden-preservante.
+/// Codificar un subíndice por su FORMA CANÓNICA, no por su tipo.
+///
+/// `^X(14)` y `^X("14")` tienen que escribir los mismos bytes o la misma clave
+/// lógica vive dos veces en `_globals` (el defecto medido: 92 filas en maat).
+/// Un texto que es número se guarda como número.
 pub(crate) fn encode_one_sub(sub: &Subscript) -> Vec<u8> {
+    let mut out = Vec::new();
+    match sub.numero() {
+        Some(v) => {
+            out.push(0x01);
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        None => {
+            out.push(0x02);
+            out.extend_from_slice(sub.canonico().as_bytes());
+            out.push(0xFF);
+        }
+    }
+    out
+}
+
+/// Codificación CRUDA (por tipo, sin canonicalizar). Solo para claves internas
+/// que no son nombres de nodo M: el índice del RAG usa hashes hexadecimales, y
+/// un hash que casualmente sea todo dígitos (`"1e5"`, `"123"`) no puede
+/// convertirse en número o se mezclarían dos términos distintos del índice.
+pub(crate) fn encode_one_sub_crudo(sub: &Subscript) -> Vec<u8> {
     let mut out = Vec::new();
     match sub {
         Subscript::Number(v) => {
@@ -7465,6 +7558,24 @@ pub(crate) fn encode_subkey(subs: &[Subscript]) -> Vec<u8> {
 /// OJO: ante ambigüedad imposible-de-desambiguar (f64 diminutos ~1e-77 cuyos
 /// bytes son dígitos ASCII) se prefiere la lectura legacy, igual que antes.
 pub(crate) fn decode_subkey(subkey: &[u8]) -> Vec<Subscript> {
+    let mut result = Vec::new();
+    let mut i = 0;
+    while i < subkey.len() {
+        let (sub, n) = decode_step(&subkey[i..]);
+        if let Some(s) = sub {
+            // Forma canónica: una fila guardada como texto "14" (escritor
+            // antiguo) se lee como el nodo 14, que es lo que dice el estándar.
+            // Sin esto, cargar la base reproducía el defecto de los gemelos.
+            result.push(s.canonizado());
+        }
+        i += n.max(1);
+    }
+    result
+}
+
+/// Decodificación CRUDA para la migración: conserva el tipo tal como está en
+/// disco, para poder distinguir "esto era texto" de "esto ya era número".
+pub(crate) fn decode_subkey_crudo(subkey: &[u8]) -> Vec<Subscript> {
     let mut result = Vec::new();
     let mut i = 0;
     while i < subkey.len() {
@@ -7599,11 +7710,17 @@ impl Clone for MemoryHost {
 mod subkey_codec_tests {
     use super::*;
 
-    /// Fix 2026-09-10: string "1" y número 1 son subscripts DISTINTOS — el decode
-    /// no debe normalizar string→number (bug: filas con subscript string quedaban
-    /// invisibles tras un reload del host SQLite).
+    /// Historial: el 2026-09-10 este test afirmaba lo CONTRARIO — que string
+    /// "1" y número 1 eran subscripts distintos — para que las filas escritas
+    /// como texto no quedaran invisibles tras un reload del host SQLite.
+    ///
+    /// El 2026-12-10 se corrigió el criterio: un subíndice no es un valor con
+    /// tipo, es el NOMBRE de un nodo (MUMPS X11.1 §3.1), así que `^X("1")` y
+    /// `^X(1)` son el mismo nodo. El problema de las filas invisibles ya no se
+    /// resuelve distinguiendo por tipo, sino normalizando al escribir Y al leer
+    /// (`migra_subindices` reescribe lo viejo una vez, de forma idempotente).
     #[test]
-    fn roundtrip_preserva_tipo_string_vs_number() {
+    fn roundtrip_normaliza_texto_numerico_a_su_numero() {
         let subs = vec![
             Subscript::String("a".into()),
             Subscript::String("1".into()),
@@ -7613,27 +7730,89 @@ mod subkey_codec_tests {
         let blob = encode_subkey(&subs);
         let decoded = decode_subkey(&blob);
         assert_eq!(decoded.len(), 4);
+        // Lo que NO es número conserva su texto, carácter a carácter.
         assert!(matches!(&decoded[0], Subscript::String(s) if s == "a"));
+        assert!(matches!(&decoded[3], Subscript::String(s) if s == "x"));
+        // Un texto numérico vale por su número: las dos formas son el mismo nodo.
         assert!(
-            matches!(&decoded[1], Subscript::String(s) if s == "1"),
-            "string 1 debe seguir siendo String, no re-normalizarse a Number"
+            matches!(&decoded[1], Subscript::Number(n) if (*n - 1.0).abs() < 1e-9),
+            "string \"1\" es el nodo 1: se normaliza a Number"
         );
         assert!(
             matches!(&decoded[2], Subscript::Number(n) if (*n - 1.0).abs() < 1e-9),
-            "número 1 debe seguir siendo Number"
+            "número 1 sigue siendo Number"
         );
-        assert!(matches!(&decoded[3], Subscript::String(s) if s == "x"));
+        // Y la clave lógica es la misma para las dos: es lo que hacía que
+        // `$O` devolviera el nodo dos veces cuando convivían en disco.
+        assert_eq!(
+            encode_subkey(&[Subscript::String("1".into())]),
+            encode_subkey(&[Subscript::Number(1.0)]),
+            "texto numérico y número escriben los mismos bytes"
+        );
     }
 
     #[test]
-    fn string_numerico_y_numero_codifican_distinto() {
+    fn texto_numerico_y_numero_codifican_igual() {
         let s_blob = encode_subkey(&[Subscript::String("1".into())]);
         let n_blob = encode_subkey(&[Subscript::Number(1.0)]);
-        assert_ne!(s_blob, n_blob, "string y número deben codificar distinto");
-        let s_dec = decode_subkey(&s_blob);
-        let n_dec = decode_subkey(&n_blob);
-        assert!(matches!(s_dec[0], Subscript::String(_)));
-        assert!(matches!(n_dec[0], Subscript::Number(_)));
+        assert_eq!(s_blob, n_blob, "string \"1\" y número 1 son el mismo nodo");
+        // Y con la forma no canónica también: "014", "+14", "14.0" → 14.
+        for variante in ["014", "+14", "14.0", "1.4e1"] {
+            assert_eq!(
+                encode_subkey(&[Subscript::String(variante.into())]),
+                encode_subkey(&[Subscript::Number(14.0)]),
+                "«{variante}» tiene que ser el nodo 14"
+            );
+        }
+        // Pero un texto que NO es número no se toca: ni se convierte ni se
+        // colapsa con el número que se le parezca.
+        for texto in ["abc", "14a", "14 ", "", "-", "1,5", "0x10"] {
+            let t = encode_subkey(&[Subscript::String(texto.into())]);
+            assert_ne!(
+                t,
+                encode_subkey(&[Subscript::Number(14.0)]),
+                "«{texto}» no es número y no puede colapsar con el 14"
+            );
+            assert!(
+                matches!(&decode_subkey(&t)[0], Subscript::String(s) if s == texto),
+                "«{texto}» tiene que volver como el mismo texto"
+            );
+        }
+    }
+
+    /// `-0` y `0` son el mismo nodo: `-0.0 == 0.0` en f64, pero sus bits no,
+    /// así que sin normalizar la igualdad por bits se rompía.
+    #[test]
+    fn cero_negativo_es_el_mismo_nodo() {
+        assert_eq!(
+            encode_subkey(&[Subscript::Number(-0.0)]),
+            encode_subkey(&[Subscript::Number(0.0)])
+        );
+        assert_eq!(
+            encode_subkey(&[Subscript::String("-0".into())]),
+            encode_subkey(&[Subscript::Number(0.0)])
+        );
+    }
+
+    /// Idempotencia: canonicalizar dos veces no puede mover el nodo de sitio.
+    /// Es la garantía de la que depende `migra_subindices` al arrancar.
+    #[test]
+    fn canonizar_es_idempotente() {
+        for s in [
+            Subscript::String("14".into()),
+            Subscript::String("014".into()),
+            Subscript::String("abc".into()),
+            Subscript::Number(14.0),
+            Subscript::Number(-0.0),
+        ] {
+            let una = s.canonizado();
+            assert_eq!(una, una.canonizado(), "canonizar dos veces cambia el nodo");
+            assert_eq!(
+                encode_one_sub(&una),
+                encode_one_sub(&s),
+                "la forma canónica escribe los mismos bytes que el original"
+            );
+        }
     }
 
     /// El prefijo de descendientes va SIN el terminador \xff final — base del
@@ -7685,7 +7864,150 @@ mod subkey_codec_tests {
         assert_eq!(n2, 9, "01+8B+02 → consume solo los 8B (como siempre)");
     }
 }
-// ── 4-dic-2026: tests del trozo inyectado por documento ──
+// ── Tests de la migración de subíndices (canonicalización en disco) ──
+//
+// La canonicalización del codec ya está cubierta arriba, pero la MIGRACIÓN es
+// la pieza que reescribe y BORRA filas: si se equivoca, se pierden datos. Estos
+// tests la ejercen sobre una base SQLite real, no sobre estructuras en memoria.
+#[cfg(all(test, feature = "sqlite"))]
+mod migra_subindices_tests {
+    use super::*;
+
+    /// Base temporal con el esquema real de `_globals`, y filas escritas con la
+    /// codificación CRUDA (como las dejó el motor viejo).
+    fn base_con(filas: &[(&str, &[Subscript], &str)]) -> String {
+        let dir = std::env::temp_dir();
+        let nombre = format!(
+            "mlight_migra_{}_{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let path = dir.join(nombre);
+        let _ = std::fs::remove_file(&path);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE _globals (ns TEXT, subkey TEXT, value TEXT, PRIMARY KEY (ns, subkey))",
+        )
+        .unwrap();
+        for (ns, subs, val) in filas {
+            // Crudo a propósito: simula lo que hay en disco antes de migrar.
+            let mut k = Vec::new();
+            for s in subs.iter() {
+                k.extend(encode_one_sub_crudo(s));
+            }
+            k.push(0xFF);
+            conn.execute(
+                "INSERT OR REPLACE INTO _globals (ns, subkey, value) VALUES (?1, ?2, ?3)",
+                rusqlite::params![ns, k, val],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        path.to_string_lossy().to_string()
+    }
+
+    fn filas_en(path: &str) -> Vec<(String, Vec<Subscript>, String)> {
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let mut st =
+            conn.prepare("SELECT ns, subkey, value FROM _globals ORDER BY ns, subkey").unwrap();
+        st.query_map([], |r| {
+            let ns: String = r.get(0)?;
+            let subkey: Vec<u8> = r.get(1)?;
+            let v: String = r.get(2)?;
+            Ok((ns, decode_subkey_crudo(&subkey), v))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+    }
+
+    /// Caso normal: una fila de texto numérico sin gemela se reescribe a la
+    /// forma canónica, con el MISMO valor.
+    #[test]
+    fn migra_texto_numerico_sin_gemela() {
+        let path = base_con(&[("FORO", &[Subscript::String("msg".into()), Subscript::String("27".into())], "hola")]);
+        let mut h = MemoryHost::from_sqlite(&path).unwrap();
+        let (m, c) = h.migra_subindices().unwrap();
+        assert_eq!((m, c), (1, 0), "una migrada, ninguna colapsada");
+        let filas = filas_en(&path);
+        assert_eq!(filas.len(), 1);
+        // La clave ya es número canónico...
+        assert_eq!(filas[0].1[1], Subscript::Number(27.0));
+        // ...y el valor no se perdió.
+        assert_eq!(filas[0].2, "hola");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Lo que de verdad puede perder datos: `"14"` y `14` conviven en disco y
+    /// son el mismo nodo. Se conserva la canónica y se borra la de texto.
+    #[test]
+    fn colapsa_gemelas_y_conserva_la_canonica() {
+        let path = base_con(&[
+            ("FORO", &[Subscript::String("msg".into()), Subscript::String("14".into())], "texto"),
+            ("FORO", &[Subscript::String("msg".into()), Subscript::Number(14.0)], "numero"),
+        ]);
+        assert_eq!(filas_en(&path).len(), 2, "antes de migrar hay dos filas");
+        let mut h = MemoryHost::from_sqlite(&path).unwrap();
+        let (m, c) = h.migra_subindices().unwrap();
+        assert_eq!((m, c), (0, 1), "la de texto colapsa sobre la canónica");
+        let filas = filas_en(&path);
+        assert_eq!(filas.len(), 1, "queda una sola fila");
+        assert_eq!(filas[0].1[1], Subscript::Number(14.0));
+        assert_eq!(filas[0].2, "numero", "sobrevive la fila canónica");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Idempotencia: es la garantía de la que depende que esto corra en cada
+    /// arranque del nodo. La segunda pasada no puede mover nada.
+    #[test]
+    fn segunda_pasada_no_hace_nada() {
+        let path = base_con(&[("FORO", &[Subscript::String("014".into())], "v")]);
+        let mut h = MemoryHost::from_sqlite(&path).unwrap();
+        assert_eq!(h.migra_subindices().unwrap(), (1, 0));
+        assert_eq!(h.migra_subindices().unwrap(), (0, 0), "idempotente");
+        assert_eq!(h.migra_subindices().unwrap(), (0, 0));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// El índice del RAG NO se toca: sus claves son hashes hexadecimales, y un
+    /// hash que sea todo dígitos ("1e5", "123") no puede volverse número o se
+    /// mezclarían dos términos distintos del índice.
+    #[test]
+    fn no_toca_el_indice_del_rag() {
+        let path = base_con(&[
+            ("RAGIDX", &[Subscript::String("123".into())], "vector"),
+            ("FORO", &[Subscript::String("123".into())], "mensaje"),
+        ]);
+        let mut h = MemoryHost::from_sqlite(&path).unwrap();
+        let (m, _c) = h.migra_subindices().unwrap();
+        assert_eq!(m, 1, "solo la de FORO se migra");
+        let filas = filas_en(&path);
+        let rag = filas.iter().find(|f| f.0 == "RAGIDX").unwrap();
+        assert_eq!(
+            rag.1[0],
+            Subscript::String("123".into()),
+            "el hash del RAG se queda como texto"
+        );
+        let foro = filas.iter().find(|f| f.0 == "FORO").unwrap();
+        assert_eq!(foro.1[0], Subscript::Number(123.0));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Un texto que NO es número no se toca ni se colapsa con nada.
+    #[test]
+    fn texto_no_numerico_se_queda_como_esta() {
+        let path = base_con(&[("FORO", &[Subscript::String("2026-12-10".into())], "fecha")]);
+        let mut h = MemoryHost::from_sqlite(&path).unwrap();
+        assert_eq!(h.migra_subindices().unwrap(), (0, 0));
+        let filas = filas_en(&path);
+        assert_eq!(filas[0].1[0], Subscript::String("2026-12-10".into()));
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
 //
 // Los valores esperados salen de una réplica Python del algoritmo. Si
 // cambian estos tests es que cambió el comportamiento del RAG en

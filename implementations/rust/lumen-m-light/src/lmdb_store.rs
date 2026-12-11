@@ -36,7 +36,11 @@
 //! para cross-builds desde Windows) y CORRE en la DS216se (kernel 3.2).
 //! mapsize: LUMEN_LMDB_MAPSIZE_MB (default 1024; clamp ≤1400 en 32-bit).
 
-use crate::host::{decode_subkey, encode_one_sub, first_sub_with_len, GlobalEntry};
+use crate::host::{
+    decode_subkey, decode_subkey_crudo, encode_one_sub, encode_one_sub_crudo, encode_subkey,
+    first_sub_with_len, GlobalEntry,
+};
+use crate::value::num_canonico;
 use crate::{Subscript, Value};
 use heed::types::Bytes;
 use heed::{Database, Env, EnvOpenOptions};
@@ -136,6 +140,19 @@ fn prefix_key(ns: &str, subs: &[Subscript]) -> Vec<u8> {
 /// Clave exacta del nodo `subs`: prefix != + 0xFF final (= encode_subkey envuelto).
 fn node_key(ns: &str, subs: &[Subscript]) -> Vec<u8> {
     let mut k = prefix_key(ns, subs);
+    k.push(0xFF);
+    k
+}
+
+/// Clave exacta dentro del índice del RAG (codificación cruda, ver
+/// `ragidx_subkey`). Debe coincidir byte a byte con lo que lee `ragidx_get`.
+fn ragidx_node_key(subs: &[Subscript]) -> Vec<u8> {
+    let mut k = Vec::with_capacity(subs.len() * 10 + 12);
+    k.extend_from_slice(b"RAGIDX");
+    k.push(0);
+    for s in subs {
+        k.extend(encode_one_sub_crudo(s));
+    }
     k.push(0xFF);
     k
 }
@@ -1002,10 +1019,15 @@ impl LmdbStore {
     /// Subclave tal como la espera `put_many`: concat(encode_one_sub) + 0xFF.
     /// Construida a mano (no vía `encode_subkey`) para que sea idéntica a
     /// `node_key(RAGIDX, subs)` **por construcción**.
+    ///
+    /// CRUDA a propósito: las claves del índice son hashes hexadecimales, y la
+    /// forma canónica MUMPS convertiría en número un hash que fuese todo
+    /// dígitos (`"1e5"` → 100000), mezclando dos términos. El índice no es el
+    /// espacio de nombres de M; se queda con la codificación por tipo.
     fn ragidx_subkey(subs: &[Subscript]) -> Vec<u8> {
         let mut k = Vec::with_capacity(subs.len() * 10 + 2);
         for s in subs {
-            k.extend(encode_one_sub(s));
+            k.extend(encode_one_sub_crudo(s));
         }
         k.push(0xFF);
         k
@@ -1029,7 +1051,7 @@ impl LmdbStore {
             .write_txn()
             .map_err(|e| map_err("write_txn(ragidx)", e))?;
         for (subs, val) in rows {
-            let k = node_key(Self::RAGIDX, subs);
+            let k = ragidx_node_key(subs);
             self.db
                 .put(&mut wtxn, &k, val)
                 .map_err(|e| map_err("put(ragidx)", e))?;
@@ -1037,6 +1059,88 @@ impl LmdbStore {
         wtxn.commit().map_err(|e| map_err("commit(ragidx)", e))?;
         self.invalidate();
         Ok(rows.len())
+    }
+
+    /// Migra claves con subíndice de TEXTO numérico (`"14"`) a la forma
+    /// canónica (`14`). Devuelve `(migradas, colapsadas)`.
+    ///
+    /// Mismo motivo que en SQLite: el motor distinguía por tipo y las filas
+    /// escritas como texto quedarían invisibles al canonicalizar la clave.
+    /// Se salta `RAGIDX` (codificación cruda) y las claves de la variante
+    /// legacy de qpdb (ya numéricas, no las toca).
+    pub fn migra_subindices(&mut self) -> Result<(u64, u64), String> {
+        let mut cambios: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        let mut colapsadas = 0u64;
+        {
+            let rtxn = self.env.read_txn().map_err(|e| map_err("read_txn(migra)", e))?;
+            let iter = self.db.iter(&rtxn).map_err(|e| map_err("iter(migra)", e))?;
+            for item in iter {
+                let (k, _v) = item.map_err(|e| map_err("item(migra)", e))?;
+                let pos = match k.iter().position(|b| *b == 0) {
+                    Some(p) => p,
+                    None => continue,
+                };
+                let ns = &k[..pos];
+                if ns == Self::RAGIDX.as_bytes() {
+                    continue;
+                }
+                let subkey = &k[pos + 1..];
+                let subs = decode_subkey_crudo(subkey);
+                let tiene_texto_num = subs
+                    .iter()
+                    .any(|s| matches!(s, Subscript::String(t) if num_canonico(t).is_some()));
+                if !tiene_texto_num {
+                    continue;
+                }
+                let nueva_sub = encode_subkey(&subs);
+                if nueva_sub == subkey {
+                    continue;
+                }
+                let mut nk = ns.to_vec();
+                nk.push(0);
+                nk.extend_from_slice(&nueva_sub);
+                if self
+                    .db
+                    .get(&rtxn, &nk)
+                    .map_err(|e| map_err("get(migra)", e))?
+                    .is_some()
+                {
+                    colapsadas += 1;
+                }
+                cambios.push((k.to_vec(), nk));
+            }
+        }
+        if cambios.is_empty() {
+            return Ok((0, 0));
+        }
+        let mut migradas = 0u64;
+        let mut wtxn = self
+            .env
+            .write_txn()
+            .map_err(|e| map_err("write_txn(migra)", e))?;
+        for (vieja, nueva) in cambios {
+            let val = match self.db.get(&wtxn, &vieja).map_err(|e| map_err("get2(migra)", e))? {
+                Some(v) => v.to_vec(),
+                None => continue,
+            };
+            if self
+                .db
+                .get(&wtxn, &nueva)
+                .map_err(|e| map_err("get3(migra)", e))?
+                .is_none()
+            {
+                self.db
+                    .put(&mut wtxn, &nueva, &val)
+                    .map_err(|e| map_err("put(migra)", e))?;
+                migradas += 1;
+            }
+            self.db
+                .delete(&mut wtxn, &vieja)
+                .map_err(|e| map_err("del(migra)", e))?;
+        }
+        wtxn.commit().map_err(|e| map_err("commit(migra)", e))?;
+        self.invalidate();
+        Ok((migradas, colapsadas))
     }
 
     /// Borra el índice entero (reconstrucción limpia).

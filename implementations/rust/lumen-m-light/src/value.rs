@@ -92,12 +92,127 @@ pub enum Subscript {
     String(String),
 }
 
+// ── Forma canónica del subíndice (MUMPS, X11.1 §3.1) ────────────────────
+//
+// Un subíndice NO es un valor con tipo: es el nombre de un nodo. `^X(14)` y
+// `^X("14")` son el mismo nodo, y `^X("014")` también. La regla no es "número
+// contra texto" sino "texto cuya FORMA es la de un número": en cuanto el texto
+// es un literal numérico válido, vale por su número, y el nodo se llama con la
+// forma canónica de ese número (sin ceros a la izquierda, sin `.0` de cola,
+// sin `+` delante, `0` para el cero).
+//
+// Esto es lo que rompía el motor: `Subscript::from_value` miraba el tipo del
+// valor, así que Rust escribiendo `^FORO("msg","14",…)` y M leyendo
+// `^FORO("msg",14,…)` tocaban dos nodos distintos — y `$O` los devolvía dos
+// veces, porque convivían. Medido: 92 filas de texto numérico solo en maat.
+
+/// ¿Es `texto` un literal numérico MUMPS? Devuelve su valor.
+///
+/// Acepta `[-+]? dígitos [. dígitos] [E[+-]dígitos]`, con al menos un dígito en
+/// la mantisa. Rechaza vacío, espacios, `-` suelto, `1,5`, `14a`. Es delibera-
+/// damente estricto: un texto que no es número **no puede** convertirse en
+/// número por accidente (`"2026-12-10"`, un hash, un id con guiones).
+pub fn num_canonico(texto: &str) -> Option<f64> {
+    let b = texto.as_bytes();
+    if b.is_empty() {
+        return None;
+    }
+    let mut i = 0;
+    if b[i] == b'+' || b[i] == b'-' {
+        i += 1;
+    }
+    let mut digitos = 0usize;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+        digitos += 1;
+    }
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+            digitos += 1;
+        }
+    }
+    if digitos == 0 {
+        return None;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        i += 1;
+        if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+            i += 1;
+        }
+        let mut exp = 0usize;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+            exp += 1;
+        }
+        if exp == 0 {
+            return None;
+        }
+    }
+    if i != b.len() {
+        return None;
+    }
+    let v: f64 = texto.trim_start_matches('+').parse().ok()?;
+    if !v.is_finite() {
+        return None;
+    }
+    // `-0` y `0` son el mismo nodo (y `-0.0` rompía la igualdad por bits).
+    Some(if v == 0.0 { 0.0 } else { v })
+}
+
+/// Forma canónica de un número como texto de subíndice.
+pub fn texto_numero(v: f64) -> String {
+    let v = if v == 0.0 { 0.0 } else { v };
+    if v.fract() == 0.0 && v.abs() < 9.0e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+impl Subscript {
+    /// El nombre canónico del nodo al que apunta este subíndice.
+    pub fn canonico(&self) -> String {
+        match self {
+            Self::Number(v) => texto_numero(*v),
+            Self::String(s) => match num_canonico(s) {
+                Some(v) => texto_numero(v),
+                None => s.clone(),
+            },
+        }
+    }
+
+    /// Valor numérico, si el subíndice lo es por su forma (no por su tipo).
+    pub fn numero(&self) -> Option<f64> {
+        match self {
+            Self::Number(v) => Some(if *v == 0.0 { 0.0 } else { *v }),
+            Self::String(s) => num_canonico(s),
+        }
+    }
+
+    /// La forma que se guarda y se ordena: texto numérico → `Number`.
+    pub fn canonizado(&self) -> Self {
+        match self.numero() {
+            Some(v) => Self::Number(v),
+            None => Self::String(self.canonico()),
+        }
+    }
+}
+
 impl PartialEq for Subscript {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Number(a), Self::Number(b)) => a.to_bits() == b.to_bits(),
-            (Self::String(a), Self::String(b)) => a == b,
-            _ => false,
+            (Self::Number(a), Self::Number(b)) => a.to_bits() == b.to_bits() || a == b,
+            (Self::String(a), Self::String(b)) => {
+                if a == b {
+                    return true;
+                }
+                matches!((num_canonico(a), num_canonico(b)), (Some(x), Some(y)) if x == y)
+            }
+            (Self::Number(a), Self::String(b)) | (Self::String(b), Self::Number(a)) => {
+                matches!(num_canonico(b), Some(y) if y == *a)
+            }
         }
     }
 }
@@ -106,24 +221,18 @@ impl Eq for Subscript {}
 
 impl std::hash::Hash for Subscript {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        match self {
-            Self::Number(v) => {
-                1u8.hash(state);
-                v.to_bits().hash(state);
-            }
-            Self::String(v) => {
-                2u8.hash(state);
-                v.hash(state);
-            }
-        }
+        // Por nombre canónico: `Number(14)` y `String("14")` tienen que caer en
+        // la misma cubeta o el mapa deja de ser un mapa.
+        self.canonico().hash(state);
     }
 }
 
 impl Subscript {
     pub fn from_value(value: Value) -> Self {
+        // Se normaliza al entrar: el tipo no puede decidir a qué nodo apunta.
         match value {
-            Value::Number(v) => Self::Number(v),
-            other => Self::String(other.as_string()),
+            Value::Number(v) => Self::Number(if v == 0.0 { 0.0 } else { v }),
+            other => Self::String(other.as_string()).canonizado(),
         }
     }
 
@@ -134,13 +243,15 @@ impl Subscript {
         }
     }
 
-
     pub fn canonical_cmp(&self, other: &Self) -> Ordering {
-        match (self, other) {
-            (Self::Number(a), Self::Number(b)) => a.total_cmp(b),
-            (Self::Number(_), Self::String(_)) => Ordering::Less,
-            (Self::String(_), Self::Number(_)) => Ordering::Greater,
-            (Self::String(a), Self::String(b)) => a.as_bytes().cmp(b.as_bytes()),
+        // Orden MUMPS: los numéricos primero, por valor; después los textos por
+        // bytes. Un texto que *es* número cuenta como número (misma collación
+        // que el nodo al que apunta, si no `$O` mentiría sobre el orden).
+        match (self.numero(), other.numero()) {
+            (Some(a), Some(b)) => a.total_cmp(&b),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => self.canonico().as_bytes().cmp(other.canonico().as_bytes()),
         }
     }
 }
