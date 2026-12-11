@@ -175,23 +175,46 @@ fn legacy_variant_key(ns: &str, subs: &[Subscript]) -> Vec<u8> {
 
 /// ¿La clave `k` (completa, con ns) pertenece LÓGICAMENTE al subárbol `subs`?
 /// Compara subscripts por VALOR (no por bytes) → cubre ambas convenciones.
+///
+/// ⚠️ La comparación va por la MISMA normalización que aplica el encoder
+/// (`encode_one_sub` usa `numero()`): en disco `^G("12")` y `^G(12)` son la
+/// MISMA clave, porque el encoder convierte el texto numérico en número al
+/// escribir. Comparar tipos crudos (`String("12")` vs `Number(12)`) rompía el
+/// recorte de memoria (12-dic-2026): el nodo escribe la historia con subscripts
+/// STRING (`^SESSION("llm",cliente,sesión,"hist","12")`) y el KILL pide borrar
+/// esa misma clave; el filtro veía `Number(12)` en disco, `String("12")` en la
+/// petición, no casaba, y `kill_raw` devolvía **0 claves borradas sin error**
+/// (el recorte avanzaba su contador igualmente → 28 mensajes vivos donde el
+/// contrato dice 24, medido en el nodo neferu).
+///
+/// Se decodifica en CRUDO para no aplicar dos veces la regla de canonización y
+/// para no mentir sobre lo que hay en disco; la equivalencia la resuelve
+/// `mismo_nodo`, que es exactamente el criterio del encoder.
 fn key_matches_subtree(k: &[u8], ns: &str, subs: &[Subscript]) -> bool {
     if let Some((kns, subkey)) = split_ns(k) {
         if kns != ns {
             return false;
         }
-        let decoded = decode_subkey(subkey);
+        let decoded = decode_subkey_crudo(subkey);
         decoded.len() >= subs.len()
             && decoded[..subs.len()]
                 .iter()
                 .zip(subs)
-                .all(|(a, b)| match (a, b) {
-                    (Subscript::Number(x), Subscript::Number(y)) => x == y,
-                    (Subscript::String(x), Subscript::String(y)) => x == y,
-                    _ => false,
-                })
+                .all(|(a, b)| mismo_nodo(a, b))
     } else {
         false
+    }
+}
+
+/// ¿`a` y `b` designan el mismo nodo en disco? Mismo criterio que
+/// `encode_one_sub`: si ambos tienen forma numérica, se comparan como números;
+/// si no, como texto canónico. Así `String("03")`, `String("3")` y `Number(3)`
+/// son el mismo nodo, que es lo que hace el encoder al escribir.
+fn mismo_nodo(a: &Subscript, b: &Subscript) -> bool {
+    match (a.numero(), b.numero()) {
+        (Some(x), Some(y)) => x == y,
+        (None, None) => a.canonico() == b.canonico(),
+        _ => false,
     }
 }
 

@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/). History predating this file
 lives in `git log` and the GitHub Releases.
 
+## [sin publicar]
+
+### Fixed
+- **LMDB — `KILL` no borraba nada cuando el subíndice era texto numérico
+  (`^SESSION("llm",cliente,sesión,"hist","12")`).** El recorte de la memoria de
+  conversación de los nodos avanzaba su contador pero no borraba: 28 mensajes
+  vivos donde el contrato dice 24, medido en el nodo `neferu` (`n=28`,
+  `first=5`, 28 claves vivas; en `hermes/default`, `first=1907` con 1.166
+  huérfanas por debajo).
+  Causa: `key_matches_subtree` comparaba el tipo del `Subscript` (`Number(12)`
+  leído de disco contra `String("12")` pedido por el llamante) mientras que
+  `encode_one_sub` **normaliza con `numero()` al escribir** — en disco
+  `^G("12")` y `^G(12)` son la misma clave. El filtro no casaba nunca, `kill_raw`
+  devolvía `Ok(0)` **sin error** y nadie miraba el retorno.
+  Arreglo: la equivalencia la resuelve `mismo_nodo`, con el mismo criterio que
+  el encoder. Nuevo test `tests/mem_recorte_lmdb.rs` sobre LMDB real (no sobre
+  `BTreeMap` en RAM, que es lo que ocultaba el fallo) que replica el bucle de
+  `memory_store` y exige 24 mensajes vivos.
+
 ## [2026-11] — 2026-11-21
 
 ### Added
