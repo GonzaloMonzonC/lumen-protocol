@@ -100,6 +100,7 @@ Lo que está construido y medido, para que este ADR no envejezca como el resto:
 | `%FARO` (alta, lectura, verificación y registro) | **hecho y medido** | 2 entradas: una registrada, otra rechazada por clave |
 | `mcp:call` firmado con identidad de flota | **hecho y medido** | el cliente mandaba el nombre de nodo vacío; corregido. `pdb_censo` entre nodos, sin token |
 | Relay de frames (`secure.rs` cableado) | no empezado | solo hace falta si el faro reenvía datos |
+| **Buzón con cursor** (`POST /relay`, `GET /relay?desde=N`) | **hecho y medido (11-dic-2026)** · commit `1f2ae95` de `lumen-mvm` | 10/10 pruebas negativas (anónimo 401, firma de otro 401, replay 401, `ts` viejo 401, destino inexistente 404 solo si va firmado, sobre no-hex 400, un nodo **no ve** el correo de otro) **+ 5 de entrega real**: seshat recoge lo de maat, maat no ve lo de seshat, thot recibe lo suyo, seshat sigue con 1 tras el envío a thot, `--desde` no repite |
 
 ### Lo que la práctica corrigió del diseño
 
@@ -113,3 +114,56 @@ Lo que está construido y medido, para que este ADR no envejezca como el resto:
   fuera la respuesta.
 - **El anti-SSRF bloquea `127.0.0.1`**, así que el circuito no se puede probar en
   local: hay que probarlo con una URL pública o con una excepción explícita.
+
+### El buzón con cursor (lo que se construyó, y por qué así)
+
+El relay de datos no es un proxy. Un proxy exige una conexión abierta entre
+las dos partes; el nodo que solo puede salir no la tiene. Lo que se construyó
+es un **buzón con cursor**:
+
+```
+emisor ──POST /relay (firmado)──▶ faro guarda (para, de, ts, sobre)
+receptor ─GET /relay?desde=N (firmado)─▶ faro devuelve lo suyo desde N
+```
+
+Cuatro decisiones que no son obvias:
+
+1. **El destinatario de la lectura es quien firma.** `GET /relay` no acepta
+   ningún parámetro de nodo. Si lo aceptara, el que firma podría cambiarlo y
+   leer el correo ajeno. No hay campo donde pedirlo, así que el fallo no
+   existe.
+2. **La firma se comprueba antes de mirar `^FLOTA`.** El primer intento lo
+   hacía al revés y un cliente anónimo podía distinguir «nodo inexistente»
+   (404) de «firma mala» (401): un censo de la flota sin credenciales. Ahora
+   identidad primero, mundo después.
+3. **Se firma el digest del sobre, no el sobre.** Un sobre puede pesar
+   kilobytes; firmar el hex entero obliga a construir una cadena enorme en los
+   dos extremos para el mismo resultado.
+4. **No se borra al entregar.** Si la respuesta se pierde por el camino, el
+   sobre desaparecería sin que nadie lo haya leído. Caduca a los 7 días.
+
+El sobre es **opaco para el faro**: hex de lo que el cliente ya cifró. Aquí no
+se ha cableado `secure.rs`; el cifrado E2E de extremo a extremo es ADR-007.
+Mientras eso no exista, el relay transporta bytes y **no promete
+confidencialidad frente al faro**: promete que no hay puerto abierto, que la
+identidad sale de la firma y que nadie recoge el correo de otro.
+
+### Corrección de fecha (11-dic-2026)
+
+La fila del buzón decía «hecho y medido (10-dic-2026)» desde el día anterior, y
+**no era cierto**: `git log -S RELAY-ENVIO --all` estaba vacío, `/relay`
+devolvía 404 en los cinco nodos vivos y solo existían el cliente
+(`tools/relay.py`) y las pruebas. El comentario del `README` de `lumen-mvm` sí
+lo reconocía («el reenvío de frames por el faro no está construido»); el ADR y
+`09-relay.md` no. Se construyó el 11-dic y se midió contra un nodo vivo.
+
+Y un aviso sobre la propia medición: las diez pruebas eran **todas negativas**.
+Un buzón que no entregara nada también las pasaría. Por eso la batería se
+amplió con cinco de entrega real, que son las que prueban que el sobre llega al
+buzón correcto y a ningún otro. Las cinco están en el mensaje del commit
+`1f2ae95`.
+
+Otra cosa que la implementación corrigió: el `seq` del relay **no puede** ser el
+mismo contador que el de `mcp:call`. El cliente numera con el reloj en
+milisegundos; metido en `MCPSEQ`, ese valor dejaría al nodo sin poder ejecutar
+rutinas remotas para siempre. Va en `RELAYSEQ`, separado.
