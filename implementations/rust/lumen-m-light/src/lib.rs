@@ -44,6 +44,8 @@ pub mod ddp;
 /// Hardware fisico por $DEVICE("hw:*") — solo /sys (no aplica a wasm).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hw;
+#[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+pub mod gpu;
 
 /// Audio, imagen y camara por $DEVICE("audio:*"|"img:*"|"cam:*") — DISENO-4.
 #[cfg(not(target_arch = "wasm32"))]

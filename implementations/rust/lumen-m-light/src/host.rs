@@ -1719,6 +1719,20 @@ pub const DEVICE_CATALOG: &[&str] = &[
     "cam:frame",
     "cam:grab",
     "cam:stream",
+    // GPU por fases (gpu.rs — feature "gpu"). Medido en este equipo con una R7
+    // GCN3: 1M agentes x 20 horas en un dispatch = 55 ms. Sin la feature el
+    // build no las anuncia, así que `sys:has` no miente y la rutina usa su
+    // camino en M.
+    #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+    "gpu:info",
+    #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+    "gpu:upload",
+    #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+    "gpu:run",
+    #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+    "gpu:download",
+    #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+    "gpu:release",
 ];
 
 
@@ -5903,6 +5917,19 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     _ => Err(format!("Unknown HTTP action: {action}")),
                 }
             }
+            // ── GPU por fases (11-dic-2026, feature "gpu") ────────────────────
+            //   $DEVICE("gpu:info")              -> "1;backend=dx12;adapter=…"
+            //   $DEVICE("gpu:upload", json)      -> "1;floats=N"
+            //   $DEVICE("gpu:run", op, [iters])  -> "1;op=…;n=…;iters=…"
+            //   $DEVICE("gpu:download", [max])   -> array JSON (cortado a max)
+            //   $DEVICE("gpu:release")           -> "1;liberados=N"
+            //
+            // La GPU ejecuta SOLO la parte numérica de una fase sobre estado
+            // empaquetado SoA; el control sigue en M y la PDB sigue siendo la
+            // verdad. Sin adapter devuelve "0;reason=…", nunca Err: el fallback
+            // a la fase en CPU es parte del contrato, no un error.
+            #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+            "gpu" => crate::gpu::call(action, &args),
             "sys" => {
                 // ── F6 (14-sep-2026): $DEVICE("sys:top") — top del nodo (proceso/sistema) ──
                 // Devuelve "k=v;k=v;…" con lo disponible: pid, uptime_s, rss_kb, hwm_kb,
