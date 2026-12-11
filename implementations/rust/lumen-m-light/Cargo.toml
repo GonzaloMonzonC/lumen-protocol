@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Identidad + descubrimiento firmado (ADR-003/004) para `$DEVICE("lan:*")`.
-lumen-flota = { path = "../lumen-flota" }
+lumen-flota = { path = "../lumen-flota", optional = true }
 sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
@@ -35,7 +35,7 @@ libloading = { version = "0.8", optional = true }
 heed = { version = "0.22", optional = true, default-features = false }
 
 [features]
-default = ["sqlite", "minreq", "dll"]
+default = ["sqlite", "minreq", "dll", "flota"]
 # Motor de persistencia SQLite (solo nativo). En WASM se compila con
 # --no-default-features --features wasm (globals en RAM, sin rusqlite).
 debug_for = []
@@ -52,6 +52,10 @@ zroutines = []
 # Device spawn:run — el nodo se auto-lanza en subproceso con timeout (sandbox)
 spawn = []
 wasm = ["wasm-bindgen", "wasm-bindgen-futures", "js-sys"]
+# Identidad de flota + descubrimiento LAN ($DEVICE("lan:*"), firma de mcp:run).
+# ON por defecto en los nodos. OFF en WASM: lumen-flota arrastra el crate raíz
+# `lumen` (socket2/UDP) y ml-dsa, que no compilan para wasm32-unknown-unknown.
+flota = ["dep:lumen-flota"]
 
 # Vendor-patch (19-sep-2026): lmdb-master-sys 0.2.6 tiene un bug de build script
 # (#[cfg(target_os = "windows")] evalúa el HOST) que rompe cross-builds

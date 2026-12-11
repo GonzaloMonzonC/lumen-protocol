@@ -11,6 +11,49 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
+// ── Identidad de flota: opcional ──────────────────────────────────
+// `lumen-flota` arrastra el crate raíz `lumen` (socket2, UDP) y la PKI
+// post-cuántica (ml-dsa). Nada de eso compila para wasm32-unknown-unknown, y
+// el propio lumen-flota dice en su Cargo.toml que el core "se compila a WASM
+// y no debe cargar con la PKI de la flota". Lo que faltaba es esto: que
+// lumen-m-light pueda vivir sin ella.
+//
+//   feature flota ON  (build nativo por defecto) → identidad real, firma de flota.
+//   feature flota OFF (build WASM)              → error M limpio donde se firma;
+//                                                 el motor arranca igual.
+#[cfg(feature = "flota")]
+pub type IdentidadNodo = lumen_flota::identidad::Identidad;
+
+#[cfg(not(feature = "flota"))]
+#[derive(Clone, Debug)]
+pub struct IdentidadNodo;
+
+#[cfg(not(feature = "flota"))]
+impl IdentidadNodo {
+    pub fn clave_publica_hex(&self) -> String {
+        String::new()
+    }
+    pub fn firmar_hex(&self, _mensaje: &[u8]) -> String {
+        String::new()
+    }
+}
+
+/// Carga (o crea) la identidad de nodo. Misma firma que la real para que los
+/// llamantes no sepan si la feature está puesta.
+pub fn identidad_de_nodo(ruta: &str) -> Result<(IdentidadNodo, bool), String> {
+    #[cfg(feature = "flota")]
+    {
+        lumen_flota::identidad::Identidad::cargar_o_crear(ruta).map_err(|e| e.to_string())
+    }
+    #[cfg(not(feature = "flota"))]
+    {
+        let _ = ruta;
+        Err("identidad de flota no disponible en este build (compilado sin \
+             la feature \"flota\", como el build WASM)."
+            .to_string())
+    }
+}
+
 // ── LlmThreadPool — thread pool para LLM calls asíncronas ─────────
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum LlmFutureStatus {
@@ -1901,6 +1944,7 @@ impl MemoryHost {
 
     /// Store mutable — necesario para construir el índice invertido (escrituras
     /// en lote por `put_many`, que no amplía el mapa).
+    #[cfg(feature = "lmdb")]
     pub(crate) fn lmdb_store_mut(&mut self) -> Option<&mut crate::lmdb_store::LmdbStore> {
         self.lmdb.as_mut()
     }
@@ -2839,11 +2883,14 @@ fn ragidx_meta_parse(s: &str) -> Option<RagIdxMeta> {
 }
 
 /// Caché de bloques de longitudes (256 docs por bloque, u16 LE).
+/// Solo con LMDB: sin la feature no hay índice invertido que cachear.
+#[cfg(feature = "lmdb")]
 struct DlbCache<'a> {
     store: &'a crate::lmdb_store::LmdbStore,
     cache: HashMap<u32, Vec<u16>>,
 }
 
+#[cfg(feature = "lmdb")]
 impl<'a> DlbCache<'a> {
     fn nueva(store: &'a crate::lmdb_store::LmdbStore) -> Self {
         Self {
@@ -2889,6 +2936,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// se tokenizan y los triples (término, docidx, tf) se escriben a `buckets`
 /// ficheros temporales en DISCO (no en /tmp, que en el NAS es RAM). Después se
 /// procesa un fichero por vez. Pico medido del diseño: pocos MB, no 60-80.
+#[cfg(feature = "lmdb")]
 fn rag_index_build(host: &mut MemoryHost, args: &[Value]) -> String {
     use std::io::Write as _;
 
@@ -3218,8 +3266,25 @@ fn rag_index_build(host: &mut MemoryHost, args: &[Value]) -> String {
     )
 }
 
+// ── Sin LMDB (build WASM): el índice invertido no existe ─────────
+// Antes esto ni compilaba: `rag_query_idx` y `rag_index_build` llamaban a
+// `lmdb_store()`, que está tras `#[cfg(feature = "lmdb")]`. El motor en el
+// navegador no necesita el índice (el corpus va en memoria y el scan sobra),
+// pero sí necesita compilar. Se declaran las dos variantes para que las
+// llamadas de `rag_query`/`rag_query_idx_solo`/`rag_bench` sigan intactas.
+#[cfg(not(feature = "lmdb"))]
+fn rag_query_idx(_host: &MemoryHost, _args: &[Value]) -> Option<String> {
+    None
+}
+
+#[cfg(not(feature = "lmdb"))]
+fn rag_index_build(_host: &mut MemoryHost, _args: &[Value]) -> String {
+    "sin LMDB: el índice no tiene dónde vivir".to_string()
+}
+
 /// Camino indexado. Devuelve None si no hay índice utilizable → el llamante
 /// cae al scan (correctitud por encima de velocidad, siempre).
+#[cfg(feature = "lmdb")]
 fn rag_query_idx(host: &MemoryHost, args: &[Value]) -> Option<String> {
     let store = host.lmdb_store()?;
     let state = store.ragidx_state().ok()??;
@@ -3395,7 +3460,13 @@ fn rag_query_idx(host: &MemoryHost, args: &[Value]) -> Option<String> {
     Some(out.trim_end().to_string())
 }
 
+#[cfg(not(feature = "lmdb"))]
+fn rag_index_stats(_host: &MemoryHost, _args: &[Value]) -> String {
+    "sin LMDB".to_string()
+}
+
 /// Estado del índice y deriva contra el corpus real.
+#[cfg(feature = "lmdb")]
 fn rag_index_stats(host: &MemoryHost, args: &[Value]) -> String {
     let ns = args
         .first()
@@ -6243,6 +6314,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             // El protocolo por debajo es el del ADR-004 (multicast, payload
             // binario firmado con capacidades), no el broadcast de texto viejo.
             // Se mantienen los nombres de acción para no romper rutinas.
+            #[cfg(feature = "flota")]
             "lan" => {
                 let grupo = lumen_flota::descubrir::GRUPO_POR_DEFECTO;
                 let iface = std::env::var("LUMEN_LAN_IFACE")
@@ -6335,6 +6407,10 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     _ => Err(format!("Unknown LAN action: {action}")),
                 }
             }
+            #[cfg(not(feature = "flota"))]
+            "lan" => Err("lan: descubrimiento no disponible en este build \
+                          (compilado sin la feature \"flota\", como el build WASM)."
+                .to_string()),
             "ddp" => {
                 match action {
                     // ── F2 (14-sep-2026): DDP HTTP+HMAC contra el hub vm_api (:8081) ──
@@ -7240,7 +7316,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         let ruta = std::env::var("LUMEN_CLAVE")
                             .unwrap_or_else(|_| "clave.key".to_string());
                         let (yo, _) =
-                            lumen_flota::identidad::Identidad::cargar_o_crear(&ruta)
+                            identidad_de_nodo(&ruta)
                                 .map_err(|e| format!("mcp:run: clave {ruta}: {e}"))?;
                         let clave_hex = yo.clave_publica_hex();
                         let ahora = std::time::SystemTime::now()
@@ -7286,7 +7362,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         let ruta = std::env::var("LUMEN_CLAVE")
                             .unwrap_or_else(|_| "clave.key".to_string());
                         if let Ok((yo, _)) =
-                            lumen_flota::identidad::Identidad::cargar_o_crear(&ruta)
+                            identidad_de_nodo(&ruta)
                         {
                             let clave_hex = yo.clave_publica_hex();
                             let nodo_yo = {
