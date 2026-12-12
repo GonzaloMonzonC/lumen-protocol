@@ -6,6 +6,40 @@ lives in `git log` and the GitHub Releases.
 
 ## [sin publicar]
 
+### Added
+- **M-Light — the engine can use the GPU headless, as another `$DEVICE`.** `wgpu`
+  enumerates the machine's adapter (Vulkan, DX12 or GL) with no browser, no OpenCL
+  and no ROCm; `$DEVICE("gpu:*")` exposes `info`, `upload`, `run`, `download` and
+  `release`, with the `needs_step` and `stencil` kernels. Whole module behind the
+  **`gpu` feature** (opt-in): the default build, the 1.3 MB musl node and `wasm32`
+  are untouched.
+
+  Contract, same shape as `llm:call`: **M decides the phase, the GPU only runs the
+  numeric part**, the PDB stays the source of truth. **No adapter returns
+  `0;reason=…`, never `Err`** — falling back to the M phase is part of the
+  contract. `Err` is for misuse only (bad JSON, unknown op, misaligned `upload`).
+
+  Measured, `needs_step` over 8 `f32` per agent, 1 M agents, **median of 5 and 6
+  passes**:
+
+  | machine | kernel | CPU 1 thread | GPU/CPU |
+  |---|---|---|---|
+  | Intel UHD (i7-10510U), Vulkan | **7.43 ms** | 142.9 ms | **18.4×** |
+  | AMD Radeon R7, Vulkan | **6.36 ms** | 181 ms | **27.6×** |
+
+  The GPU is *not* the bottleneck: at 1 M agents the JSON boundary costs **471 ms**
+  (L13) / **463 ms** (R7) — **~63× the kernel**. Below ~10⁴ agents the GPU *loses*
+  against one CPU thread: the dispatch is ~0.8 ms. Resident state + deltas, not a
+  snapshot per tick.
+
+  Two bugs found while reviewing the contribution were the same defect from
+  different angles: **device and `params` lived in the process, not in the host.**
+  `GpuCore` now holds what is genuinely per-process (device, queue, pipelines, and
+  a cached init `Err`: `gpu:info` went from 733 ms *every call* to 733 ms once and
+  0 ms after), while `GpuSlot` holds `params` and the host's buffers; a cloned host
+  gets an empty slot. Details and limits in
+  [docs/architecture/DEVICE-GPU-MVM.md](docs/architecture/DEVICE-GPU-MVM.md).
+
 ### Fixed
 - **LMDB — `KILL` no borraba nada cuando el subíndice era texto numérico
   (`^SESSION("llm",cliente,sesión,"hist","12")`).** El recorte de la memoria de
