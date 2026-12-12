@@ -29,6 +29,13 @@ wasm-bindgen = { version = "0.2", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
 libloading = { version = "0.8", optional = true }
+# ort = onnxruntime. `load-dynamic`: NO linka la libreria en el binario, la
+# carga en ejecucion (LUMEN_ORT_DYLIB o la que el sistema encuentre). Asi el
+# mismo exe arranca en un nodo sin onnxruntime y solo falla al usar vec:*, en
+# vez de no arrancar. La libreria viaja junto al exe en el despliegue.
+ort = { version = "=2.0.0-rc.10", optional = true, features = ["load-dynamic"] }
+# Tokenizer HF en Rust puro (sin Python ni transformers).
+tokenizers = { version = "0.20", optional = true, default-features = false, features = ["onig"] }
 # Backend LMDB (feature "lmdb") — motor directo mmap para nodos. Cross-builds
 # desde Windows necesitan el vendor-patch de lmdb-master-sys (abajo) + el
 # wrapper tools/cc-arm.py para ARMv7 (ver README del repo).
@@ -65,6 +72,10 @@ flota = ["dep:lumen-flota"]
 # en el binario) y el nodo musl estático no puede cargar el ICD del driver.
 # `$DEVICE("sys:has","gpu:info")` devuelve 0 si el build no la trae.
 gpu = ["dep:wgpu", "dep:pollster"]
+# Embeddings ONNX ($DEVICE("vec:*")). Opt-in y SOLO nativo: onnxruntime no
+# compila para wasm32 ni para el nodo musl estatico. `$DEVICE("sys:has",
+# "vec:embed")` devuelve 0 si el build no la trae.
+embed = ["dep:ort", "dep:tokenizers"]
 
 # Vendor-patch (19-sep-2026): lmdb-master-sys 0.2.6 tiene un bug de build script
 # (#[cfg(target_os = "windows")] evalúa el HOST) que rompe cross-builds

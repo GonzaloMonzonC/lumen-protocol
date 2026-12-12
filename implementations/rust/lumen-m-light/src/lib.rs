@@ -46,6 +46,8 @@ pub mod ddp;
 pub mod hw;
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
 pub mod gpu;
+#[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+pub mod embed;
 
 /// Audio, imagen y camara por $DEVICE("audio:*"|"img:*"|"cam:*") — DISENO-4.
 #[cfg(not(target_arch = "wasm32"))]

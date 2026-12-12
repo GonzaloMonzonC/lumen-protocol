@@ -1733,6 +1733,16 @@ pub const DEVICE_CATALOG: &[&str] = &[
     "gpu:download",
     #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
     "gpu:release",
+    // Embeddings ONNX (embed.rs — feature "embed"). El RAG del motor es léxico:
+    // medido 14,3% con preguntas parafraseadas a k=5. Esto aporta el vector.
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    "vec:info",
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    "vec:embed",
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    "vec:cos",
+    #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+    "vec:stats",
 ];
 
 
@@ -5944,6 +5954,16 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             // a la fase en CPU es parte del contrato, no un error.
             #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
             "gpu" => crate::gpu::call(&mut self.gpu, action, &args),
+            // ── Embeddings ONNX (12-dic-2026, feature "embed") ───────────────
+            //   $DEVICE("vec:info")           -> "1;modelo=…;dim=384;carga_ms=…"
+            //   $DEVICE("vec:embed", texto)   -> array JSON [f32…] normalizado L2
+            //   $DEVICE("vec:cos", v1, v2)    -> "0.8734"
+            //   $DEVICE("vec:stats")          -> llamadas, mediana, p95
+            //
+            // Sin modelo en disco responde "0;reason=…" y la rutina M sigue por
+            // su camino léxico: la ausencia de embeddings no puede romper el RAG.
+            #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
+            "vec" => crate::embed::call(action, &args),
             "sys" => {
                 // ── F6 (14-sep-2026): $DEVICE("sys:top") — top del nodo (proceso/sistema) ──
                 // Devuelve "k=v;k=v;…" con lo disponible: pid, uptime_s, rss_kb, hwm_kb,
