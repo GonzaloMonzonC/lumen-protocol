@@ -33,6 +33,11 @@ libloading = { version = "0.8", optional = true }
 # desde Windows necesitan el vendor-patch de lmdb-master-sys (abajo) + el
 # wrapper tools/cc-arm.py para ARMv7 (ver README del repo).
 heed = { version = "0.22", optional = true, default-features = false }
+# Device `gpu:*` (feature "gpu") — cómputo por fases en GPU desde Rust headless
+# (DX12/Vulkan/GL). Solo nativo: en wasm la GPU se usa por WebGPU del host.
+# Medido en este equipo (R7 GCN3, 11-dic-2026): 1M agentes x 20 horas en 55 ms.
+wgpu = { version = "31", optional = true, default-features = false, features = ["dx12", "vulkan", "gles", "wgsl"] }
+pollster = { version = "1", optional = true }
 
 [features]
 default = ["sqlite", "minreq", "dll", "flota"]
@@ -56,12 +61,22 @@ wasm = ["wasm-bindgen", "wasm-bindgen-futures", "js-sys"]
 # ON por defecto en los nodos. OFF en WASM: lumen-flota arrastra el crate raíz
 # `lumen` (socket2/UDP) y ml-dsa, que no compilan para wasm32-unknown-unknown.
 flota = ["dep:lumen-flota"]
+# GPU por fases ($DEVICE("gpu:*")). Opt-in y SOLO nativo: arrastra wgpu (~+9 MB
+# en el binario) y el nodo musl estático no puede cargar el ICD del driver.
+# `$DEVICE("sys:has","gpu:info")` devuelve 0 si el build no la trae.
+gpu = ["dep:wgpu", "dep:pollster"]
 
 # Vendor-patch (19-sep-2026): lmdb-master-sys 0.2.6 tiene un bug de build script
 # (#[cfg(target_os = "windows")] evalúa el HOST) que rompe cross-builds
 # Windows→Linux. Fix en vendor/lmdb-master-sys/build.rs (gate por CARGO_CFG_TARGET_OS).
 # Nota: los builds que consuman esta crate (p.ej. mvm-nas) deben replicar este
 # [patch.crates-io] en su Cargo.toml raíz.
+# Bench del device GPU: sin la feature `gpu` el módulo no existe, así que el
+# ejemplo no debe compilarse por defecto.
+[[example]]
+name = "gpu_bench"
+required-features = ["gpu"]
+
 [patch.crates-io]
 lmdb-master-sys = { path = "vendor/lmdb-master-sys" }
 
