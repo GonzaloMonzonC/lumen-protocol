@@ -15,13 +15,36 @@
 //! abortar con MDEV. El `Err` se reserva para uso incorrecto (JSON inválido,
 //! op desconocida), que sí es un bug de la rutina.
 //!
+//! ## De quién es el estado (12-dic-2026)
+//!
+//! El `wgpu::Device` es caro y del PROCESO: medido **733 ms** en frío (i7-10510U,
+//! UHD por Vulkan) y ~0 ms después. El buffer residente es barato y es de QUIEN
+//! simula. Por eso van separados: `GpuCore` en un `OnceLock` (con el fallo
+//! cacheado, para que un nodo sin GPU no pague la enumeración en cada `info`), y
+//! el `GpuSlot` DENTRO del `MemoryHost`, al lado de `values` y del pool LLM.
+//!
+//! Esto no es cosmética. Con el estado en un `static` global, dos hosts se
+//! pisaban el buffer: la suite de tests, al correr en paralelo, descargaba los
+//! datos del test vecino (ver `m_usa_la_gpu_y_el_resultado_coincide_con_la_cuenta_en_m`).
+//! En el nodo, `serve.rs` comparte UN `Arc<Mutex<MemoryHost>>` entre todos los
+//! hilos, así que "un nodo, una simulación" sigue siendo cierto; pero cada
+//! sesión `ffi` (que sí tiene host propio) ahora tiene su propio estado.
+//!
+//! ## Límites que se quedan
+//!
+//! `stencil` es una difusión **in-place**: lee vecinos que otra invocación puede
+//! estar escribiendo, así que el resultado depende del orden de planificación y
+//! NO es determinista (para feromona o calor de un visor da igual; para nada que
+//! se compare bit a bit, no). `needs_step` sí es determinista: cada invocación
+//! toca solo su propio agente.
+//!
 //! Dos cosas que este módulo NO hace, a propósito:
 //!  - no interpreta M en kernels (ramas + subkeys string = divergencia de warps);
 //!  - no da el mismo bit que el intérprete: la MVM calcula en f64 y GCN3 en f32.
 //!    El test `needs_step_coincide_con_cpu` mide la tolerancia real; habilitar
 //!    un camino rápido exige ese test en verde con la ε acordada.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use crate::value::Value;
 
@@ -78,7 +101,8 @@ fn stencil(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 "#;
 
-struct GpuState {
+/// Todo lo caro y compartido: un device por PROCESO, inicializado una vez.
+struct GpuCore {
     /// El `Instance` debe vivir más que los buffers creados con él.
     _instance: wgpu::Instance,
     device: wgpu::Device,
@@ -86,16 +110,40 @@ struct GpuState {
     bgl: wgpu::BindGroupLayout,
     pipe_needs: wgpu::ComputePipeline,
     pipe_stencil: wgpu::ComputePipeline,
-    params: wgpu::Buffer,
-    /// (buffer residente, nº de floats)
-    data: Option<(wgpu::Buffer, usize)>,
     info: String,
 }
 
-static STATE: OnceLock<Mutex<Option<GpuState>>> = OnceLock::new();
+/// Estado RESIDENTE del device: uno por HOST, o sea uno por simulación.
+/// Vive en el `MemoryHost`, junto a `values` y al pool LLM — la misma regla
+/// que el resto del motor: el estado es de quien ejecuta, no del proceso.
+#[derive(Default)]
+pub struct GpuSlot {
+    /// (buffer residente, nº de floats)
+    data: Option<(wgpu::Buffer, usize)>,
+    /// Uniforms del dispatch (n, iters, dt, pad). TAMBIÉN es del host: si fuera
+    /// del proceso, dos hosts que ejecuten a la vez escribirían los parámetros
+    /// del otro y el dispatch leería un `n` ajeno (visto: `stencil` de 16×16
+    /// leyendo la `n` de un `needs_step` de 2.000 agentes).
+    params: Option<wgpu::Buffer>,
+}
 
-fn slot() -> &'static Mutex<Option<GpuState>> {
-    STATE.get_or_init(|| Mutex::new(None))
+impl GpuSlot {
+    pub fn resident_floats(&self) -> usize {
+        self.data.as_ref().map_or(0, |(_, n)| *n)
+    }
+}
+
+static CORE: OnceLock<Result<GpuCore, String>> = OnceLock::new();
+
+/// Inicializa UNA vez y **cachea también el fallo**. Sin esto, un nodo sin GPU
+/// pagaba la enumeración de adapters en cada `gpu:info` (733 ms medidos), justo
+/// la llamada que el módulo vende como «barata y sin efectos»: una rutina que
+/// sondea la GPU dentro de un bucle pagaría ese peaje por iteración.
+fn core() -> Result<&'static GpuCore, String> {
+    match CORE.get_or_init(init) {
+        Ok(c) => Ok(c),
+        Err(e) => Err(e.clone()),
+    }
 }
 
 fn backends() -> wgpu::Backends {
@@ -111,7 +159,7 @@ fn backends() -> wgpu::Backends {
     }
 }
 
-fn init() -> Result<GpuState, String> {
+fn init() -> Result<GpuCore, String> {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = backends();
     let want = desc.backends;
@@ -194,13 +242,6 @@ fn init() -> Result<GpuState, String> {
     let pipe_needs = mk("needs_step");
     let pipe_stencil = mk("stencil");
 
-    let params = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("lumen-gpu-params"),
-        size: 16,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
     let backend = match ai.backend {
         wgpu::Backend::Vulkan => "vulkan",
         wgpu::Backend::Dx12 => "dx12",
@@ -215,48 +256,41 @@ fn init() -> Result<GpuState, String> {
         max_buffer / (1024 * 1024),
     );
 
-    Ok(GpuState {
+    Ok(GpuCore {
         _instance: instance,
         device,
         queue,
         bgl,
         pipe_needs,
         pipe_stencil,
-        params,
-        data: None,
         info,
     })
 }
 
-fn with_state<F: FnOnce(&mut GpuState) -> Result<String, String>>(f: F) -> String {
-    let mut guard = match slot().lock() {
-        Ok(g) => g,
-        Err(_) => return "0;reason=mutex envenenado".to_string(),
+/// Envuelve una operación que necesita el device: resuelve el `GpuCore` (o el
+/// motivo del fallo, ya cacheado) y se lo pasa al closure. NO toca el buffer:
+/// el residente es del host y va y viene por parámetro explícito.
+fn with_core<F: FnOnce(&'static GpuCore) -> Result<String, String>>(f: F) -> String {
+    let c = match core() {
+        Ok(c) => c,
+        Err(e) => return format!("0;reason={e}"),
     };
-    if guard.is_none() {
-        match init() {
-            Ok(s) => *guard = Some(s),
-            Err(e) => return format!("0;reason={e}"),
-        }
-    }
-    match f(guard.as_mut().expect("init dejo el estado")) {
+    match f(c) {
         Ok(s) => s,
         Err(e) => format!("0;reason={e}"),
     }
 }
 
 /// `$DEVICE("gpu:info")` — qué hay y qué se puede pedir. Barato y sin efectos:
-/// es lo que una rutina consulta antes de elegir camino.
-pub fn info() -> String {
-    with_state(|s| {
-        let resident = s.data.as_ref().map_or(0, |(_, n)| *n);
-        Ok(format!("1;{};resident_floats={resident}", s.info))
-    })
+/// es lo que una rutina consulta antes de elegir camino. En frío paga el init
+/// (733 ms medidos); después son ~0 ms, también cuando falla.
+pub fn info(slot: &GpuSlot) -> String {
+    with_core(|c| Ok(format!("1;{};resident_floats={}", c.info, slot.resident_floats())))
 }
 
 /// `$DEVICE("gpu:upload", json)` — array JSON de números → buffer residente.
-/// Sustituye el estado anterior (no hay multi-buffer: un nodo, una simulación).
-pub fn upload(json: &str) -> Result<String, String> {
+/// Sustituye el estado anterior de ESE host: cada host tiene el suyo.
+pub fn upload(slot: &mut GpuSlot, json: &str) -> Result<String, String> {
     let parsed: serde_json::Value =
         serde_json::from_str(json).map_err(|e| format!("upload: JSON invalido: {e}"))?;
     let arr = parsed
@@ -266,22 +300,22 @@ pub fn upload(json: &str) -> Result<String, String> {
         return Err("upload: array vacio".to_string());
     }
     let values: Vec<f32> = arr.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect();
-    Ok(upload_f32(&values))
+    Ok(upload_f32(slot, &values))
 }
 
 /// Igual que `upload` pero sin pasar por JSON: lo usa el propio `upload` y sirve
 /// para medir la transferencia sin el coste de parsear (que en 10^6 agentes son
 /// ~80 MB de texto y domina el tiempo si se confunden las dos cosas).
-pub fn upload_f32(values: &[f32]) -> String {
+pub fn upload_f32(slot: &mut GpuSlot, values: &[f32]) -> String {
     if values.is_empty() {
         return "0;reason=array vacio".to_string();
     }
-    with_state(|s| {
+    with_core(|c| {
         let bytes = (values.len() * 4) as u64;
-        let fits = s.data.as_ref().is_some_and(|(b, _)| b.size() >= bytes);
+        let fits = slot.data.as_ref().is_some_and(|(b, _)| b.size() >= bytes);
         if !fits {
-            s.data = Some((
-                s.device.create_buffer(&wgpu::BufferDescriptor {
+            slot.data = Some((
+                c.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("lumen-gpu-state"),
                     size: bytes,
                     usage: wgpu::BufferUsages::STORAGE
@@ -292,8 +326,8 @@ pub fn upload_f32(values: &[f32]) -> String {
                 values.len(),
             ));
         }
-        let (buf, len) = s.data.as_mut().expect("recien creado");
-        s.queue.write_buffer(buf, 0, as_bytes(values));
+        let (buf, len) = slot.data.as_mut().expect("recien creado");
+        c.queue.write_buffer(buf, 0, as_bytes(values));
         *len = values.len();
         Ok(format!("1;floats={}", values.len()))
     })
@@ -301,11 +335,11 @@ pub fn upload_f32(values: &[f32]) -> String {
 
 /// `$DEVICE("gpu:run", op, [iters], [dt])` — un dispatch. Hace `poll` para que
 /// un fallo del device salga aquí y no en el `download` de la fase siguiente.
-pub fn run(op: &str, iters: u32, dt: f32) -> String {
-    with_state(|s| {
-        let Some((buf, floats)) = s.data.clone() else {
-            return Err("run: no hay estado subido (gpu:upload primero)".to_string());
-        };
+pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
+    let Some((buf, floats)) = slot.data.clone() else {
+        return "0;reason=run: no hay estado subido (gpu:upload primero)".to_string();
+    };
+    with_core(|c| {
         let (pipeline, n, gx, gy) = match op {
             "needs_step" => {
                 if floats % STRIDE != 0 {
@@ -314,7 +348,7 @@ pub fn run(op: &str, iters: u32, dt: f32) -> String {
                     ));
                 }
                 let n = (floats / STRIDE) as u32;
-                (&s.pipe_needs, n, n.div_ceil(64), 1u32)
+                (&c.pipe_needs, n, n.div_ceil(64), 1u32)
             }
             "stencil" => {
                 let side = (floats as f64).sqrt().round() as u32;
@@ -324,21 +358,30 @@ pub fn run(op: &str, iters: u32, dt: f32) -> String {
                     ));
                 }
                 let g = side.div_ceil(16);
-                (&s.pipe_stencil, side, g, g)
+                (&c.pipe_stencil, side, g, g)
             }
             other => return Err(format!("run: op desconocida '{other}'")),
         };
 
         let pu: [u32; 4] = [n, iters, dt.to_bits(), 0];
-        s.queue.write_buffer(&s.params, 0, as_bytes_u32(&pu));
+        if slot.params.is_none() {
+            slot.params = Some(c.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("lumen-gpu-params"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
+        let params = slot.params.as_ref().expect("recien creado");
+        c.queue.write_buffer(params, 0, as_bytes_u32(&pu));
 
-        let bind = s.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind = c.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("lumen-gpu-bg"),
-            layout: &s.bgl,
+            layout: &c.bgl,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: s.params.as_entire_binding(),
+                    resource: params.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -347,7 +390,7 @@ pub fn run(op: &str, iters: u32, dt: f32) -> String {
             ],
         });
 
-        let mut enc = s
+        let mut enc = c
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("lumen-gpu-enc"),
@@ -361,8 +404,8 @@ pub fn run(op: &str, iters: u32, dt: f32) -> String {
             cp.set_bind_group(0, &bind, &[]);
             cp.dispatch_workgroups(gx, gy, 1);
         }
-        s.queue.submit([enc.finish()]);
-        if let Err(e) = s.device.poll(wgpu::PollType::wait_indefinitely()) {
+        c.queue.submit([enc.finish()]);
+        if let Err(e) = c.device.poll(wgpu::PollType::wait_indefinitely()) {
             return Err(format!("run: el device fallo: {e:?}"));
         }
         Ok(format!("1;op={op};n={n};iters={iters}"))
@@ -374,31 +417,31 @@ pub fn run(op: &str, iters: u32, dt: f32) -> String {
 /// valor M. Para uso real, volcar a fichero o escribir por lotes a la PDB
 /// (pendiente: `gpu:save <path>`); aquí el corte evita que una rutina se coma
 /// la memoria sin avisar.
-pub fn download(max: usize) -> String {
-    with_state(|s| {
-        let Some((buf, floats)) = s.data.clone() else {
-            return Err("download: no hay estado".to_string());
-        };
+pub fn download(slot: &GpuSlot, max: usize) -> String {
+    let Some((buf, floats)) = slot.data.clone() else {
+        return "0;reason=download: no hay estado".to_string();
+    };
+    with_core(|c| {
         let n = floats.min(max.max(1));
         let out_bytes = (n * 4) as u64;
 
-        let staging = s.device.create_buffer(&wgpu::BufferDescriptor {
+        let staging = c.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("lumen-gpu-staging"),
             size: out_bytes,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mut enc = s
+        let mut enc = c
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         enc.copy_buffer_to_buffer(&buf, 0, &staging, 0, out_bytes);
-        s.queue.submit([enc.finish()]);
+        c.queue.submit([enc.finish()]);
 
         let (tx, rx) = std::sync::mpsc::channel();
         staging.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        if let Err(e) = s.device.poll(wgpu::PollType::wait_indefinitely()) {
+        if let Err(e) = c.device.poll(wgpu::PollType::wait_indefinitely()) {
             return Err(format!("download: el device fallo: {e:?}"));
         }
         let _ = rx.recv();
@@ -416,23 +459,21 @@ pub fn download(max: usize) -> String {
     })
 }
 
-/// `$DEVICE("gpu:release")` — suelta el buffer residente (el device se queda
-/// caliente: recrear los pipelines cuesta cientos de ms).
-pub fn release() -> String {
-    with_state(|s| {
-        let had = s.data.take().map_or(0, |(_, n)| n);
-        Ok(format!("1;liberados={had}"))
-    })
+/// `$DEVICE("gpu:release")` — suelta el buffer residente de ESTE host (el device
+/// se queda caliente: recrear los pipelines cuesta cientos de ms).
+pub fn release(slot: &mut GpuSlot) -> String {
+    let had = slot.data.take().map_or(0, |(_, n)| n);
+    format!("1;liberados={had}")
 }
 
 /// Punto de entrada único desde `host.rs::device_call`. Devuelve el string que
 /// verá M; el error de uso (JSON inválido, op desconocida) se propaga como `Err`
 /// para que salga como MDEV, que es un bug de la rutina y no falta de hardware.
-pub fn call(action: &str, args: &[Value]) -> Result<Value, String> {
+pub fn call(slot: &mut GpuSlot, action: &str, args: &[Value]) -> Result<Value, String> {
     let a0 = args.first().map(|v| v.as_string()).unwrap_or_default();
     let out = match action {
-        "info" => info(),
-        "upload" => upload(&a0)?,
+        "info" => info(slot),
+        "upload" => upload(slot, &a0)?,
         "run" => {
             let iters = args
                 .get(1)
@@ -442,16 +483,16 @@ pub fn call(action: &str, args: &[Value]) -> Result<Value, String> {
                 .get(2)
                 .map(|v| v.as_string().trim().parse::<f32>().unwrap_or(1.0))
                 .unwrap_or(1.0);
-            run(a0.trim(), iters.max(1), dt)
+            run(slot, a0.trim(), iters.max(1), dt)
         }
         "download" => {
             let max = args
                 .first()
                 .map(|v| v.as_string().trim().parse::<usize>().unwrap_or(4096))
                 .unwrap_or(4096);
-            download(max)
+            download(slot, max)
         }
-        "release" => release(),
+        "release" => release(slot),
         other => return Err(format!("gpu: accion desconocida '{other}'")),
     };
     Ok(Value::String(out))
@@ -495,7 +536,7 @@ mod tests {
 
     #[test]
     fn info_responde_y_dice_si_hay_gpu() {
-        let s = info();
+        let s = info(&GpuSlot::default());
         println!("gpu:info -> {s}");
         assert!(s.starts_with("1;") || s.starts_with("0;"), "formato: {s}");
     }
@@ -506,19 +547,20 @@ mod tests {
         let iters = 5u32;
         let dt = 1.0f32;
         let inicio = estado_inicial(agentes);
+        let mut slot = GpuSlot::default();
 
         let json = serde_json::to_string(&inicio).unwrap();
-        if let Err(e) = upload(&json) {
+        if let Err(e) = upload(&mut slot, &json) {
             panic!("upload fallo: {e}");
         }
-        let r = run("needs_step", iters, dt);
+        let r = run(&mut slot, "needs_step", iters, dt);
         if r.starts_with("0;") {
             // Sin GPU no es un fallo del test: es el caso degradado previsto y
             // es justo lo que la rutina M tiene que saber manejar.
             eprintln!("skip: sin adapter de GPU ({r})");
             return;
         }
-        let out = download(inicio.len());
+        let out = download(&slot, inicio.len());
         let gpu: Vec<f32> = serde_json::from_str::<Vec<f64>>(&out)
             .expect("download devolvio JSON")
             .into_iter()
@@ -542,7 +584,63 @@ mod tests {
 
     #[test]
     fn upload_invalido_es_error_de_uso_no_de_hardware() {
-        assert!(upload("no es json").is_err());
-        assert!(upload("{}").is_err());
+        assert!(upload(&mut GpuSlot::default(), "no es json").is_err());
+        assert!(upload(&mut GpuSlot::default(), "{}").is_err());
+    }
+
+    /// El fallo que traía el PR: con el estado en un `static`, dos hosts se
+    /// pisaban el buffer y la suite en paralelo descargaba los datos del test
+    /// vecino. Con el estado en el host, B no puede ver lo que subió A.
+    #[test]
+    fn dos_slots_no_comparten_estado() {
+        let mut a = GpuSlot::default();
+        let up = upload_f32(&mut a, &estado_inicial(4));
+        if up.starts_with("0;") {
+            eprintln!("skip: sin adapter de GPU ({up})");
+            return;
+        }
+        let b = GpuSlot::default();
+        let d = download(&b, 8);
+        assert!(
+            d.starts_with("0;"),
+            "el host B vio el estado del host A (sigue siendo global): {d}"
+        );
+        assert_eq!(b.resident_floats(), 0);
+        // Y `release` es del host, no del proceso: A conserva lo suyo.
+        let mut b2 = GpuSlot::default();
+        assert!(release(&mut b2).contains("liberados=0"));
+        assert_eq!(a.resident_floats(), 4 * STRIDE);
+    }
+
+    /// `stencil` se anuncia en `gpu:info` (ops=needs_step,stencil) y no tenía ni
+    /// un test. Es difusión in-place, así que no se puede pedir un valor exacto:
+    /// lo que sí se puede exigir es que corra y que sea conservativa (la media
+    /// ponderada suma 1.0, así que nada se sale del rango de entrada).
+    #[test]
+    fn stencil_corre_y_es_conservativo() {
+        let lado = 16usize;
+        let mut vals = vec![0.0f32; lado * lado];
+        vals[lado * lado / 2] = 100.0;
+        let mut slot = GpuSlot::default();
+        let up = upload_f32(&mut slot, &vals);
+        if up.starts_with("0;") {
+            eprintln!("skip: sin adapter de GPU ({up})");
+            return;
+        }
+        let r = run(&mut slot, "stencil", 3, 1.0);
+        assert!(r.starts_with("1;op=stencil"), "{r}");
+        let out = download(&slot, lado * lado);
+        let v: Vec<f64> = serde_json::from_str(&out).expect("download devolvio JSON");
+        assert_eq!(v.len(), lado * lado);
+        let max = v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let min = v.iter().cloned().fold(f64::INFINITY, f64::min);
+        assert!(
+            min >= -1e-6 && max <= 100.0 + 1e-6,
+            "stencil no es conservativo: min={min} max={max}"
+        );
+        assert!(
+            v[lado * lado / 2] < 100.0,
+            "el pico no se difundio: el kernel no esta ejecutando el bucle"
+        );
     }
 }

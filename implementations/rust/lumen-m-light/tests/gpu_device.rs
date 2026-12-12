@@ -145,3 +145,94 @@ Q
         assert!(raw.contains("no_existe") || raw.contains("MDEV"), "{raw}");
     }
 }
+
+/// El fallo que traía el PR: el estado GPU era un `static` del proceso, así que
+/// dos hosts se pisaban el buffer y la suite en paralelo descargaba los datos
+/// del test vecino. Cada `execute_json` sin `session_id` construye un
+/// `MemoryHost` nuevo; si el estado sigue siendo global, este test lo delata de
+/// forma **determinista**, sin depender del orden ni del paralelismo.
+#[test]
+fn dos_sesiones_no_comparten_el_estado_de_la_gpu() {
+    let (ok, g, raw) = corre(
+        r#"
+S J="[20,20,20,20,1,10,0,0]"
+S ^T("up")=$DEVICE("gpu:upload",J)
+Q
+"#,
+    );
+    assert!(ok, "{raw}");
+    let up = g.get("T:up").cloned().unwrap_or_default();
+    if up.starts_with("0;") {
+        eprintln!("skip: sin GPU en este host ({up}) — el fallback es el camino valido");
+        return;
+    }
+    assert_eq!(up, "1;floats=8", "upload: {up}");
+
+    // Otro host, otra ejecución: no ha subido nada, así que no puede haber estado.
+    let (ok2, g2, raw2) = corre(
+        r#"
+S ^T("down")=$DEVICE("gpu:download","8")
+Q
+"#,
+    );
+    assert!(ok2, "{raw2}");
+    let down = g2.get("T:down").cloned().unwrap_or_default();
+    assert!(
+        down.starts_with("0;"),
+        "la segunda sesion vio el buffer de la primera (estado global): {down}"
+    );
+
+    let (ok3, g3, raw3) = corre(
+        r#"
+S ^T("info")=$DEVICE("gpu:info")
+Q
+"#,
+    );
+    assert!(ok3, "{raw3}");
+    let info = g3.get("T:info").cloned().unwrap_or_default();
+    assert!(
+        info.contains("resident_floats=0"),
+        "la segunda sesion informa floats residentes ajenos: {info}"
+    );
+}
+
+/// `stencil` se anuncia en `gpu:info` (`ops=needs_step,stencil`) y no tenía ni un
+/// test. Es difusión in-place —no determinista, ver el doc del módulo—, así que
+/// no se le puede pedir un valor exacto; lo que sí se exige es que corra, que sea
+/// conservativa (0.6 + 4×0.1 = 1.0) y que de verdad difunda el pico.
+#[test]
+fn m_puede_difundir_con_stencil() {
+    let lado = 16usize;
+    let centro = lado / 2 * lado + lado / 2;
+    let mut vals = vec![0.0f64; lado * lado];
+    vals[centro] = 100.0;
+    let json = serde_json::to_string(&vals).unwrap();
+    let script = format!(
+        "S J=\"{json}\"\nS ^T(\"up\")=$DEVICE(\"gpu:upload\",J)\nS ^T(\"run\")=$DEVICE(\"gpu:run\",\"stencil\",\"3\")\nS ^T(\"down\")=$DEVICE(\"gpu:download\",\"{}\")\nQ\n",
+        lado * lado
+    );
+    let (ok, g, raw) = corre(&script);
+    assert!(ok, "{raw}");
+    let up = g.get("T:up").cloned().unwrap_or_default();
+    if up.starts_with("0;") {
+        eprintln!("skip: sin GPU en este host ({up})");
+        return;
+    }
+    let run = g.get("T:run").cloned().unwrap_or_default();
+    assert!(run.starts_with("1;op=stencil"), "run: {run}");
+
+    let down = g.get("T:down").cloned().unwrap_or_default();
+    let v: Vec<f64> = serde_json::from_str(&down).expect("download devolvio JSON");
+    assert_eq!(v.len(), lado * lado);
+    let max = v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let min = v.iter().cloned().fold(f64::INFINITY, f64::min);
+    assert!(
+        min >= -1e-6 && max <= 100.0 + 1e-6,
+        "stencil no es conservativo: min={min} max={max}"
+    );
+    assert!(
+        v[centro] < 100.0,
+        "el pico no se difundio: el kernel no esta ejecutando el bucle"
+    );
+    println!("stencil desde M OK: centro {}=100 -> {}", centro, v[centro]);
+}

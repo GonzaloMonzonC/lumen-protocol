@@ -1765,6 +1765,12 @@ pub struct MemoryHost {
     /// Caché acotada de namespaces montados como referencia DDP (F2c).
     /// NO se persiste en SQLite: memoria pura, evictable (FIFO por chunks).
     remote_cache: std::sync::Mutex<RemoteCache>,
+    /// Estado RESIDENTE del device `gpu:*` (feature "gpu"). Uno por HOST, o sea
+    /// por simulación: el `wgpu::Device` es caro y del proceso (`gpu::CORE`),
+    /// pero el buffer es barato y es de quien ejecuta — la misma regla que
+    /// `values` y el pool LLM. Antes era un `static` y dos hosts se pisaban.
+    #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+    pub gpu: crate::gpu::GpuSlot,
 }
 
 impl Default for MemoryHost {
@@ -1785,6 +1791,8 @@ impl Default for MemoryHost {
             lmdb: None,
             smith_registry: Arc::new(global_smith_registry().clone()),
             remote_cache: std::sync::Mutex::new(RemoteCache::default()),
+            #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+            gpu: crate::gpu::GpuSlot::default(),
         }
     }
 }
@@ -1865,6 +1873,8 @@ impl MemoryHost {
             lmdb: None,
             smith_registry: Arc::new(global_smith_registry().clone()),
             remote_cache: std::sync::Mutex::new(RemoteCache::default()),
+            #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+            gpu: crate::gpu::GpuSlot::default(),
         })
     }
 
@@ -1915,6 +1925,8 @@ impl MemoryHost {
             lmdb: Some(store),
             smith_registry: Arc::new(global_smith_registry().clone()),
             remote_cache: std::sync::Mutex::new(RemoteCache::default()),
+            #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+            gpu: crate::gpu::GpuSlot::default(),
         }
     }
 
@@ -1940,6 +1952,8 @@ impl MemoryHost {
             lmdb: Some(store),
             smith_registry: Arc::new(global_smith_registry().clone()),
             remote_cache: std::sync::Mutex::new(RemoteCache::default()),
+            #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+            gpu: crate::gpu::GpuSlot::default(),
         }
     }
 
@@ -5929,7 +5943,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             // verdad. Sin adapter devuelve "0;reason=…", nunca Err: el fallback
             // a la fase en CPU es parte del contrato, no un error.
             #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
-            "gpu" => crate::gpu::call(action, &args),
+            "gpu" => crate::gpu::call(&mut self.gpu, action, &args),
             "sys" => {
                 // ── F6 (14-sep-2026): $DEVICE("sys:top") — top del nodo (proceso/sistema) ──
                 // Devuelve "k=v;k=v;…" con lo disponible: pid, uptime_s, rss_kb, hwm_kb,
@@ -7805,6 +7819,11 @@ impl Clone for MemoryHost {
             lmdb: self.lmdb.clone(), // comparte env LMDB (mismo proceso)
             smith_registry: self.smith_registry.clone(),
             remote_cache: std::sync::Mutex::new(RemoteCache::default()), // caché no se clona
+            // El buffer residente de GPU tampoco: `wgpu::Buffer` no se clona y
+            // un clon es un host NUEVO. Quien clone para un snapshot se queda
+            // sin estado GPU, que es lo honesto (y se puede volver a subir).
+            #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+            gpu: crate::gpu::GpuSlot::default(),
         }
     }
 }
@@ -8306,6 +8325,8 @@ impl MemoryHost {
             lmdb: None,
             smith_registry: Arc::new(global_smith_registry().clone()),
             remote_cache: std::sync::Mutex::new(RemoteCache::default()),
+            #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+            gpu: crate::gpu::GpuSlot::default(),
         })
     }
 }

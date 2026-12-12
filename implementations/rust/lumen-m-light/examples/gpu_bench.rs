@@ -106,7 +106,8 @@ fn main() {
     let iters: u32 = 20;
 
     if !solo_mvm {
-        let info = lumen_mlight::gpu::info();
+        let mut slot = lumen_mlight::gpu::GpuSlot::default();
+        let info = lumen_mlight::gpu::info(&slot);
         let sin_gpu = info.starts_with("0;");
         println!("# fase needs_step · SoA {STRIDE} floats/agente · iters={iters} · backend={backend}");
         println!("# gpu:info -> {info}");
@@ -123,24 +124,24 @@ fn main() {
 
             if !sin_gpu {
                 // warm-up: primera ejecución paga pipeline + clocks
-                let _ = lumen_mlight::gpu::upload_f32(&v[..8_000.min(v.len())]);
-                let _ = lumen_mlight::gpu::run("needs_step", 1, 1.0);
+                let _ = lumen_mlight::gpu::upload_f32(&mut slot, &v[..8_000.min(v.len())]);
+                let _ = lumen_mlight::gpu::run(&mut slot, "needs_step", 1, 1.0);
 
                 json_ms = min_ms(|| {
                     let p: Vec<f64> = serde_json::from_str(&json).unwrap();
                     std::hint::black_box(p);
                 });
                 up_ms = min_ms(|| {
-                    std::hint::black_box(lumen_mlight::gpu::upload_f32(&v));
+                    std::hint::black_box(lumen_mlight::gpu::upload_f32(&mut slot, &v));
                 });
                 gpu_ms = min_ms(|| {
-                    let r = lumen_mlight::gpu::run("needs_step", iters, 1.0);
+                    let r = lumen_mlight::gpu::run(&mut slot, "needs_step", iters, 1.0);
                     if !r.starts_with("1;") {
                         eprintln!("# n={n}: run -> {r}");
                     }
                 });
                 down_ms = min_ms(|| {
-                    std::hint::black_box(lumen_mlight::gpu::download(n.min(4096) * STRIDE));
+                    std::hint::black_box(lumen_mlight::gpu::download(&slot, n.min(4096) * STRIDE));
                 });
             }
 
