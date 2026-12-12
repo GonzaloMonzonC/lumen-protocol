@@ -4747,18 +4747,24 @@ mod for_split_tests {
 
     /// Reproducción del bug ECOS·SIM: tick de colisión con respuesta LLM
     /// "1^competir" → MUNDEF al pasar por la cadena IF/ELSE del $F.
-    #[test]
     /// Regresión 2026-08-28: ELSE con body inline \x01 tras yield LLM.
     /// `E I cond D` con cuerpo compilado con separador \x01: exec_else
     /// recompilaba el argumento con \x01 crudo → MUNDEF "undefined variable:
     /// cand\x01..." al resolver una colisión con respuesta "competir".
     /// El fix reemplaza \x01 por \n antes de exec_inline.
+    ///
+    /// El fixture está versionado en `tests/fixtures/sim_visor_tick.m` y se
+    /// resuelve con `CARGO_MANIFEST_DIR`: antes leía una ruta absoluta de la
+    /// máquina del autor, así que en cualquier otro nodo la suite fallaba con
+    /// `NotFound` (medido: 169 passed / 2 failed en el asus, 171/171 en L13).
     #[test]
     fn else_inline_sep_after_yield() {
-        let source = std::fs::read_to_string(
-            "C:/Users/gonzalo/Documents/GitHub/simulacion-social/experimentos/sim_visor_tick.m",
-        )
-        .unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("sim_visor_tick.m");
+        let source = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("fixture {} ilegible: {e}", path.display()));
         let program = crate::compiler::Compiler::compile(&source).unwrap();
         let mut host = FakeLlmHost::new();
         let results = host.results.clone();
