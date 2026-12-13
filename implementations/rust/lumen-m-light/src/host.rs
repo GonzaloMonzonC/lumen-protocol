@@ -2524,7 +2524,10 @@ fn rag_ventana(
 ///   200 + tag → −26 % tokens pero pierde 2 citas
 ///   240 + tag → −13 %, misma calidad (peor que 220)
 /// 220 es el punto que no cede nada por ningún lado.
-const RAG_TROZO: usize = 220;
+// 13-dic-2026: 220 dejaba fuera los datos (una cifra al final del trozo no llegaba al
+// modelo y contestaba que no lo sabia). 600 da contexto suficiente sin inundar: con
+// k=4 son ~2.400 chars de trozos. Medido con el banco de contenido del voicebot.
+const RAG_TROZO: usize = 600;
 
 fn rag_trozo(txt: &str, q_set: &[String], df: &HashMap<String, u32>, total: f64) -> String {
     match rag_tag(txt, 160) {
