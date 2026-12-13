@@ -9,6 +9,17 @@
 protocolo, que puede correr en un servidor, en un navegador o en una máquina de los
 años 90, y que usa modelos de lenguaje como redactores, nunca como jueces.**
 
+## Lo que está medido (y lo que no)
+
+Cada cifra con su contexto, porque son cosas distintas y mezclarlas lleva a error:
+
+- **Motor en el navegador (WASM):** una ejecución **tarda 11 ms** con instancia nueva.
+- **Buscador RAG en un nodo:** una consulta **tarda 5,5 ms con índice** y **1.548 ms sin
+  índice**: el índice **acelera 283 veces**.
+- Flota: replicación con hechos firmados, verificada de extremo a extremo.
+- **No medido**: latencia de extremo a extremo con modelos grandes, ni coste por
+  token en producción. Quien lo afirme sin cifras, no lo está midiendo.
+
 ## Las cuatro piezas
 
 | pieza | qué es | dónde vive |
@@ -53,11 +64,3 @@ mismo producen la misma huella, y si no, se detecta.
 | correr el motor en un navegador | [LUMEN WASM](https://lumen-wasm.cadences.app) |
 | levantar un nodo | [Guía del VM API](../operations/guia_vm_api.md) |
 | ver qué está medido y qué no | [Estado real por afirmación](../research/estado-real-por-afirmacion.md) |
-
-## Lo que está medido (y lo que no)
-
-- RAG con índice invertido: **5,5 ms** frente a **1.548 ms** sin índice (283×).
-- Motor en el navegador: **11 ms** por ejecución con instancia nueva.
-- Flota: replicación con hechos firmados, verificada de extremo a extremo.
-- **No medido**: latencia de extremo a extremo con modelos grandes, ni coste por
-  token en producción. Quien lo afirme sin cifras, no lo está midiendo.
