@@ -157,3 +157,8 @@ cargo-target/
 
 # Salidas de smoke test de Poli (artefacto de ejecucion, no fuente — 8-dic-2026)
 implementations/mcp-servers/poli/mvm_smoke_result.json
+
+# Sondas de una tarde (scratch): fuera del repo, para que `git status` diga la verdad.
+# Si una prueba merece quedarse, se convierte en test con rutas relativas.
+implementations/rust/lumen-m-light/_*.py
+implementations/rust/lumen-m-light/_*.js

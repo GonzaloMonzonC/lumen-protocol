@@ -132,10 +132,25 @@ static WASM_USER_PENDING: OnceLock<Mutex<Vec<(u64, String)>>> = OnceLock::new();
 #[cfg(feature = "wasm")]
 static WASM_USER_RESULTS: OnceLock<Mutex<std::collections::HashMap<u64, String>>> = OnceLock::new();
 
+/// Preguntas ya hechas en ESTA ejecucion: pregunta -> id. Sin esto, al reanudar
+/// tras una cesion se re-ejecuta el prologo y la MISMA pregunta abria otro modal,
+/// y otro... (medido 13-dic-2026: «demasiados turnos»). `llm:call` ya lo hacia
+/// (WASM_LLM_SEEN); `user:ask` se quedo sin ello.
+#[cfg(feature = "wasm")]
+static WASM_USER_SEEN: OnceLock<Mutex<std::collections::HashMap<String, u64>>> = OnceLock::new();
+
 #[cfg(feature = "wasm")]
 pub fn wasm_user_fork(prompt: &str) -> u64 {
+    let seen = WASM_USER_SEEN.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    {
+        let g = seen.lock().unwrap();
+        if let Some(id) = g.get(prompt) {
+            return *id;                     // ya se pregunto: mismo id, misma respuesta
+        }
+    }
     let next = WASM_USER_NEXT.get_or_init(|| std::sync::atomic::AtomicU64::new(1));
     let id = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    seen.lock().unwrap().insert(prompt.to_string(), id);
     let p = WASM_USER_PENDING.get_or_init(|| Mutex::new(Vec::new()));
     p.lock().unwrap().push((id, prompt.to_string()));
     id
@@ -203,6 +218,8 @@ pub fn wasm_llm_fork(provider: &str, model: &str, prompt: &str, system: &str) ->
 #[cfg(feature = "wasm")]
 pub fn wasm_llm_reset() {
     WASM_LLM_SEEN.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+        .lock().unwrap().clear();
+    WASM_USER_SEEN.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
         .lock().unwrap().clear();
 }
 
