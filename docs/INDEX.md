@@ -21,7 +21,7 @@
 
 | Folder | Scope | Docs |
 |---|---|---|
-| **[Architecture](architecture/README.md)** | The cognitive substrate: wire, PDB, MVM, specs, evolution and agent use cases. | 20 |
+| **[Architecture](architecture/README.md)** | The cognitive substrate: wire, PDB, MVM, specs, evolution, agent use cases and the voice demo. | 21 |
 | **[Protocol & ledger](protocol/README.md)** | Transport, DDP replication, signed facts, Merkle proofs, split-brain and fleet behaviour. | 27 |
 | **[Security](security/README.md)** | Post-quantum cryptography, TLS identities, fleet defences and platform-specific crypto findings. | 5 |
 | **[Operations](operations/README.md)** | Running the engine: VM API, node procedures, NAS measurements, durability, builds and bug closures. | 21 |

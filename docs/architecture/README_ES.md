@@ -14,6 +14,7 @@
 | [CASOS_USO_AGENTES.md](CASOS_USO_AGENTES.md) | Casos de uso A2A: agentes que comparten Namespaces entre nodos | ES |
 | [COGNITIVE_OS.md](COGNITIVE_OS.md) | LUMEN Cognitive OS — Arquitectura Completa | ES |
 | [COGNITIVE_OS_EN.md](COGNITIVE_OS_EN.md) | LUMEN Cognitive OS — Complete Architecture | EN |
+| [DEMO-DE-VOZ.md](DEMO-DE-VOZ.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
 | [EXTENSIBILIDAD-MVM.md](EXTENSIBILIDAD-MVM.md) | EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1) | ES |
 | [MAP-FULL-DIAGNOSTICO.md](MAP-FULL-DIAGNOSTICO.md) | El "control de flujo" no era control de flujo: era `MDB_MAP_FULL` | ES |
 | [pdb-first-architecture.md](pdb-first-architecture.md) | PDB-First Persistence Architecture | EN |

@@ -21,7 +21,7 @@
 
 | Carpeta | Alcance | Docs |
 |---|---|---|
-| **[Arquitectura](architecture/README_ES.md)** | El sustrato cognitivo: wire, PDB, MVM, especificaciones, evolución y casos de uso de agentes. | 20 |
+| **[Arquitectura](architecture/README_ES.md)** | El sustrato cognitivo: wire, PDB, MVM, especificaciones, evolución, casos de uso de agentes y la demo de voz. | 21 |
 | **[Protocolo y ledger](protocol/README_ES.md)** | Transporte, replicación DDP, hechos firmados, pruebas Merkle, split-brain y comportamiento de flota. | 27 |
 | **[Seguridad](security/README_ES.md)** | Criptografía post-cuántica, identidades TLS, defensas de flota y hallazgos criptográficos por plataforma. | 5 |
 | **[Operaciones](operations/README_ES.md)** | Operar el motor: VM API, procedimientos de nodo, medidas en NAS, durabilidad, builds y cierres de bugs. | 21 |

@@ -107,6 +107,12 @@ escuchar tira del TTS del ecosistema. Pero un bot de voz encima de un chat que t
 existe es adorno. El chat de texto va antes, y la voz es una capa encima, no un proyecto
 paralelo.
 
+> **Implementado el 14-dic-2026**: la capa de voz existe y está medida en
+> [DEMO-DE-VOZ.md](../architecture/DEMO-DE-VOZ.md) — director de voz con pausas reales,
+> diccionario de pronunciación curado, informe determinista y el problema de la rampa de
+> audio documentado. No cambia la decisión de este ADR: la voz lee lo que la rutina M ya
+> decidió.
+
 ## Lo que este ADR NO decide
 
 **Los hilos privados del foro.** «Conversaciones privadas que forman parte de la UI y que
