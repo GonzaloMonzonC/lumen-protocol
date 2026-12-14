@@ -152,6 +152,16 @@ Y un fallo que salió al medirlo: `esDocumentada()` usaba `/rag|document/i` y co
 `sin-documentar` como documentado —el «% con documentación» salía al 100 %—; ahora
 excluye «sin-documentar» y cuenta `rag`/`foco`/`mapa`.
 
+## El núcleo (`demo/voz/core/`)
+
+La lógica de la demo está extraída en `lumen-wasm/demo/voz/core/`: ES modules sin DOM con
+dependencias inyectadas (`almacen`, `memoria`, `cadena`, `motor`, `voz`, `sesion`, y la
+fachada `crearNucleo`). `index.html` solo hace de interfaz (pintar, modal, asistente,
+perfiles) y baja de ~2.394 a ~1.345 líneas. Cada módulo acepta un almacén y un `fetch`
+de mentira, así que el núcleo corre también en Node: `corpus/_t_nucleo.mjs` lo prueba sin
+navegador (23/23). El informe usa la misma forma: determinismo y datos en el JS, y la
+rutina M (`informe.m`) corre en el MVM.
+
 ## Límites conocidos
 
 - **Latencia**: 6-14 s por respuesta en la cadena free; el primer turno tras cargar ha
