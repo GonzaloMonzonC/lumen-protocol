@@ -763,6 +763,154 @@ fn llm_call_sync_json_raw(provider: &str, body: &serde_json::Value) -> Result<se
     { return Err("HTTP client not enabled (minreq feature)".to_string()); }
 }
 
+/// Streaming REAL (SSE) de una llamada OpenAI-compatible: pide `stream:true` al upstream
+/// y llama a `al_trozo` por CADA delta de texto según llega (sin esperar la respuesta
+/// entera). Devuelve al final un JSON con la forma de una respuesta normal
+/// (`choices[0].message.content` = texto completo, `finish_reason`, `usage` si vino) para
+/// que quien llama siga con su contabilidad de siempre.
+/// Si el upstream no contesta 200, devuelve Err ANTES de llamar a `al_trozo`: así quien
+/// llama puede probar el siguiente proveedor sin haber escrito nada al cliente.
+#[cfg(feature = "minreq")]
+pub fn llm_call_stream_json(
+    provider: &str,
+    body: &serde_json::Value,
+    mut al_trozo: impl FnMut(&str),
+) -> Result<serde_json::Value, String> {
+    let url_override = std::env::var(format!("LLM_URL_{}", provider.to_uppercase()))
+        .ok()
+        .filter(|v| !v.trim().is_empty());
+    let url_own;
+    let url: &str = match url_override {
+        Some(u) => {
+            url_own = u;
+            url_own.as_str()
+        }
+        None => match provider.to_lowercase().as_str() {
+            "openrouter" => "https://openrouter.ai/api/v1/chat/completions",
+            "deepseek" => "https://api.deepseek.com/v1/chat/completions",
+            "lingyi" | "zai" | "yi" | "01ai" => "https://api.lingyiwanwu.com/v1/chat/completions",
+            _ => return Err(format!("unknown provider: {provider}")),
+        },
+    };
+    let api_key = match provider.to_lowercase().as_str() {
+        "openrouter" => std::env::var("OPENROUTER_API_KEY").unwrap_or_default(),
+        "deepseek" => std::env::var("DEEPSEEK_API_KEY").unwrap_or_default(),
+        "lingyi" | "zai" | "yi" | "01ai" => std::env::var("LINGYI_API_KEY").unwrap_or_default(),
+        _ => String::new(),
+    };
+    let mut b = body.clone();
+    if let Some(o) = b.as_object_mut() {
+        o.insert("stream".to_string(), serde_json::json!(true));
+    }
+    let body_str = serde_json::to_string(&b).map_err(|e| format!("JSON serialize error: {e}"))?;
+    let mut req = minreq::post(url)
+        .with_header("Content-Type", "application/json")
+        .with_timeout(150)
+        .with_body(body_str);
+    if !api_key.is_empty() {
+        req = req.with_header("Authorization", &format!("Bearer {api_key}"));
+    }
+    let resp = req.send_lazy().map_err(|e| format!("HTTP error: {e}"))?;
+    if resp.status_code != 200 {
+        return Err(format!("API error {}", resp.status_code));
+    }
+    let mut lector = std::io::BufReader::new(resp);
+    let (texto, finish, usage) = leer_sse(&mut lector, &mut al_trozo).map_err(|e| format!("stream read error: {e}"))?;
+    Ok(serde_json::json!({
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": texto}, "finish_reason": finish}],
+        "usage": usage
+    }))
+}
+
+/// Parsea un flujo SSE OpenAI-compatible de un `BufRead`: acumula los `delta.content`,
+/// llama a `al_trozo` por cada trozo NO vacío y devuelve (texto, finish_reason, usage).
+/// Función pura (sin red) para poder probarla con un flujo de mentira.
+/// Tolera líneas en blanco, `:` comentarios y eventos `data:` sin JSON válido.
+pub fn leer_sse<R: std::io::BufRead>(
+    lector: &mut R,
+    al_trozo: &mut dyn FnMut(&str),
+) -> Result<(String, String, serde_json::Value), String> {
+    let mut linea = String::new();
+    let mut texto = String::new();
+    let mut finish = String::from("stop");
+    let mut usage = serde_json::json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0});
+    loop {
+        linea.clear();
+        let n = lector.read_line(&mut linea).map_err(|e| format!("{e}"))?;
+        if n == 0 {
+            break;
+        }
+        let l = linea.trim();
+        let rest = match l.strip_prefix("data:") {
+            Some(r) => r.trim(),
+            None => continue,
+        };
+        if rest.is_empty() {
+            continue;
+        }
+        if rest == "[DONE]" {
+            break;
+        }
+        let j: serde_json::Value = match serde_json::from_str(rest) {
+            Ok(j) => j,
+            Err(_) => continue,
+        };
+        if let Some(u) = j.get("usage").filter(|u| u.is_object()) {
+            usage = u.clone();
+        }
+        if let Some(c) = j.get("choices").and_then(|c| c.get(0)) {
+            if let Some(fr) = c.get("finish_reason").and_then(|f| f.as_str()) {
+                finish = fr.to_string();
+            }
+            if let Some(d) = c.get("delta").and_then(|d| d.get("content")).and_then(|v| v.as_str()) {
+                if !d.is_empty() {
+                    texto.push_str(d);
+                    al_trozo(d);
+                }
+            }
+        }
+    }
+    Ok((texto, finish, usage))
+}
+
+#[cfg(test)]
+mod tests_sse {
+    use super::leer_sse;
+
+    #[test]
+    fn lee_trozos_y_termina_en_done() {
+        let flujo = concat!(
+            "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hola \"},\"finish_reason\":null}]}\n\n",
+            ": comentario\n\n",
+            "data: {\"no-es-json\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"mundo\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let mut lector = std::io::BufReader::new(flujo.as_bytes());
+        let mut trozos: Vec<String> = Vec::new();
+        let (texto, finish, usage) = {
+            let mut cb = |d: &str| trozos.push(d.to_string());
+            leer_sse(&mut lector, &mut cb).unwrap()
+        };
+        assert_eq!(texto, "Hola mundo");
+        assert_eq!(trozos, vec!["Hola ".to_string(), "mundo".to_string()]);
+        assert_eq!(finish, "stop");
+        assert_eq!(usage["prompt_tokens"], 5);
+    }
+
+    #[test]
+    fn sin_done_tambien_devuelve_lo_leido() {
+        let flujo = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"},\"finish_reason\":null}]}\n\n";
+        let mut lector = std::io::BufReader::new(flujo.as_bytes());
+        let mut cb = |_: &str| {};
+        let (texto, finish, _) = leer_sse(&mut lector, &mut cb).unwrap();
+        assert_eq!(texto, "a");
+        assert_eq!(finish, "stop");
+    }
+}
+
 /// Camino sin métricas — lo usan `do_llm_call`, `llm_probe_call` y `smith_llm_call`. El
 /// desglose de latencia lo publica `llm_call_sync_json_stats`, que es el que usa el gateway.
 /// ⚠️ **NO añadir aquí un `eprintln` por llamada**: esta ruta la usan las baterías (`%LCOG`
