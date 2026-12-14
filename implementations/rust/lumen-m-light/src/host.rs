@@ -2572,6 +2572,54 @@ fn rag_query(host: &MemoryHost, args: &[Value]) -> String {
 }
 
 /// Variante estricta: NUNCA cae al scan (para medir el índice de verdad).
+
+/// Filtro de alcance del RAG: prefijos de id separados por `|`.
+///   "codigo/"           -> solo lo que empieza por `codigo/`
+///   "*,-codigo/"        -> todo MENOS lo que empieza por `codigo/`
+///   "docs/|!pruebas/"   -> docs/ salvo lo que empiece por `pruebas/`
+/// `*` = todo; un prefijo con `-` o `!` delante EXCLUYE. Vacio = sin filtro.
+/// Los separadores valen `|`, `,` o `;` (mismo criterio que rag_scope).
+#[derive(Default)]
+struct FiltroRag {
+    todo: bool,
+    si: Vec<String>,
+    no: Vec<String>,
+}
+
+impl FiltroRag {
+    fn parse(s: &str) -> Self {
+        let mut f = FiltroRag::default();
+        for t in s.split(['|', ',', ';']) {
+            let t = t.trim();
+            if t.is_empty() {
+                continue;
+            }
+            if let Some(r) = t.strip_prefix('-').or_else(|| t.strip_prefix('!')) {
+                let r = r.trim();
+                if !r.is_empty() {
+                    f.no.push(r.to_string());
+                }
+            } else if t == "*" {
+                f.todo = true;
+            } else {
+                f.si.push(t.to_string());
+            }
+        }
+        f
+    }
+
+    fn vacio(&self) -> bool {
+        !self.todo && self.si.is_empty() && self.no.is_empty()
+    }
+
+    fn permite(&self, id: &str) -> bool {
+        let dentro = self.todo
+            || self.si.is_empty()
+            || self.si.iter().any(|p| id.starts_with(p.as_str()));
+        dentro && !self.no.iter().any(|p| id.starts_with(p.as_str()))
+    }
+}
+
 fn rag_query_idx_solo(host: &MemoryHost, args: &[Value]) -> String {
     match rag_query_idx(host, args) {
         Some(r) => r,
@@ -2599,10 +2647,10 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         return "uso: $DEVICE(\"rag:query\",\"pregunta\",[ns],[k],[filtro],[min_score])".to_string();
     }
     let mut docs = rag_docs(host, &ns);
-    let filtros: Vec<&str> = filtro.split('|').filter(|s| !s.trim().is_empty()).collect();
-    if !filtros.is_empty() {
-        // ── F8 (14-sep-2026): alcance por libro — el prefijo del id (p.ej. "V10-") ──
-        docs.retain(|(id, _)| filtros.iter().any(|f| id.starts_with(*f)));
+    // ── F8 (14-sep-2026): alcance por prefijo del id; 14-dic-2026: `-`/`!` excluye ──
+    let filtro_rag = FiltroRag::parse(&filtro);
+    if !filtro_rag.vacio() {
+        docs.retain(|(id, _)| filtro_rag.permite(id));
     }
     if docs.is_empty() {
         return String::new();
@@ -3395,17 +3443,17 @@ fn rag_query_idx(host: &MemoryHost, args: &[Value]) -> Option<String> {
     // Con `filtro`, la paridad exige recalcular N Y avgdl sobre el subconjunto
     // (no solo df): el scorer original filtra los docs ANTES de calcular los
     // tres. Roberto (5-dic) lo señaló y tiene razón.
-    let filtros: Vec<&str> = filtro.split('|').filter(|s| !s.trim().is_empty()).collect();
+    let filtro_rag = FiltroRag::parse(&filtro);
     let mut dlc = DlbCache::nueva(store);
     let (n_eff, totaltok_eff, allowed): (f64, u64, Option<std::collections::HashSet<u32>>) =
-        if filtros.is_empty() {
+        if filtro_rag.vacio() {
             (meta.n as f64, meta.totaltok, None)
         } else {
             let docmap = store.ragidx_docmap().ok()?;
             let mut al = std::collections::HashSet::new();
             let mut tot: u64 = 0;
             for (i, id) in docmap.iter() {
-                if filtros.iter().any(|f| id.starts_with(*f)) {
+                if filtro_rag.permite(id) {
                     al.insert(*i);
                     tot += dlc.dl(*i) as u64;
                 }
@@ -3720,7 +3768,7 @@ fn rag_embed(host: &MemoryHost, args: &[Value]) -> String {
         return String::new();
     }
 
-    let filtros: Vec<&str> = filtro.split('|').filter(|s| !s.trim().is_empty()).collect();
+    let filtro_rag = FiltroRag::parse(&filtro);
 
     // recorrer los documentos con vector y puntuar por producto escalar
     let mut scored: Vec<(f64, String, String)> = Vec::new();
@@ -3734,7 +3782,7 @@ fn rag_embed(host: &MemoryHost, args: &[Value]) -> String {
             continue;
         }
         let id = rag_sub_text(&subs[1]);
-        if !filtros.is_empty() && !filtros.iter().any(|f| id.starts_with(*f)) {
+        if !filtro_rag.vacio() && !filtro_rag.permite(&id) {
             continue;
         }
         let dv: Vec<f64> = v
@@ -8368,5 +8416,66 @@ impl MemoryHost {
             #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
             gpu: crate::gpu::GpuSlot::default(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests_filtro_rag {
+    use super::FiltroRag;
+
+    #[test]
+    fn vacio_no_filtra() {
+        let f = FiltroRag::parse("");
+        assert!(f.vacio());
+        assert!(f.permite("docs/a.md#1"));
+        assert!(f.permite("codigo/x.rs#2"));
+    }
+
+    #[test]
+    fn comodin_es_todo() {
+        let f = FiltroRag::parse("*");
+        assert!(!f.vacio());
+        assert!(f.permite("docs/a.md#1"));
+    }
+
+    #[test]
+    fn allowlist_de_prefijos() {
+        let f = FiltroRag::parse("docs/|doc/");
+        assert!(f.permite("docs/a.md#1"));
+        assert!(!f.permite("codigo/x.rs#2"));
+    }
+
+    #[test]
+    fn exclusion_con_menos_o_exclamacion() {
+        for s in ["*,-codigo/", "*,!codigo/", "-codigo/"] {
+            let f = FiltroRag::parse(s);
+            assert!(f.permite("docs/a.md#1"), "{}", s);
+            assert!(!f.permite("codigo/x.rs#2"), "{}", s);
+        }
+    }
+
+    #[test]
+    fn allowlist_mas_exclusion() {
+        let f = FiltroRag::parse("docs/|-docs/borradores/");
+        assert!(f.permite("docs/a.md#1"));
+        assert!(!f.permite("docs/borradores/x.md#2"));
+        assert!(!f.permite("codigo/x.rs#2"));
+    }
+
+    #[test]
+    fn exclusion_no_toca_otros_prefijos() {
+        let f = FiltroRag::parse("*|-codigo|-resumen");
+        assert!(f.permite("docs/a.md#1"));
+        assert!(!f.permite("codigo/x.rs#2"));
+        assert!(!f.permite("resumen/y#3"));
+    }
+
+    #[test]
+    fn exclusion_de_allowlist_no_vacia_el_filtro() {
+        // "docs/|-docs/x/" deja pasar solo docs/ salvo docs/x/
+        let f = FiltroRag::parse("docs/|-docs/x/");
+        assert!(!f.vacio());
+        assert!(f.permite("docs/ok.md#1"));
+        assert!(!f.permite("docs/x/no.md#2"));
     }
 }
