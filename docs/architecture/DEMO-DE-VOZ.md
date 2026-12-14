@@ -130,6 +130,28 @@ trozos citados con su % respecto al mejor de **ese** turno.
 extenso— imprimible y descargable en Markdown. **Ningún modelo redacta el informe**: si
 un dato no está en el registro, no se dice.
 
+### La síntesis narrativa (rutina MVM, opcional)
+
+El resultado sigue siendo determinista; encima hay un botón **«redactar síntesis»** que
+es lo único que llama a un modelo, y **solo al pulsarlo** (al cargar, cero peticiones).
+
+- La página calcula los agregados (turnos, vías, documentos citados, incidencias,
+  latencia) y los pasa en `^INF("datos")`.
+- La rutina **`informe.m`** (nombre `INF`) corre en el MVM (wasm), arma el prompt y lo
+  pide por `$DEVICE("llm:call",…)`; deja `^INF("sintesis")` y `^INF("via")`.
+- El prompt prohíbe inventar cifras, documentos o citas: «si algún dato no está en la
+  lista, no lo menciones ni lo estimes».
+- El JS **solo pinta** lo que devuelve la rutina, con la nota de que es del modelo. Si
+  no responde, lo dice y el acta determinista sigue valiendo.
+- Va en sesión propia (`X-Lumen-Session: informe-<ts>`) para que el historial de la
+  demo no se cuele en el acta. El worker reenvía esa cabecera y admite el preflight.
+- Medido: `_t_sintesis` 11/11 (cero llamadas al cargar, datos = registro, una llamada al
+  pulsar, el texto cita el documento citado) y `_t_informe` 20/20.
+
+Y un fallo que salió al medirlo: `esDocumentada()` usaba `/rag|document/i` y contaba
+`sin-documentar` como documentado —el «% con documentación» salía al 100 %—; ahora
+excluye «sin-documentar» y cuenta `rag`/`foco`/`mapa`.
+
 ## Límites conocidos
 
 - **Latencia**: 6-14 s por respuesta en la cadena free; el primer turno tras cargar ha
@@ -146,5 +168,6 @@ un dato no está en el registro, no se dice.
 
 - **Streaming/live**: exige tocar el worker del nodo para reemitir trozos y manejar texto
   a medias; se aparcó a propósito hasta tener el core extraído y el informe cerrado.
-- **Síntesis narrativa del informe**: se decidió determinista primero. Una rutina M podrá
-  redactar el resumen con el acta como único material, y se marcará como tal.
+- **Síntesis narrativa del informe**: ya hecha (rutina `informe.m` + botón, ver arriba);
+  lo que falta es la **extracción del core** para que el informe pueda vivir también en
+  el `/live` sin duplicar el arnés.
