@@ -688,6 +688,7 @@ pub struct LlmCallStats {
     pub ms_llamada: u64,   // tiempo real de HTTP + generación (SIN pacing)
     pub ms_pacing: u64,    // tiempo dormido en llm_pace_wait() respetando el ritmo
     pub intentos: u64,     // intentos de envío reales (minreq_send_retry; 1 = a la primera)
+    pub ms_ttft: u64,      // ms hasta el PRIMER trozo de texto (solo streaming; 0 si no aplica)
 }
 
 /// Igual que `llm_call_sync_json` pero devuelve además el desglose de latencia.
@@ -704,7 +705,7 @@ pub fn llm_call_sync_json_stats(provider: &str, body: &serde_json::Value)
     let t_llamada = std::time::Instant::now();
     let result = llm_call_sync_json_raw(provider, body);
     let ms_llamada = t_llamada.elapsed().as_millis() as u64;
-    let stats = LlmCallStats { ms_llamada, ms_pacing, intentos: ultimo_send_intentos() };
+    let stats = LlmCallStats { ms_llamada, ms_pacing, intentos: ultimo_send_intentos(), ms_ttft: 0 };
     (result, stats)
 }
 
@@ -810,12 +811,25 @@ pub fn llm_call_stream_json(
     if !api_key.is_empty() {
         req = req.with_header("Authorization", &format!("Bearer {api_key}"));
     }
+    let t_req = std::time::Instant::now();
     let resp = req.send_lazy().map_err(|e| format!("HTTP error: {e}"))?;
     if resp.status_code != 200 {
         return Err(format!("API error {}", resp.status_code));
     }
     let mut lector = std::io::BufReader::new(resp);
-    let (texto, finish, usage) = leer_sse(&mut lector, &mut al_trozo).map_err(|e| format!("stream read error: {e}"))?;
+    // TTFT = del envío al PRIMER delta de texto (no al primer byte SSE: los eventos de
+    // rol van vacíos). Se envuelve el callback para medirlo.
+    let mut ttft: u64 = 0;
+    let (texto, finish, usage) = {
+        let mut cb = |d: &str| {
+            if ttft == 0 {
+                ttft = t_req.elapsed().as_millis() as u64;
+            }
+            al_trozo(d);
+        };
+        leer_sse(&mut lector, &mut cb).map_err(|e| format!("stream read error: {e}"))?
+    };
+    ULTIMO_TTFT_MS.store(ttft, std::sync::atomic::Ordering::Relaxed);
     Ok(serde_json::json!({
         "choices": [{"index": 0, "message": {"role": "assistant", "content": texto}, "finish_reason": finish}],
         "usage": usage
@@ -4985,6 +4999,15 @@ fn search_web_text(args: &[Value]) -> Result<Value, String> {
 /// aquí en vez de cambiar la firma: la función tiene 7 llamadores y sólo el camino LLM
 /// necesita el dato para el desglose de latencia (26-sep-2026).
 static ULTIMO_SEND_INTENTOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// TTFT del último `llm_call_stream_json`: ms desde el envío hasta el PRIMER delta de
+/// texto (0 si no llegó ninguno). Fuera por la firma, igual que los intentos.
+static ULTIMO_TTFT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// TTFT (ms) del último streaming: tiempo hasta el primer trozo de texto.
+pub fn ultimo_ttft_ms() -> u64 {
+    ULTIMO_TTFT_MS.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// Intentos del último envío HTTP (para el desglose de latencia del gateway).
 pub fn ultimo_send_intentos() -> u64 {
