@@ -162,6 +162,59 @@ de mentira, así que el núcleo corre también en Node: `corpus/_t_nucleo.mjs` l
 navegador (23/23). El informe usa la misma forma: determinismo y datos en el JS, y la
 rutina M (`informe.m`) corre en el MVM.
 
+## Perfiles: la rutina es el perfil
+
+La demo trae **ocho rutinas de fábrica** en `demo/voz/rutinas/` y un desplegable
+con dos grupos: **De fábrica** (esos ocho) y **Tuyos** (los que guardes en
+`localStorage`). Elegir uno carga su `.m` en el editor, se compila y se prueba en
+seco antes de usarlo. Los de fábrica no se borran; se editan y se restauran.
+
+| id | quién es | qué cambia respecto a la de fábrica |
+|---|---|---|
+| `explica` | neutro | la original: qué es, cómo funciona, para qué sirve |
+| `cto` | Marta, CTO | orden de decisión (¿sirve?, ¿riesgo?, ¿cómo?); **pregunta** |
+| `operaciones` | Paco, planta industrial | turnos, caídas, pide el número concreto |
+| `dev-top` | Iván, ingeniero senior | el cómo, el límite y el fallo conocido |
+| `negocio` | Jorge, comercial | casos y cifras; si no hay, lo dice claro |
+| `curioso` | Diego, 15 años | **traduce toda sigla**; analogías, frases cortas |
+| `periodista` | Laura | titular de dos frases + quién está detrás |
+| `competidor` | busca el punto débil | «si no hay nada en contra, lo digo» |
+
+**Un perfil no es un parámetro: es un fichero M.** El host no sabe de perfiles; coge
+`rutinas/<id>.m` y lo pone en el editor. Cada rutina decide cuántas veces llama al
+modelo, si devuelve HTML, o si pregunta al usuario. `rutinas/index.json` es solo el
+índice del desplegable (`id`, `nombre`, `desc`).
+
+El harness (`corpus/_t_rutinas.mjs`, 21 checks) exige a todas: compilan, escriben
+`^VOZ("out")` y `^VOZ("via")`, y no inventan. Lo demás —persona, tono, reglas— es
+libre. Ocho rutinas = ocho ficheros; ninguna línea de JS cambia entre ellos.
+
+### Preguntar al usuario (`user:ask`) — y la trampa de `""=0`
+
+`$DEVICE("user:ask", "pregunta")` abre un **modal** y espera: el motor cede, la
+página pregunta, tú respondes, y la rutina sigue con el texto en la variable.
+
+```m
+ I NF=0 D
+ . S ASK1=$DEVICE("user:ask","¿Qué tamaño tiene tu empresa y dónde lo pondrías?")
+ . I ASK1'="" S Q=Q_" (contexto del CTO: "_ASK1_")"
+```
+
+Funciona en wasm por **dos** caminos: `m_execute_async(…, llm_cb, user_cb)` (el
+bucle está en Rust y llama a `user_cb(id, pregunta)`, que es lo que usa la demo de
+voz), o el loop manual `m_execute_resume` + `m_user_pending()` + `m_user_inject`
+(el patrón de ECOS `/play`, `askUserModal`, que da control total sobre el modal).
+
+**La trampa, medida:** la guarda no puede ser `I ASK1=0`. En M-Light `""=0` es
+**falso** (no es MUMPS clásico), así que con la variable vacía el `IF` nunca entra
+y el modal no se abre — en silencio. Vale `I ASK1=""`, `I ASK1'=""` o `I +ASK1=0`.
+Con `I ASK1=0` el banco salía verde en el `out` y el `user:ask` no llegaba a
+llamarse: solo un banco que cuente **cuántas preguntas** lo caza.
+
+Y tras la cesión se **re-ejecuta el prólogo** de la rutina: lo que tenga que
+sobrevivir a un `user:ask` o a un `llm:call` va en `^VOZ(...)`, no en una
+`NEW` local.
+
 ## Límites conocidos
 
 - **Latencia**: 6-14 s por respuesta en la cadena free; el primer turno tras cargar ha
