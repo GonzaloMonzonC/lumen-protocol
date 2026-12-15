@@ -257,9 +257,41 @@ nota:  cto|tam=+200|donde=cpd|presu=2000
   para que la respuesta use el contexto sin volver a pedirlo.
 
 Banco: `_t_rutinas.mjs` — 1ª vez pregunta, con notas no pregunta, con «cambia mi
-tamaño» sí (23/23). Las rutinas siguen siendo **ficheros sueltos** en
+tamaño» sí (25/25). Las rutinas siguen siendo **ficheros sueltos** en
 `demo/voz/rutinas/*.m` que el host baja del servidor (`rutinas/index.json`); el
 perfil es el fichero, no un parámetro.
+
+### «¿Qué te parece LUMEN?» — las preguntas de opinión no van al RAG
+
+Síntoma: preguntas «qué te parece LUMEN» y el perfil contesta «fase 1 a medias,
+no hay fase 2, si se pierde el corpus…» o «el wasm está 37 commits por detrás»,
+crítico y exagerado con cualquier perfil.
+
+Causa: la búsqueda trae **avisos técnicos con fecha** — `research/ddp-escenarios-estudio`
+(«Estudio previo… 2026-11-24: hoy solo existe la mitad de la fase 1») y
+`adr/ADR-009` («el .wasm publicado está viejo… 37 commits») — y el modelo los lee
+como **estado de hoy**. No es un fallo del perfil: es la búsqueda (la pregunta es
+de opinión, no de documentación).
+
+Arreglo en la rutina, antes del `rag:query`:
+
+```m
+ S QM=$TR(Q,"abcdefghijklmnopqrstuvwxyz","ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+ S OPIN=0
+ I $F(QM,"TE PARECE")!($F(QM,"QUE OPINAS"))!($F(QM,"QUE PIENSAS")) S OPIN=1
+ I OPIN S R="",DOMQ=0,GEN=0
+ I OPIN S P=P_" Es una pregunta de OPINION ... contesta con tu criterio de persona ..."
+ I 'OPIN S R=$DEVICE("rag:query",Q,,4,,0)
+```
+
+- `via` pasa a `opinion` (chip en la página: «opinión · sin buscar en la
+  documentación»), `ctx` vacío, no se avisa de «no está documentado».
+- **Sigue buscando** en preguntas normales: el banco lo comprueba (`ctx > 200`).
+- Y una regla extra en el prompt de los trozos: un estudio/ADR/etc. habla de su
+  fecha, no de hoy; no generalizarlo a todo LUMEN.
+
+Banco: `_t_rutinas.mjs` — `opinion: via=opinion y sin trozos` +
+`pregunta normal: sigue buscando` (25/25).
 
 **Las sugerencias del modal** («secciones del documento» + preguntas del modelo)
 llaman a la frontera y pueden tardar ~20 s: mientras tanto el hint lo dice y el
