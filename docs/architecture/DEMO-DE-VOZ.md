@@ -215,6 +215,34 @@ Y tras la cesión se **re-ejecuta el prólogo** de la rutina: lo que tenga que
 sobrevivir a un `user:ask` o a un `llm:call` va en `^VOZ(...)`, no en una
 `NEW` local.
 
+### Formularios: `user:ask` con varias preguntas y widgets
+
+Si el texto del `user:ask` empieza por `form:` y a continuación va un JSON, la
+página abre un **formulario** (no la pregunta de una línea) y devuelve **los
+campos en JSON**:
+
+```m
+ S ESQ="form:{""title"":""antes de responder"",""fields"":[{""id"":""tam"",""label"":""¿Tamaño?"",""type"":""select"",""options"":[""1-10"",""11-50"",""51-200"",""+200""]},{""id"":""presu"",""label"":""Presupuesto"",""type"":""range"",""min"":0,""max"":5000,""default"":500}]}"
+ S R=$DEVICE("user:ask",ESQ)
+ ; R = {"tam":"11-50","presu":500}  -> se mete en el prompt tal cual
+```
+
+El esquema admite `title`, `sub` y `fields[]` con `id`, `label`, `type`,
+`options`, `default`, `placeholder`, `required`, `pattern`, `min`, `max`, `step`.
+Tipos: `text`, `textarea`, `select`, `radio`, `checkbox`, `range` (con valor
+visible). `required` vacío o `pattern` que no casa bloquean el envío y marcan el
+campo. «Saltar» devuelve los valores por defecto (siempre hay respuesta, nunca
+cuelga). Lo resuelve `demo/voz/form-modal.js` (7 checks en `corpus/_t_form.mjs`).
+
+El CTO lo usa en su primera vuelta: una sola llamada al device pide tamaño,
+dónde, presupuesto, si hay datos sensibles y notas. El texto libre (sin `form:`)
+sigue siendo el modal de antes.
+
+**Las sugerencias del modal** («secciones del documento» + preguntas del modelo)
+llaman a la frontera y pueden tardar ~20 s: mientras tanto el hint lo dice y el
+botón no se bloquea (pone «otra vez»). Si la frontera falla, caen a las secciones
+del documento sin error visible.
+
 ## Límites conocidos
 
 - **Latencia**: 6-14 s por respuesta en la cadena free; el primer turno tras cargar ha
