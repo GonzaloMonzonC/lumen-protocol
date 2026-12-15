@@ -210,7 +210,7 @@ pinta y se habla **según llega**.
   reescrituras se cachean por pregunta en el nodo (2.ª vez: 0 ms).
 - **Página**: pinta cada delta; la **voz** solo recibe frases COMPLETAS (`hablarHasta` con
   `encolar`, `sinMuletilla`) y la cola al cerrar; lo ya oído se pinta en blanco, lo que
-  falta atenuado y un cursor ▍ mientras suena (idea de las «live captions» de Zaelar);
+  falta atenuado y un cursor ▍ mientras suena (estilo «live captions»);
   `#estado` dice la fase (pensando… / hablando… / escribiendo…). `?simple=1` usa
   `lumen-ds-memory` (sin expansión); `?dicho=…` pregunta sola al cargar.
 - **Bancos**: `_t_live` 9 · `_t_live_fondo` 16 (TTS simulado con duración por frase,
