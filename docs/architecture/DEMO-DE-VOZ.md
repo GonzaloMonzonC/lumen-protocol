@@ -235,8 +235,31 @@ campo. «Saltar» devuelve los valores por defecto (siempre hay respuesta, nunca
 cuelga). Lo resuelve `demo/voz/form-modal.js` (7 checks en `corpus/_t_form.mjs`).
 
 El CTO lo usa en su primera vuelta: una sola llamada al device pide tamaño,
-dónde, presupuesto, si hay datos sensibles y notas. El texto libre (sin `form:`)
-sigue siendo el modal de antes.
+dónde y presupuesto. El texto libre (sin `form:`) sigue siendo el modal de antes.
+
+### Los datos del que pregunta se guardan: no se re-preguntan
+
+Un perfil no le pregunta a nadie «¿cuánto factura tu empresa?» para hablar de
+documentación. El CTO pregunta **solo lo que aún no sabe**, y lo que responde el
+usuario se queda en las **notas** (`^VOZ("nota",1..nNotas)`, que el host guarda
+cuando la rutina escribe `^VOZ("notaNueva")` y re-inyecta en cada turno):
+
+```
+nota:  cto|tam=+200|donde=cpd|presu=2000
+```
+
+- Si las tres claves están en alguna nota `cto|…`, **no abre el formulario**:
+  las mete en el prompt como «datos ya sabidos».
+- Si falta alguna, pregunta (y con la respuesta guarda la nota `cto|…`).
+- Si el usuario dice «cambia mi tamaño», «otra vez lo del presupuesto» o
+  «vuelve a preguntar» (`REASK`), sí pregunta.
+- Si hay datos sabidos, la rutina los añade al prompt (`datos ya sabidos: …`)
+  para que la respuesta use el contexto sin volver a pedirlo.
+
+Banco: `_t_rutinas.mjs` — 1ª vez pregunta, con notas no pregunta, con «cambia mi
+tamaño» sí (23/23). Las rutinas siguen siendo **ficheros sueltos** en
+`demo/voz/rutinas/*.m` que el host baja del servidor (`rutinas/index.json`); el
+perfil es el fichero, no un parámetro.
 
 **Las sugerencias del modal** («secciones del documento» + preguntas del modelo)
 llaman a la frontera y pueden tardar ~20 s: mientras tanto el hint lo dice y el
