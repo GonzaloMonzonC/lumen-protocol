@@ -310,6 +310,21 @@ del documento sin error visible.
 - **Un solo nodo** en la frontera; si cae, todo va a la cadena free.
 - **La rampa** sigue estando en la voz del navegador: el modo `eco` la mitiga, no la
   elimina.
+- **iOS Safari (iPhone)**: el `speechSynthesis` exige **un gesto en el mismo tick**:
+  si el `speak()` llega tras un `await` (la respuesta, que viene de la red) o tras un
+  `setTimeout`, el permiso caduca y **no suena** — se oía el relleno («a ver, déjame
+  mirarlo…», que va en el clic) y luego nada. Arreglo en `core/voz.js`: `esIOS`,
+  `armarSesionVoz()` (un `speak(' ')` silencioso dentro del gesto — la «sesión
+  confiable» de easy-speech; se re-arma en cada `pointerdown`/`keydown`) y
+  `hablarNavegador` **arranca síncrono en iOS** (sin el `setTimeout(60)` que usa en
+  escritorio). En `/live`, además, el micro y la voz pelean por la sesión de audio:
+  con el reconocedor abierto (`continuous`) la voz no suena, así que **en iOS el
+  micro se suelta mientras suena la voz y se reanuda al terminar** (`pausaMicro`;
+  `onHablando`). Consecuencia: en iOS el barge-in por voz no existe (queda el botón
+  «Parar voz»); en Chrome/Edge/Android sigue igual. VoiceOver (lector de pantalla)
+  lee `#resp` por `aria-live` — eso no depende del TTS y por eso sí se oye.
+  Banco: `_t_ios_voz.mjs` (iPhone simulado con UA + `ontouchend`, voz y reconocedor
+  de mentira): 5/5 en prod.
 
 ## Lo que NO se ha hecho (y por qué)
 
