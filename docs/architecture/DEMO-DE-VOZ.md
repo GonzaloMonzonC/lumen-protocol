@@ -165,8 +165,9 @@ rutina M (`informe.m`) corre en el MVM.
 ## Límites conocidos
 
 - **Latencia**: 6-14 s por respuesta en la cadena free; el primer turno tras cargar ha
-  llegado a 30 s (arranque del wasm + corpus). El primer token de la cadena free llega a
-  659 ms de mediana, pero el nodo acumula y suelta a los ~7 s: sin streaming real.
+  llegado a 30 s (arranque del wasm + corpus). Con la **frontera** ya hay streaming real
+  (ver «/live» abajo): el primer trozo llega a ~1,3–2,9 s según el TTFT del modelo. La
+  cadena free NO tiene streaming: si se cae a ella, la respuesta llega entera.
 - **Endpoint de voz con límite por IP**: una respuesta son 3-4 peticiones (una por
   bloque) más la precarga; se serializan con 700 ms de separación y un 429 se reintenta
   (máx. 4 intentos por bloque) en vez de degradar a la voz del navegador.
@@ -176,8 +177,44 @@ rutina M (`informe.m`) corre en el MVM.
 
 ## Lo que NO se ha hecho (y por qué)
 
-- **Streaming/live**: exige tocar el worker del nodo para reemitir trozos y manejar texto
-  a medias; se aparcó a propósito hasta tener el core extraído y el informe cerrado.
-- **Síntesis narrativa del informe**: ya hecha (rutina `informe.m` + botón, ver arriba);
-  lo que falta es la **extracción del core** para que el informe pueda vivir también en
-  el `/live` sin duplicar el arnés.
+- ~~**Streaming/live**~~: **HECHO** (L1, 14–15 dic 2026). Ver «/live» abajo.
+- **Síntesis narrativa del informe**: ya hecha (rutina `informe.m` + botón, ver arriba). El
+  core está extraído (`demo/voz/core/`, I4) y `/live` lo usa; el informe aún no vive
+  dentro de `/live`.
+
+## /live — hablar mientras llega (L1)
+
+`/demo/voz/live/` usa el **mismo core** (`demo/voz/core/`) con la misma rutina `voz.m` y
+la misma memoria; lo único que cambia es que la respuesta se pide con `stream:true` y se
+pinta y se habla **según llega**.
+
+- **Nodo** (`lumen-mvm`): `handle_chat` recibe el socket; con `stream:true` pide al
+  upstream con `llm_call_stream_json` (`minreq::send_lazy` + `leer_sse`) y reemite por
+  SSE con `flush` por delta (`sse_cabecera` una vez al primer delta, `sse_delta`,
+  `sse_fin` + `[DONE]`; al final, como delta, el pie «— modelo: …»). Caída al siguiente
+  proveedor solo si aún no se emitió nada. Medido: 317 deltas en un turno, primero a
+  5,6 s y último a 7,5 s (antes de recortar el arranque).
+- **Worker**: `stream:true` → devuelve el cuerpo SSE del nodo tal cual (nada de `r.json()`).
+- **Core**: `cadena.responderFlujo(prompt, {tope, paso, alTrozo, primerByteMs, atascoMs,
+  totalMs})` lee el SSE con `getReader()` y llama a `alTrozo(delta, acumulado)`;
+  `sesion.preguntar(entrada, {alTrozo, tiemposFlujo})` lo usa. Si la frontera falla antes
+  del primer byte (HTTP != 200, red, o límite de tiempo) **cae a la cadena free** como el
+  camino normal; si corta a mitad devuelve lo recibido marcando el corte.
+  Tiempos máximos por defecto: 45 s cabeceras · 30 s de atasco · 150 s totales (un nodo
+  colgado ya no deja la página en «preguntando…»).
+- **Arranque medido** (log del nodo, 14-dic): con `lumen-ds-memory-plus` el `pre` era
+  `memoria=2611 ms` de los que `expansion=2513 ms` (`reescribe_consulta` = una llamada
+  entera al modelo antes de la principal) → primer delta 4,2 s. Ahora la reescritura pide
+  `reasoning_effort:"none"`: **543 ms** (y desaparece el `finish=length` vacío que daba
+  «expansión fallida»), `pre` 633 ms, primer delta ~1,3–2,9 s según el TTFT. Las
+  reescrituras se cachean por pregunta en el nodo (2.ª vez: 0 ms).
+- **Página**: pinta cada delta; la **voz** solo recibe frases COMPLETAS (`hablarHasta` con
+  `encolar`, `sinMuletilla`) y la cola al cerrar; lo ya oído se pinta en blanco, lo que
+  falta atenuado y un cursor ▍ mientras suena (idea de las «live captions» de Zaelar);
+  `#estado` dice la fase (pensando… / hablando… / escribiendo…). `?simple=1` usa
+  `lumen-ds-memory` (sin expansión); `?dicho=…` pregunta sola al cargar.
+- **Bancos**: `_t_live` 9 · `_t_live_fondo` 16 (TTS simulado con duración por frase,
+  capturas, dictado sin acentos, parar voz, entrada vacía, triple clic = 1 petición,
+  móvil) · `_t_live_mas` 21 (deep link, voz apagada, modelo pedido, XSS por SSE, frontera
+  429 → free, clic durante el stream, nodo colgado → corta por `primerByteMs` y contesta
+  por free en 4,4 s) · `_t_nucleo` 34 (Node, con flujos de mentira).
