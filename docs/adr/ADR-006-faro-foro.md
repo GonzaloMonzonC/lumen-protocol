@@ -163,8 +163,11 @@ repartir una clave sin límite que haya que rotar a mano.
 - **Participación offline** (leer/escribir sin conexión y sincronizar después):
   eso es DDP, no un foro. Mezclarlos convertiría el foro en una base de datos mal
   replicada.
-- **Relay de datos** entre nodos que no pueden ser alcanzados: sigue pendiente en
-  ADR-005.
+- **Relay de datos** entre nodos que no pueden ser alcanzados: ver ADR-005. El
+  **buzón con cursor** (`POST /relay`, `GET /relay?desde=N`) quedó **hecho y medido
+  el 11-dic-2026** (commit `1f2ae95` de `lumen-mvm`); el **relay de frames**
+  (`secure.rs` cableado) sigue sin empezar. _(Actualizado 17-dic-2026: esta línea
+  decía «sigue pendiente» y contradecía a ADR-005.)_
 - **Chat en tiempo real**: el foro es asíncrono por diseño. Un nodo dormido no se
   pierde nada.
 
