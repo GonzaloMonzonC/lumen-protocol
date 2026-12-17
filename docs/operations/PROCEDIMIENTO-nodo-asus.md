@@ -1,6 +1,6 @@
 # PROCEDIMIENTO — conectar el Asus como nodo a cadences.app
 
-**Fecha:** 2026-10-19 · **Estado:** PC verificado (200 OK), Asus pendiente
+**Fecha:** 2026-10-19 · **Estado:** PC verificado (200 OK); **Asus operativo** desde dic-2026 (`operations/asus-llm-puerta-nodos.md`, 13-dic-2026). _(Actualizado 17-dic-2026: decía «Asus pendiente».)_
 
 ---
 

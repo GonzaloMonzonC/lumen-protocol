@@ -1,7 +1,7 @@
 # P0-2 — Telemetría por tool: diseño y plan
 
 **Fecha:** 2026-10-19 · **Repo:** `lumen-protocol` @ `a29a964c`
-**Estado:** diseño. **Sin código todavía.**
+**Estado:** diseño (19-oct). **Implementado y probado después** — ver `P0-2-RESULTADO.md` (14/14 checks). _(Actualizado 17-dic-2026: esta línea decía «Sin código todavía».)_
 **Origen:** revisión de la cadena (`REVISION-cadena-decisiones.md`) — Astrid: *"sin telemetría, la poda es un
 acto de fe"*.
 

@@ -115,7 +115,7 @@ escaneados + tests ejecutados.
 | Macaroons con caveats | ✅ VERIFICADO | `tests_macaroon.py` ejecutado: **31/31 passed** (24-nov-2026) |
 | Identidad por clave pública (Ed25519) | ✅ VERIFICADO | `tests/flota_pki.rs`, 6 tests |
 | Offline-first / redes intermitentes | ✅ VERIFICADO | `mode=offline` |
-| **Descubrimiento multicast** | ❌ **NO EXISTE** | `datagram.rs` tiene `join_multicast`, nadie lo usa (reconocido en ADR-002) |
+| **Descubrimiento multicast** | ✅ VERIFICADO | ADR-004 (9-dic-2026): `lumen-flota::descubrir`, 3 nodos capturados en `239.255.77.77:9444`. _(Actualizado 17-dic-2026: esta fila decía «NO EXISTE».)_ |
 | **NAT traversal / ICE-STUN** | ❌ **NO EXISTE** | ADR-002: `mode=wan` es **parcial**, QUIC funciona pero NAT no |
 | **Consenso tipo blockchain (PoW/PoS)** | ❌ **NO EXISTE** | No hay código de consenso. DDP sincroniza estado, no consensúa |
 

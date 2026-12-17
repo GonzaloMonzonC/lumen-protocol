@@ -1,7 +1,10 @@
 # Split-brain — diseño
 
 > 2026-11-24. Consultados Poli (2 pasadas) y Smith (multi-dominio).
-> **Estado: diseñado, no implementado.**
+> **Estado: diseñado el 24-nov; implementado y verificado el 26-27-nov-2026.**
+> _(Actualizado 17-dic-2026: esta línea decía «diseñado, no implementado». Las piezas
+> están cableadas — `conflicto.rs`, `cota_epoch.rs`, `fusion.rs`, `replicacion.rs` — y el
+> escenario está probado de punta a punta en `PARTICION-DIAGNOSTICO.md`.)_
 
 ---
 
