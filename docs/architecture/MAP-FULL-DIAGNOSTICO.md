@@ -135,6 +135,7 @@ La instrumentación valió más que cualquier opinión.
    un valor fijo. Con 40 barcos × 21.600 hechos hará falta más.
 2. **`MDB_MAP_FULL` debería ser un error explícito del sistema**, con nombre
    propio, no un string dentro de un `Host(...)` anidado.
-3. **La distinción `Vacio | Cerrado` en `poll()`** sigue pendiente (lo señaló
-   Poli y es correcto), aunque no causara esto.
+3. **La distinción `Vacio | Cerrado` en `poll()`** se resolvió después: `lumen_znet::Lectura`
+   (`Vacio | Datos | Cerrado`) y `poll_estado`/`pump_estado` en `quic_backend.rs`
+   (verificado 17-dic-2026; lo señaló Poli y era correcto). _(Antes decía «sigue pendiente».)_
 4. **Dejar de tirar errores en mensajes genéricos** en el resto del código.

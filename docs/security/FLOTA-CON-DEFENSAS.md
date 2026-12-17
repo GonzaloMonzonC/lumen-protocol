@@ -64,11 +64,12 @@ error, esta prueba lo detectaría.
 | La cota rechaza un epoch imposible en la flota | ✅ |
 | Los barcos legítimos siguen entrando | ✅ |
 | Los conflictos se persisten | ✅ (en tests de integración) |
-| **Dos ramas partiéndose y reencontrándose en la flota** | ❌ **no probado** |
+| **Dos ramas partiéndose y reencontrándose en la flota** | ✅ **probado el 27-nov-2026** (`protocol/PARTICION-DIAGNOSTICO.md`) |
 
-**La partición real sigue sin probarse.** Lo que se ha probado es el ataque por
-epoch. Una partición de red de verdad —dos hubs, cada uno con sus barcos, y luego
-reunirlos— es otro escenario, y es el que el paper del enjambre describe.
+**La partición quedó probada al día siguiente (27-nov-2026):** el escenario del paper
+—dos hubs, cada uno con sus barcos, y luego reunirlos— está cerrado y verificado
+contra el disco en `protocol/PARTICION-DIAGNOSTICO.md`. _(Actualizado 17-dic-2026:
+este párrafo decía «La partición real sigue sin probarse».)_
 
 ## 6 · Estado del circuito
 
@@ -89,4 +90,4 @@ reunirlos— es otro escenario, y es el que el paper del enjambre describe.
 - **Digest y conflictos con la flota**: cableados y probados en integración, pero
   no en la simulación de 40 nodos.
 
-**El ataque está cubierto. La partición, no.**
+**El ataque está cubierto; la partición también desde el 27-nov-2026 (ver §5).**
