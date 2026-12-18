@@ -1,7 +1,8 @@
 # ◆ Documentación de LUMEN
 
-> Mapa canónico de la documentación. El README es la entrada al producto; aquí viven la
-> evidencia, la arquitectura, las operaciones y la investigación.
+> Qué hay en este repositorio y dónde empezar: el [Quickstart](../QUICKSTART_ES.md) para la
+> primera prueba, el [README](../README_ES.md) para el producto, y debajo el mapa de cada
+> documento (arquitectura, protocolo, operaciones, investigación, seguridad, ADR).
 >
 > **Estado:** 2026-12-04 · empieza por el [Quickstart](../QUICKSTART_ES.md) si vienes de cero.
 
@@ -35,8 +36,3 @@
 Consulta [TRANSLATIONS.md](TRANSLATIONS.md) para ver los pares inglés/español y qué
 documentos siguen solo en su idioma de origen.
 
-## Archivo
-
-`docs/archive/nueva-instalacion/` se retiró del árbol de trabajo; el benchmark de instalación
-antiguo permanece en el historial de Git. Las notas históricas que aún tienen valor están
-indexadas en [Histórico](history/README_ES.md).

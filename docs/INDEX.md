@@ -1,7 +1,8 @@
 # ◆ LUMEN documentation
 
-> Canonical documentation map. The README is the product entry point; this is where the
-> evidence, architecture, operations and research live.
+> What this repository contains and where to start: the [Quickstart](../QUICKSTART.md) for a
+> first run, the [README](../README.md) for the product, and below every document map
+> (architecture, protocol, operations, research, security, ADRs).
 >
 > **Status:** 2026-12-04 · start with the [Quickstart](../QUICKSTART.md) if you are new.
 
@@ -35,8 +36,3 @@
 See [TRANSLATIONS.md](TRANSLATIONS.md) for the current English/Spanish pairs and which
 documents are still source-language only.
 
-## Archive
-
-`docs/archive/nueva-instalacion/` was removed from the working tree; the old installation
-benchmark lives in Git history. Historical notes that still have value are indexed under
-[History](history/README.md).
