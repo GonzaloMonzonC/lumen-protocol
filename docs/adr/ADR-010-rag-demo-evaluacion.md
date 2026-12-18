@@ -143,6 +143,10 @@ llevan banco determinista (no gastan cuota) y las de voz, medida de latencia.
 
 _(19-dic-2026: k y filtro **hechos y medidos** — `.clamp(1, 20)` → `clamp(1, 100)` en los tres sitios del host; `rag:query("ADR","",k,"adr/","0")` devuelve solo docs de `adr/`; la rama LISTA de `voz.m` pasa el filtro por el tema y trae **los 10 ADR + el índice**. El wasm no compilaba: `llm_call_stream_json` re-exportado sin `#[cfg(feature = "minreq")]` en `lib.rs` → corregido. `rag:docs` hecho (`$DEVICE("rag:docs",[ns],[filtro])` → fichas `id · n trozo(s) · fecha estado`; 124 docs, `adr/` → 11).)_
 
+_(D4 19-dic: **identificador genérico** en `voz.m` (token con dígito/guion o ≥6 letras que salpica 1–4 ids de `rag:docs` → `rag:query` filtrado a esos docs): recall@4 **16/16 = 100 %**, MRR **0.729**; la abstención **sigue 3/6**: el umbral 0.70 no separa (controles 0.00–1.59 vs reales 0.87–1.66) y el **anclaje léxico** probado (ninguna palabra ≥5 en el texto → abstenerse) **se descarta por ahora**: 2/6 y rompía listas válidas. Híbrido con embeddings: pendiente.)_
+
+_(D6 19-dic: `tools/cadena.sh` (corpus → rutinas → bancos → banco con métricas → site; con `deploy` commitea/publica; un banco rojo para) y `meta.hash_docs` + `meta.fecha_gen` en `corpus.json`.)_
+
 _(Banco con métricas, línea base 19-dic: **recall@4 15/16 = 94 %**, **MRR 0.661**, **abstención en 6 controles 3/6** — el umbral 0.70 del motor NO separa lo que está fuera de dominio: es el primer hueco que D4 tiene que atacar. `node corpus/_t_bench.mjs`, código ≠ 0 si recall < 75 %.)_
 | F2 | D3 banco con métricas + página pública | `_t_bench.mjs` | recall@4, MRR y controles con número; < 30 s |
 | F3 | D4 híbrido embeddings + re-rank fecha | `_t_bench.mjs` | gana o empata en recall@4/MRR; `corpus.json` ≤ 1,5 MB |
