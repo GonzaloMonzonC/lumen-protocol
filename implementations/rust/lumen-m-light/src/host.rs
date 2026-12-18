@@ -3856,6 +3856,61 @@ fn rag_stats(host: &MemoryHost, args: &[Value]) -> String {
     format!("docs={};chars={}", docs.len(), chars)
 }
 
+/// ── 19-dic-2026 (ADR-010 D1): $DEVICE("rag:docs",[ns],[filtro]) ─────────────
+/// Una linea por DOCUMENTO, ordenada por id:
+///   "— <id> · <n> trozo(s) · <fecha> <estado>"
+/// El filtro es el de rag:query (prefijos de id: `adr/`, `a/|b/`, `-x/` excluye).
+/// El titulo no va aqui: vive dentro del texto (trozo #0), no en una global.
+/// Sirve para "lista de los ADR" o "que documentos hay en security": es una
+/// consulta, no una busqueda, y no depende del tope de lineas de rag:query.
+fn rag_docs_lista(host: &MemoryHost, args: &[Value]) -> String {
+    let ns = args
+        .first()
+        .map(|v| v.as_string())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "RAG".to_string());
+    let filtro = args.get(1).map(|v| v.as_string()).unwrap_or_default();
+    let f = FiltroRag::parse(&filtro);
+    let docs = rag_docs(host, &ns);
+    let mut por: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for (id, _) in &docs {
+        if f.permite(id) {
+            let base = id.split('#').next().unwrap_or(id.as_str());
+            *por.entry(base.to_string()).or_insert(0) += 1;
+        }
+    }
+    // meta: ^RAG("meta",<trozo>,"f"|"e") -> fecha / estado (del trozo #0)
+    let mut meta: std::collections::HashMap<(String, String), String> = std::collections::HashMap::new();
+    for ((n, subs), v) in host.values.iter() {
+        if n.as_str() == "RAG"
+            && subs.len() == 3
+            && matches!(&subs[0], Subscript::String(x) if x.as_str() == "meta")
+        {
+            let campo = rag_sub_text(&subs[2]);
+            if campo == "f" || campo == "e" {
+                meta.insert((rag_sub_text(&subs[1]), campo), v.as_string());
+            }
+        }
+    }
+    let mut lineas: Vec<String> = Vec::new();
+    for (doc, n) in &por {
+        let t0 = format!("{doc}#0");
+        let fecha = meta.get(&(t0.clone(), "f".to_string())).map(|s| s.as_str()).unwrap_or("");
+        let estado = meta.get(&(t0, "e".to_string())).map(|s| s.as_str()).unwrap_or("");
+        let mut cola = format!("{n} trozo(s)");
+        if !fecha.is_empty() || !estado.is_empty() {
+            cola.push_str(&format!(" · {} {}", fecha, estado));
+        }
+        lineas.push(format!("— {doc} · {}", cola.trim_end()));
+    }
+    if lineas.is_empty() {
+        return format!("SIN_DOCS (ns {ns}, filtro \"{filtro}\")");
+    }
+    format!("docs={};
+{}", lineas.len(), lineas.join("
+"))
+}
+
 /// ── 21-nov-2026: RAG VECTORIAL — $DEVICE("rag:embed") ─────────────────────
 ///
 /// POR QUE NO HAY MODELO AQUI: el motor corre en WASM y en nodos de 32 bits;
@@ -6379,6 +6434,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     "index:build" => Ok(Value::String(rag_index_build(self, &args))),
                     "index:stats" => Ok(Value::String(rag_index_stats(self, &args))),
                     "stats" => Ok(Value::String(rag_stats(self, &args))),
+                    // 19-dic-2026 (ADR-010 D1): fichas por documento, para listar una
+                    // familia sin depender de la busqueda.
+                    "docs" => Ok(Value::String(rag_docs_lista(self, &args))),
                     // 21-nov-2026: busqueda VECTORIAL (coseno sobre vectores
                     // precalculados fuera del motor y cargados como datos)
                     "embed" => Ok(Value::String(rag_embed(self, &args))),
