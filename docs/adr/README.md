@@ -17,3 +17,4 @@
 | [ADR-007-cifrado-extremo-a-extremo.md](ADR-007-cifrado-extremo-a-extremo.md) | ADR-007 — Cifrado de extremo a extremo: el que lee el faro | ES |
 | [ADR-008-rutas-dinamicas.md](ADR-008-rutas-dinamicas.md) | ADR-008 — Rutas dinámicas: un endpoint es una fila | ES |
 | [ADR-009-interfaz-del-nodo.md](ADR-009-interfaz-del-nodo.md) | ADR-009 — La interfaz del nodo: un árbol de nodos sobre WASM | ES |
+| [ADR-010-rag-demo-evaluacion.md](ADR-010-rag-demo-evaluacion.md) | ADR-010 — El RAG de la demo de voz: enumerar, medir y no degradar | ES |
