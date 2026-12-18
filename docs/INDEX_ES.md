@@ -1,4 +1,4 @@
-# ◆ Documentación de LUMEN
+# Documentación de LUMEN
 
 > Qué hay en este repositorio y dónde empezar: el [Quickstart](../QUICKSTART_ES.md) para la
 > primera prueba, el [README](../README_ES.md) para el producto, y debajo el mapa de cada

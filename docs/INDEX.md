@@ -1,4 +1,4 @@
-# ◆ LUMEN documentation
+# LUMEN documentation
 
 > What this repository contains and where to start: the [Quickstart](../QUICKSTART.md) for a
 > first run, the [README](../README.md) for the product, and below every document map
