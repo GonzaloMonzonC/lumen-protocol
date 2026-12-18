@@ -1,12 +1,8 @@
 # Documentación de LUMEN
 
-> Qué hay en este repositorio y dónde empezar: el [Quickstart](../QUICKSTART_ES.md) para la
-> primera prueba, el [README](../README_ES.md) para el producto, y debajo el mapa de cada
-> documento (arquitectura, protocolo, operaciones, investigación, seguridad, ADR).
->
-> **Estado:** 2026-12-04 · empieza por el [Quickstart](../QUICKSTART_ES.md) si vienes de cero.
+Bienvenido: esta es la documentación de **LUMEN** — el protocolo, la arquitectura, las operaciones y la investigación. Si vienes de cero, empieza por el [Quickstart](../QUICKSTART_ES.md); para el producto, el [README](../README_ES.md); debajo está el mapa de cada documento.
 
-[English](INDEX.md)
+*Estado: 2026-12-04 · [English](INDEX.md)*
 
 ## Empieza aquí
 
