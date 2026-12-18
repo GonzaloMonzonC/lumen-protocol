@@ -2800,7 +2800,7 @@ fn rag_query_scan(host: &MemoryHost, args: &[Value]) -> String {
         .get(2)
         .map(|v| v.as_number() as usize)
         .unwrap_or(4)
-        .clamp(1, 20);
+        .clamp(1, 100);
     let filtro = args
         .get(3)
         .map(|v| v.as_string())
@@ -3571,7 +3571,7 @@ fn rag_query_idx(host: &MemoryHost, args: &[Value]) -> Option<String> {
         .get(2)
         .map(|v| v.as_number() as usize)
         .unwrap_or(4)
-        .clamp(1, 20);
+        .clamp(1, 100);
     let filtro = args.get(3).map(|v| v.as_string()).unwrap_or_default();
     let min_score = args.get(4).map(|v| v.as_number()).unwrap_or(0.70);
 
@@ -3910,7 +3910,7 @@ fn rag_embed(host: &MemoryHost, args: &[Value]) -> String {
         .get(2)
         .map(|v| v.as_number() as usize)
         .unwrap_or(4)
-        .clamp(1, 20);
+        .clamp(1, 100);
     let filtro = args.get(3).map(|v| v.as_string()).unwrap_or_default();
 
     // vector de la pregunta, precargado por el proxy

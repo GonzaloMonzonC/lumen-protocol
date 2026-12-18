@@ -140,6 +140,8 @@ llevan banco determinista (no gastan cuota) y las de voz, medida de latencia.
 | Fase | Qué | Su prueba | Criterio para pasar |
 |---|---|---|---|
 | F1 | D1 motor (k, filtro, `rag:docs`) | host (Rust) + `_t_recupera` | lista ADR = 9/9; filtro `adr/` correcto; banco 13/13 |
+
+_(19-dic-2026: k y filtro **hechos y medidos** — `.clamp(1, 20)` → `clamp(1, 100)` en los tres sitios del host; `rag:query("ADR","",k,"adr/","0")` devuelve solo docs de `adr/`; la rama LISTA de `voz.m` pasa el filtro por el tema y trae **los 10 ADR + el índice**. El wasm no compilaba: `llm_call_stream_json` re-exportado sin `#[cfg(feature = "minreq")]` en `lib.rs` → corregido. Pendiente: `rag:docs`.)_
 | F2 | D3 banco con métricas + página pública | `_t_bench.mjs` | recall@4, MRR y controles con número; < 30 s |
 | F3 | D4 híbrido embeddings + re-rank fecha | `_t_bench.mjs` | gana o empata en recall@4/MRR; `corpus.json` ≤ 1,5 MB |
 | F4 | D5 voz (continuación, panel p50/p90, half-duplex) | `_t_pregunta` + banco voz | lista completa y cerrada; p50/p90 publicados |

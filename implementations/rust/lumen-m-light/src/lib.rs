@@ -75,7 +75,11 @@ pub mod sql_device;
 pub mod fiber_await;
 
 pub use compiler::{Compiler, Instruction, Opcode, Program};
-pub use host::{GlobalEntry, Host, LlmCallStats, MemoryHost, llm_call_stream_json, llm_call_sync, llm_call_sync_json, llm_call_sync_json_stats, llm_pace_wait, leer_sse, ultimo_send_intentos, ultimo_ttft_ms};
+pub use host::{GlobalEntry, Host, LlmCallStats, MemoryHost, llm_call_sync, llm_call_sync_json, llm_call_sync_json_stats, llm_pace_wait, leer_sse, ultimo_send_intentos, ultimo_ttft_ms};
+// llm_call_stream_json va detras de `minreq` (el build wasm lo excluye): si se
+// re-exporta sin cfg, el wasm no compila (medido 19-dic-2026 al subir el tope de k).
+#[cfg(feature = "minreq")]
+pub use host::llm_call_stream_json;
 pub use value::{Subscript, Value};
 pub use vm::{Execution, LocalScope, LoopFrame, Vm, VmError, VmState, VM_VERSION};
 
