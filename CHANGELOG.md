@@ -7,6 +7,12 @@ lives in `git log` and the GitHub Releases.
 ## [sin publicar]
 
 ### Added
+- **M-Light — `gpu:upload` acepta un ARRAY NATIVO de M (`Value::Array`), sin JSON.**
+  El cuello del device no era el kernel sino `serde_json` (471 ms a 10⁶ floats).
+  Si M pasa un array (no texto), se recorre tal cual y se elimina la
+  serialización: medido en la R7 (Vulkan, `gpu_bench --gis`),
+  **13,7 ms vs 59,1 ms → 4,3×** a 10⁶ valores (8,4× a 10⁴, 4,1× a 10⁵).
+  Test `upload_value_equivale_al_json`: los dos caminos dejan el mismo buffer.
 - **M-Light — el device `gpu:*` gana un kernel GEOGRÁFICO (`gdist`).** Mismo
   contrato que `needs_step`: M decide, la GPU hace la aritmética, la PDB manda.
   Estado = pares `(lat, lon)` en `f32`; `gdist` mide todos los puntos contra el

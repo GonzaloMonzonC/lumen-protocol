@@ -145,6 +145,22 @@ fn main() {
             println!("{n}\t{gpu_ms:.2}\t{cpu_ms:.2}\t{:.1}x\t{up_ms:.1}\t{json_ms:.1}", cpu_ms / gpu_ms);
         }
         println!("# gdist: 1 dispatch = n distancias; json/subir son costes de frontera");
+        // ── frontera: JSON vs array NATIVO de M (Value::Array) ──
+        {
+            use lumen_mlight::value::Value;
+            println!("
+# frontera de subida: JSON (serde_json) vs array nativo de M");
+            println!("# n	valor_nativo_ms	json_ms	ganancia");
+            for n in [10_000usize, 100_000, 1_000_000] {
+                let f: Vec<f64> = (0..n).map(|i| 41.9 + (i % 100) as f64 * 0.013).collect();
+                let arr = Value::Array(f.iter().map(|x| Value::Number(*x)).collect());
+                let j = serde_json::to_string(&f).unwrap();
+                let mut sl = lumen_mlight::gpu::GpuSlot::default();
+                let t_nat = min_ms(|| { std::hint::black_box(lumen_mlight::gpu::upload_value(&mut sl, &arr)); });
+                let t_js = min_ms(|| { let p: Vec<f64> = serde_json::from_str(&j).unwrap(); std::hint::black_box(p); });
+                println!("{n}	{t_nat:.1}	{t_js:.1}	{:.1}x", t_js / t_nat);
+            }
+        }
         return;
     }
 

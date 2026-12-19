@@ -332,6 +332,27 @@ pub fn upload(slot: &mut GpuSlot, json: &str) -> Result<String, String> {
     Ok(upload_f32(slot, &values))
 }
 
+/// `$DEVICE("gpu:upload", <array nativo de M>)` — el MISMO upload pero sin JSON.
+/// Cuando M pasa un array (no texto) el coste de serialización de 10^6 floats
+/// (~470 ms de `serde_json`) desaparece: se recorre el `Value::Array` tal cual.
+pub fn upload_value(slot: &mut GpuSlot, val: &Value) -> Result<String, String> {
+    let Value::Array(items) = val else {
+        return Err("upload: se esperaba un array de numeros".to_string());
+    };
+    if items.is_empty() {
+        return Err("upload: array vacio".to_string());
+    }
+    let values: Vec<f32> = items
+        .iter()
+        .map(|v| match v {
+            Value::Number(n) => *n as f32,
+            Value::String(s) => s.trim().parse::<f32>().unwrap_or(0.0),
+            _ => 0.0,
+        })
+        .collect();
+    Ok(upload_f32(slot, &values))
+}
+
 /// Igual que `upload` pero sin pasar por JSON: lo usa el propio `upload` y sirve
 /// para medir la transferencia sin el coste de parsear (que en 10^6 agentes son
 /// ~80 MB de texto y domina el tiempo si se confunden las dos cosas).
@@ -513,7 +534,11 @@ pub fn call(slot: &mut GpuSlot, action: &str, args: &[Value]) -> Result<Value, S
     let a0 = args.first().map(|v| v.as_string()).unwrap_or_default();
     let out = match action {
         "info" => info(slot),
-        "upload" => upload(slot, &a0)?,
+        "upload" => match args.first() {
+            // array nativo de M: sin JSON (el cuello de 470 ms a 10^6 floats)
+            Some(v @ Value::Array(_)) => upload_value(slot, v)?,
+            _ => upload(slot, &a0)?,
+        },
         "run" => {
             let iters = args
                 .get(1)
@@ -681,6 +706,26 @@ mod tests {
     fn upload_invalido_es_error_de_uso_no_de_hardware() {
         assert!(upload(&mut GpuSlot::default(), "no es json").is_err());
         assert!(upload(&mut GpuSlot::default(), "{}").is_err());
+    }
+
+    /// El array NATIVO de M (`$DEVICE("gpu:upload", A)`) no pasa por JSON y da el
+    /// mismo buffer que el camino de texto: es el que evita los ~470 ms de
+    /// `serde_json` a 10^6 floats (medidos en gpu_bench).
+    #[test]
+    fn upload_value_equivale_al_json() {
+        let vals: Vec<f64> = (0..64).map(|i| (i as f64) * 0.5 + 41.5).collect();
+        let arr = Value::Array(vals.iter().map(|v| Value::Number(*v)).collect());
+        let mut a = GpuSlot::default();
+        let mut b = GpuSlot::default();
+        let j = serde_json::to_string(&vals).unwrap();
+        let ra = upload_value(&mut a, &arr);
+        let rb = upload(&mut b, &j);
+        match (ra, rb) {
+            (Ok(x), Ok(y)) => assert_eq!(x, y, "mismo residente por los dos caminos"),
+            (x, y) => panic!("upload_value={x:?} upload={y:?}"),
+        }
+        // un valor que no es array sigue siendo error de uso
+        assert!(upload_value(&mut a, &Value::String("42".into())).is_err());
     }
 
     /// El fallo que traía el PR: con el estado en un `static`, dos hosts se
