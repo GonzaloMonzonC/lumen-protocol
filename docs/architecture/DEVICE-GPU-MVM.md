@@ -24,7 +24,7 @@ La GPU no «piensa» ni decide nada.
 |---|---|
 | `$DEVICE("gpu:info")` | `1;backend=vulkan adapter="…" driver="…" max_buffer_mb=… stride=… ops=…` |
 | `$DEVICE("gpu:upload",<json estado>)` | sube el estado SoA al buffer del host |
-| `$DEVICE("gpu:run",<kernel>,<iters>)` | ejecuta `needs_step` o `stencil` |
+| `$DEVICE("gpu:run",<kernel>,<iters>)` | ejecuta `needs_step`, `stencil` o `gdist` |
 | `$DEVICE("gpu:download",<n>)` | baja los primeros `n` agentes (32 KB a 4.096) |
 | `$DEVICE("gpu:release")` | libera buffers residentes |
 
@@ -38,6 +38,22 @@ W $DEVICE("gpu:info")
 W $DEVICE("gpu:upload",ESTADO),$DEVICE("gpu:run","needs_step",3)
 W $DEVICE("gpu:download",16)
 ; -> [18.8,19.22,29.0,14.0]
+
+### `gdist` — distancia del punto 0 a todos (GIS)
+
+Estado = pares `(lat, lon)` en `f32`: `[lat0, lon0, lat1, lon1, …]`. El kernel
+mide **todos los puntos contra el punto 0** y escribe el km en el hueco de la
+lat de cada punto (`st[2+i*2]`). Es la misma fórmula que `GDIST.m` del MVM
+(equirectangular con `cos(lat)` por polinomio — el MVM no tiene `sin`/`cos`).
+
+```m
+; un centro (Pamplona) y N puntos por Navarra, como array JSON
+W $DEVICE("gpu:upload",PUNTOS),$DEVICE("gpu:run","gdist",1)
+W $DEVICE("gpu:download",64)          ; km de los primeros 32 puntos
+```
+
+Tolerancia: f32(GPU) vs f64(MVM) → **maxdiff 2,0·10⁻⁴ km (20 cm)** en 300
+puntos de hasta 60 km (test `gdist_coincide_con_cpu`, tope 1 m).
 ```
 
 ## 3. Contrato (lo que un llamante puede asumir)
@@ -98,6 +114,26 @@ pasadas**, 1 M de agentes:
 > referencia en su mínimo. La mediana honesta de ese mismo par es 27,6×. Las dos
 > máquinas dan distinto porque **el par (GPU, CPU) es distinto**: el kernel es casi
 > igual (6,4 vs 7,4 ms), lo que cambia es el intérprete de referencia.
+
+### 5.3 Kernel `gdist` (GIS), AMD Radeon R7 del asus, Vulkan, 2026-12-19
+
+Medido con `gpu_bench --gis` (mínimo de 3 corridas, warm-up previo):
+
+| n puntos | kernel ms | CPU 1 hilo ms | GPU/CPU | subir ms | JSON ms |
+|---|---|---|---|---|---|
+| 100 | 0,26 | 0,00 | 0,0× | 0,0 | 0,0 |
+| 1 000 | 0,27 | 0,02 | 0,1× | 0,0 | 0,1 |
+| 10 000 | 0,30 | 0,14 | 0,5× | 0,1 | 1,0 |
+| 100 000 | 0,94 | 1,22 | **1,3×** | 0,5 | 11,7 |
+| 1 000 000 | 2,26 | 12,51 | **5,5×** | 1,7 | 124,3 |
+
+**Cruce de rentabilidad: ~50 000 puntos.** Por debajo manda el dispatch
+(~0,25 ms); por encima la GPU gana y a 10⁶ da 5,5×. **El JSON de frontera
+sigue siendo el cuello** (124 ms a 10⁶ vs 2,26 ms de kernel, 55×): cualquier
+uso serio vuelve a ser lote desde la PDB/fichero o estado residente + deltas.
+Para un radio GIS normal (10²–10⁴ inmuebles) **CPU gana** y el kernel es
+innecesario — el device existe para el día que haya 10⁵–10⁶ coordenadas
+(una España entera, varios orígenes).
 
 ### 5.2 Costes de frontera a 1 M (L13, mediana)
 

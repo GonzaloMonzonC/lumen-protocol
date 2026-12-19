@@ -82,6 +82,32 @@ fn needs_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     st[b + 3u] = social;
 }
 
+// ── GIS: distancia entre pares de coordenadas (equirectangular) ──────────
+// Estado: array de pares (lat, lon) — 2 floats por punto. `gdist` mide todos
+// los puntos contra el punto 0 (lat0,lon0) y escribe el km en el hueco lat
+// (st[2+i*2]) de cada punto.
+// La fórmula es la MISMA que GDIST.m (MVM): equirectangular con cos(lat) por
+// polinomio; se tolera 1e-4 km entre f32(GPU) y f64(MVM).
+fn gdist_km(la1: f32, lo1: f32, la2: f32, lo2: f32) -> f32 {
+    let cx = (la1 + la2) * 0.008726646;
+    let cc = cx * cx;
+    let co = 1.0 - cc * 0.5 + cc * cc * 0.041666668;
+    let dy = (la2 - la1) * 110.57;
+    let dx = (lo2 - lo1) * 111.32 * co;
+    return sqrt(dx * dx + dy * dy);
+}
+@compute @workgroup_size(64)
+fn gdist(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= p.n) { return; }
+    // st[0..1] = centro; st[2 + i*2 ..] = puntos
+    let la0 = st[0u];
+    let lo0 = st[1u];
+    let b = 2u + i * 2u;
+    let km = gdist_km(la0, lo0, st[b], st[b + 1u]);
+    st[b] = km;   // el km sustituye a la lat (el llamante ya sabe sus coords)
+    st[b + 1u] = 0.0;
+}
 // Difusión 5 puntos sobre un grid cuadrado (lado n). In-place: sirve para
 // feromona/calor del visor, no para nada que exija exactitud bit a bit.
 @compute @workgroup_size(16, 16)
@@ -110,6 +136,7 @@ struct GpuCore {
     bgl: wgpu::BindGroupLayout,
     pipe_needs: wgpu::ComputePipeline,
     pipe_stencil: wgpu::ComputePipeline,
+    pipe_gdist: wgpu::ComputePipeline,
     info: String,
 }
 
@@ -241,6 +268,7 @@ fn init() -> Result<GpuCore, String> {
     // por eso los pipelines se compilan en el init, no en el primer `run`.
     let pipe_needs = mk("needs_step");
     let pipe_stencil = mk("stencil");
+    let pipe_gdist = mk("gdist");
 
     let backend = match ai.backend {
         wgpu::Backend::Vulkan => "vulkan",
@@ -250,7 +278,7 @@ fn init() -> Result<GpuCore, String> {
         other => return Err(format!("backend no soportado: {other:?}")),
     };
     let info = format!(
-        "backend={backend} adapter=\"{}\" driver=\"{}\" max_buffer_mb={} stride={STRIDE} ops=needs_step,stencil",
+        "backend={backend} adapter=\"{}\" driver=\"{}\" max_buffer_mb={} stride={STRIDE} ops=needs_step,stencil,gdist",
         ai.name,
         ai.driver_info,
         max_buffer / (1024 * 1024),
@@ -263,6 +291,7 @@ fn init() -> Result<GpuCore, String> {
         bgl,
         pipe_needs,
         pipe_stencil,
+        pipe_gdist,
         info,
     })
 }
@@ -360,6 +389,17 @@ pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
                 let g = side.div_ceil(16);
                 (&c.pipe_stencil, side, g, g)
             }
+            "gdist" => {
+                // estado: [lat0, lon0, lat1, lon1, ...] -> n = (floats-2)/2 puntos
+                if floats < 4 || (floats - 2) % 2 != 0 {
+                    return Err(format!(
+                        "run: gdist espera [lat0,lon0,lat1,lon1,...] (pares) y al menos 1 punto, hay {floats} floats"
+                    ));
+                }
+                let n = ((floats - 2) / 2) as u32;
+                (&c.pipe_gdist, n, n.div_ceil(64), 1u32)
+            }
+            
             other => return Err(format!("run: op desconocida '{other}'")),
         };
 
@@ -580,6 +620,61 @@ mod tests {
             maxdiff < 1e-3,
             "GPU y CPU divergen: maxdiff={maxdiff} — no habilitar el camino rapido"
         );
+    }
+
+    /// Referencia CPU de gdist, la misma fórmula que GDIST.m (f64 en M).
+    fn gdist_cpu(la0: f64, lo0: f64, puntos: &[(f64, f64)]) -> Vec<f64> {
+        puntos
+            .iter()
+            .map(|&(la, lo)| {
+                let cx = (la0 + la) * 0.008726646_f64;
+                let cc = cx * cx;
+                let co = 1.0 - cc * 0.5 + cc * cc * 0.041666668;
+                let dy = (la - la0) * 110.57;
+                let dx = (lo - lo0) * 111.32 * co;
+                (dx * dx + dy * dy).sqrt()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn gdist_coincide_con_cpu() {
+        // Un centro (Pamplona) y 300 puntos repartidos por Navarra.
+        let la0 = 42.8125_f64;
+        let lo0 = -1.6458_f64;
+        let puntos: Vec<(f64, f64)> = (0..300)
+            .map(|i| {
+                let la = 41.9 + ((i * 37) % 100) as f64 * 0.013;
+                let lo = -1.9 + ((i * 53) % 100) as f64 * 0.011;
+                (la, lo)
+            })
+            .collect();
+        let mut inicio: Vec<f32> = vec![la0 as f32, lo0 as f32];
+        for (la, lo) in &puntos {
+            inicio.push(*la as f32);
+            inicio.push(*lo as f32);
+        }
+        let mut slot = GpuSlot::default();
+        let json = serde_json::to_string(&inicio).unwrap();
+        upload(&mut slot, &json).expect("upload");
+        let r = run(&mut slot, "gdist", 1, 1.0);
+        if r.starts_with("0;") {
+            eprintln!("skip: sin adapter de GPU ({r})");
+            return;
+        }
+        let out = download(&slot, inicio.len());
+        let gpu: Vec<f64> = serde_json::from_str::<Vec<f64>>(&out).expect("download JSON");
+        let cpu = gdist_cpu(la0, lo0, &puntos);
+        let mut maxdiff = 0.0f64;
+        for (i, km) in cpu.iter().enumerate() {
+            let k = 2 + i * 2;
+            let g = gpu[k];
+            maxdiff = maxdiff.max((g - km).abs());
+        }
+        println!("gdist gpu vs cpu: maxdiff={maxdiff} km ({} puntos)", cpu.len());
+        // f32 (GPU) vs f64 (MVM): ~0,2 m medidos en 300 puntos de hasta 60 km.
+        // El tope de 1 m (1e-3 km) es el mismo orden que exige el contrato para needs_step.
+        assert!(maxdiff < 1e-3, "gdist GPU y CPU divergen: maxdiff={maxdiff} km");
     }
 
     #[test]

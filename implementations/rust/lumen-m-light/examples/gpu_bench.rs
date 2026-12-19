@@ -102,8 +102,51 @@ fn corre_m(n: usize, iters: u32) -> f64 {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let solo_mvm = args.iter().any(|a| a == "--mvm");
+    let gis = args.iter().any(|a| a == "--gis");
     let backend = std::env::var("LUMEN_GPU_BACKEND").unwrap_or_else(|_| "auto".into());
     let iters: u32 = 20;
+
+    if gis {
+        // Bench del kernel gdist (GIS): un centro -> n puntos. Escala realista:
+        // 10^2 (una calle), 10^4 (una comarca), 10^6 (una España entera).
+        let mut slot = lumen_mlight::gpu::GpuSlot::default();
+        let info = lumen_mlight::gpu::info(&slot);
+        let sin_gpu = info.starts_with("0;");
+        println!("# fase gdist (GIS equirectangular) · backend={backend}");
+        println!("# gpu:info -> {info}");
+        if sin_gpu { eprintln!("# sin GPU: solo CPU"); }
+        println!("# n\tgpu_ms\tcpu1_ms\tgpu/cpu\tsubir_ms\tjson_ms");
+        for n in [100usize, 1_000, 10_000, 100_000, 1_000_000] {
+            // centro Pamplona + n puntos por Navarra (misma fórmula que GDIST.m)
+            let mut v = Vec::with_capacity(2 + n * 2);
+            v.push(42.8125f32);
+            v.push(-1.6458f32);
+            for i in 0..n {
+                v.push(41.9 + ((i * 37) % 100) as f32 * 0.013);
+                v.push(-1.9 + ((i * 53) % 100) as f32 * 0.011);
+            }
+            let json = serde_json::to_string(&v).unwrap();
+            let (mut gpu_ms, mut up_ms, mut json_ms) = (f64::NAN, f64::NAN, f64::NAN);
+            if !sin_gpu {
+                let _ = lumen_mlight::gpu::upload_f32(&mut slot, &v[..2 + 64 * 2]);
+                let _ = lumen_mlight::gpu::run(&mut slot, "gdist", 1, 1.0);
+                json_ms = min_ms(|| { let p: Vec<f64> = serde_json::from_str(&json).unwrap(); std::hint::black_box(p); });
+                up_ms = min_ms(|| { std::hint::black_box(lumen_mlight::gpu::upload_f32(&mut slot, &v)); });
+                gpu_ms = min_ms(|| { let r = lumen_mlight::gpu::run(&mut slot, "gdist", 1, 1.0); if !r.starts_with("1;") { eprintln!("# n={n}: {r}"); } });
+            }
+            let la0 = 42.8125f64; let lo0 = -1.6458f64;
+            let cpu_ms = min_ms(|| {
+                let mut s = 0.0f64;
+                for i in 0..n { let la = 41.9 + ((i * 37) % 100) as f64 * 0.013; let lo = -1.9 + ((i * 53) % 100) as f64 * 0.011;
+                    let cx = (la0 + la) * 0.008726646; let cc = cx * cx; let co = 1.0 - cc * 0.5 + cc * cc * 0.041666668;
+                    let dy = (la - la0) * 110.57; let dx = (lo - lo0) * 111.32 * co; s += (dx * dx + dy * dy).sqrt(); }
+                std::hint::black_box(s);
+            });
+            println!("{n}\t{gpu_ms:.2}\t{cpu_ms:.2}\t{:.1}x\t{up_ms:.1}\t{json_ms:.1}", cpu_ms / gpu_ms);
+        }
+        println!("# gdist: 1 dispatch = n distancias; json/subir son costes de frontera");
+        return;
+    }
 
     if !solo_mvm {
         let mut slot = lumen_mlight::gpu::GpuSlot::default();

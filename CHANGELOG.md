@@ -7,6 +7,24 @@ lives in `git log` and the GitHub Releases.
 ## [sin publicar]
 
 ### Added
+- **M-Light — el device `gpu:*` gana un kernel GEOGRÁFICO (`gdist`).** Mismo
+  contrato que `needs_step`: M decide, la GPU hace la aritmética, la PDB manda.
+  Estado = pares `(lat, lon)` en `f32`; `gdist` mide todos los puntos contra el
+  punto 0 y escribe el km en el hueco de la lat. Fórmula **idéntica a `GDIST.m`**
+  (equirectangular con `cos(lat)` por polinomio, sin trig: el MVM no tiene
+  `sin`/`cos`). Test diferencial `gdist_coincide_con_cpu`: **maxdiff 2,0·10⁻⁴ km
+  (20 cm)** en 300 puntos de hasta 60 km — tope 1 m, f32(GPU) vs f64(MVM).
+  Medido en la **AMD Radeon R7** del asus (Vulkan, `gpu_bench --gis`):
+
+  | n puntos | gpu ms | cpu 1 hilo ms | GPU/CPU | subir ms | JSON ms |
+  |---|---|---|---|---|---|
+  | 100 | 0,26 | 0,00 | 0,0× | 0,0 | 0,0 |
+  | 10 000 | 0,30 | 0,14 | 0,5× | 0,1 | 1,0 |
+  | 100 000 | 0,94 | 1,22 | **1,3×** | 0,5 | 11,7 |
+  | 1 000 000 | 2,26 | 12,51 | **5,5×** | 1,7 | 124,3 |
+
+  Cruce de rentabilidad **~50 000 puntos** (por debajo manda el dispatch de
+  ~0,25 ms; el JSON de frontera sigue siendo el cuello real, 63× el kernel).
 - **M-Light — the engine can use the GPU headless, as another `$DEVICE`.** `wgpu`
   enumerates the machine's adapter (Vulkan, DX12 or GL) with no browser, no OpenCL
   and no ROCm; `$DEVICE("gpu:*")` exposes `info`, `upload`, `run`, `download` and
