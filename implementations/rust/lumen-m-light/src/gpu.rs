@@ -5,10 +5,12 @@
 //! empaquetado SoA (`f32`, `STRIDE` por agente). La PDB sigue siendo la fuente
 //! de verdad: esto es una calculadora, no un almacén.
 //!
+//! ```text
 //!     S ok=$DEVICE("gpu:upload", ^SERIE("estado"))   ; JSON [f32…] → buffer residente
 //!     S r=$DEVICE("gpu:run","needs_step","20")       ; 20 "horas" en un dispatch
 //!     S ^SERIE("nuevo")=$DEVICE("gpu:download","64") ; solo lo que quepa en M
 //!     I ok=0 D FASE_CPU^PUEBLO                       ; fallback obligatorio
+//! ```
 //!
 //! **Nunca devuelve Err por falta de hardware**: sin adapter responde
 //! `"0;reason=…"` para que la rutina M caiga a su camino en CPU en vez de
