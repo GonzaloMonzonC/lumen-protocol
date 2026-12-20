@@ -145,6 +145,42 @@ fn main() {
             println!("{n}\t{gpu_ms:.2}\t{cpu_ms:.2}\t{:.1}x\t{up_ms:.1}\t{json_ms:.1}", cpu_ms / gpu_ms);
         }
         println!("# gdist: 1 dispatch = n distancias; json/subir son costes de frontera");
+        // ── ESCENARIO FICTICIO POTENTE: matriz demandas x inmuebles (scoring) ──
+        // Casos: Navarra hoy (381x444), comarca (1k x 2k), España (5k x 20k),
+        // y el tope que aguante esta R8 (2 GB max_buffer).
+        println!("
+# ESCENARIO FICTICIO: matriz N x M (demandas x inmuebles) de km");
+        println!("# nd	ni	pares	gpu_ms	cpu_ms	gpu/cpu	subir_ms	MB");
+        for (nd, ni) in [(381usize, 444usize), (1_000, 2_000), (2_000, 5_000), (5_000, 10_000)] {
+            let pares = nd * ni;
+            let total = 2 + 2 * nd + 2 * ni + pares;
+            let mut v: Vec<f32> = Vec::with_capacity(total);
+            v.push(nd as f32); v.push(ni as f32);
+            for i in 0..nd { v.push(41.9 + (i % 100) as f32 * 0.013); v.push(-1.9 + (i % 100) as f32 * 0.011); }
+            for i in 0..ni { v.push(41.9 + (i % 100) as f32 * 0.013); v.push(-1.9 + (i % 100) as f32 * 0.011); }
+            v.resize(total, 0.0);
+            let mb = (total * 4) as f64 / 1e6;
+            let (mut gpu_ms, mut up_ms) = (f64::NAN, f64::NAN);
+            if !sin_gpu {
+                let _ = lumen_mlight::gpu::upload_f32(&mut slot, &v[..2 + 2*nd + 2*ni + 64]);
+                let _ = lumen_mlight::gpu::run(&mut slot, "gpairs", nd as u32, ni as f32);
+                up_ms = min_ms(|| { std::hint::black_box(lumen_mlight::gpu::upload_f32(&mut slot, &v)); });
+                gpu_ms = min_ms(|| { let r = lumen_mlight::gpu::run(&mut slot, "gpairs", nd as u32, ni as f32); if !r.starts_with("1;") { eprintln!("# {nd}x{ni}: {r}"); } });
+            }
+            // CPU: la misma matriz (1 hilo), misma fórmula
+            let dem: Vec<(f64,f64)> = (0..nd).map(|i| (41.9 + (i % 100) as f64 * 0.013, -1.9 + (i % 100) as f64 * 0.011)).collect();
+            let inm: Vec<(f64,f64)> = (0..ni).map(|i| (41.9 + (i % 100) as f64 * 0.013, -1.9 + (i % 100) as f64 * 0.011)).collect();
+            let cpu_ms = min_ms(|| {
+                let mut s = 0.0f64;
+                for d in 0..nd { let (la1, lo1) = dem[d];
+                    for j in 0..ni { let (la2, lo2) = inm[j];
+                        let cx = (la1 + la2) * 0.008726646; let cc = cx*cx; let co = 1.0 - cc*0.5 + cc*cc*0.041666668;
+                        let dy = (la2-la1)*110.57; let dx = (lo2-lo1)*111.32*co;
+                        s += (dx*dx + dy*dy).sqrt(); } }
+                std::hint::black_box(s);
+            });
+            println!("{nd}	{ni}	{pares}	{gpu_ms:.2}	{cpu_ms:.1}	{:.1}x	{up_ms:.0}	{mb:.1}", cpu_ms/gpu_ms);
+        }
         // ── frontera: JSON vs array NATIVO de M (Value::Array) ──
         {
             use lumen_mlight::value::Value;

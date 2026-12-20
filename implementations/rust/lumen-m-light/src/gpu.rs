@@ -54,7 +54,7 @@ use crate::value::Value;
 pub const STRIDE: usize = 8;
 
 const WGSL: &str = r#"
-struct P { n: u32, iters: u32, dt: f32, pad: f32 };
+struct P { n: u32, iters: u32, dt: f32, off: u32 };
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read_write> st: array<f32>;
 
@@ -108,6 +108,32 @@ fn gdist(@builtin(global_invocation_id) gid: vec3<u32>) {
     st[b] = km;   // el km sustituye a la lat (el llamante ya sabe sus coords)
     st[b + 1u] = 0.0;
 }
+
+// ── GIS: matriz N×M (demandas × inmuebles) de distancias ───────────────────
+// Layout del buffer:
+//   st[0] = nd (u32 como f32), st[1] = ni
+//   st[2 .. 2+2*nd]        : pares (lat,lon) de las demandas
+//   st[2+2*nd .. +2*ni]    : pares (lat,lon) de los inmuebles
+//   st[2+2*(nd+ni) .. +nd*ni] : salida km  (k = d*ni + i)
+// Es el caso real del scoring: cada demanda contra toda la oferta.
+@compute @workgroup_size(64)
+fn gpairs(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let k = gid.x + p.off;
+    let nd = u32(p.n);
+    let ni = p.iters;
+    if (k >= nd * ni) { return; }
+    let d = k / ni;
+    let j = k % ni;
+    // offset de los pares de demanda: 2 + 2*d ; de inmuebles: 2 + 2*nd + 2*j
+    let dl = st[2u + 2u * d];
+    let dn = st[2u + 2u * d + 1u];
+    let ib = 2u + 2u * nd + 2u * j;
+    let il = st[ib];
+    let io = st[ib + 1u];
+    let out = 2u + 4u * nd - 2u * nd + 2u * ni;  // 2 + 2*nd + 2*ni
+    st[out + k] = gdist_km(dl, dn, il, io);
+}
+
 // Difusión 5 puntos sobre un grid cuadrado (lado n). In-place: sirve para
 // feromona/calor del visor, no para nada que exija exactitud bit a bit.
 @compute @workgroup_size(16, 16)
@@ -137,6 +163,7 @@ struct GpuCore {
     pipe_needs: wgpu::ComputePipeline,
     pipe_stencil: wgpu::ComputePipeline,
     pipe_gdist: wgpu::ComputePipeline,
+    pipe_gpairs: wgpu::ComputePipeline,
     info: String,
 }
 
@@ -269,6 +296,7 @@ fn init() -> Result<GpuCore, String> {
     let pipe_needs = mk("needs_step");
     let pipe_stencil = mk("stencil");
     let pipe_gdist = mk("gdist");
+    let pipe_gpairs = mk("gpairs");
 
     let backend = match ai.backend {
         wgpu::Backend::Vulkan => "vulkan",
@@ -278,7 +306,7 @@ fn init() -> Result<GpuCore, String> {
         other => return Err(format!("backend no soportado: {other:?}")),
     };
     let info = format!(
-        "backend={backend} adapter=\"{}\" driver=\"{}\" max_buffer_mb={} stride={STRIDE} ops=needs_step,stencil,gdist",
+        "backend={backend} adapter=\"{}\" driver=\"{}\" max_buffer_mb={} stride={STRIDE} ops=needs_step,stencil,gdist,gpairs",
         ai.name,
         ai.driver_info,
         max_buffer / (1024 * 1024),
@@ -292,6 +320,7 @@ fn init() -> Result<GpuCore, String> {
         pipe_needs,
         pipe_stencil,
         pipe_gdist,
+        pipe_gpairs,
         info,
     })
 }
@@ -420,11 +449,31 @@ pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
                 let n = ((floats - 2) / 2) as u32;
                 (&c.pipe_gdist, n, n.div_ceil(64), 1u32)
             }
+            "gpairs" => {
+                // El llamador pasa nd en `iters` y ni en `dt` (la firma de run
+                // solo tiene esos dos enteros). Verifica que el buffer tiene el
+                // tamaño: 2 cabecera + 2*nd + 2*ni + nd*ni km.
+                let nd = iters;
+                let ni = dt as u32;
+                if nd == 0 || ni == 0 {
+                    return Err("gpairs: run(\"gpairs\",<nd>,<ni>) con nd,ni>0".to_string());
+                }
+                let esperado = 2 + 2 * nd as usize + 2 * ni as usize + (nd as usize) * (ni as usize);
+                if floats != esperado {
+                    return Err(format!(
+                        "gpairs: el buffer tiene {floats} floats, se esperaban {esperado} (2+2*nd+2*ni+nd*ni)"
+                    ));
+                }
+                let total = nd * ni;
+                (&c.pipe_gpairs, nd, total.div_ceil(64), 1u32)
+            }
             
             other => return Err(format!("run: op desconocida '{other}'")),
         };
 
-        let pu: [u32; 4] = [n, iters, dt.to_bits(), 0];
+        // gpairs usa n=nd e iters=ni (los dos primeros u32 del uniform)
+        let (pu_n, pu_it) = if op == "gpairs" { (iters, dt as u32) } else { (n, iters) };
+        let pu: [u32; 4] = [pu_n, pu_it, dt.to_bits(), 0];
         if slot.params.is_none() {
             slot.params = Some(c.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("lumen-gpu-params"),
@@ -434,38 +483,43 @@ pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
             }));
         }
         let params = slot.params.as_ref().expect("recien creado");
-        c.queue.write_buffer(params, 0, as_bytes_u32(&pu));
 
-        let bind = c.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("lumen-gpu-bg"),
-            layout: &c.bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: params.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: buf.as_entire_binding(),
-                },
-            ],
-        });
-
-        let mut enc = c
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        // El dispatch de WebGPU/wgpu tiene tope 65535 grupos por dimensión
+        // (max_compute_workgroups_per_dimension, medido en la R8/R7: 65535).
+        // Con 64 hilos/grupo eso son ~4,2M invocaciones por pase; una matriz
+        // grande (p.ej. 5k x 10k = 50M pares) se trocea en varios pases
+        // avanzando `off` (el cuarto campo del uniform).
+        let limite_grupos = 65535u32;
+        let mut hechos = 0u32;
+        let total_inv = gx * gy * 64;
+        loop {
+            c.queue.write_buffer(params, 0, as_bytes_u32(&[pu_n, pu_it, dt.to_bits(), hechos]));
+            let bind = c.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("lumen-gpu-bg"),
+                layout: &c.bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: buf.as_entire_binding() },
+                ],
+            });
+            let (mut paso, mut gx_p) = (total_inv - hechos, gx * gy);
+            if gx_p > limite_grupos { gx_p = limite_grupos; paso = gx_p * 64; }
+            let mut enc = c.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("lumen-gpu-enc"),
             });
-        {
-            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("lumen-gpu-pass"),
-                timestamp_writes: None,
-            });
-            cp.set_pipeline(pipeline);
-            cp.set_bind_group(0, &bind, &[]);
-            cp.dispatch_workgroups(gx, gy, 1);
+            {
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("lumen-gpu-pass"),
+                    timestamp_writes: None,
+                });
+                cp.set_pipeline(pipeline);
+                cp.set_bind_group(0, &bind, &[]);
+                cp.dispatch_workgroups(gx_p, 1, 1);
+            }
+            c.queue.submit([enc.finish()]);
+            hechos += paso;
+            if gx * gy <= limite_grupos || hechos >= total_inv { break; }
         }
-        c.queue.submit([enc.finish()]);
         if let Err(e) = c.device.poll(wgpu::PollType::wait_indefinitely()) {
             return Err(format!("run: el device fallo: {e:?}"));
         }
@@ -700,6 +754,36 @@ mod tests {
         // f32 (GPU) vs f64 (MVM): ~0,2 m medidos en 300 puntos de hasta 60 km.
         // El tope de 1 m (1e-3 km) es el mismo orden que exige el contrato para needs_step.
         assert!(maxdiff < 1e-3, "gdist GPU y CPU divergen: maxdiff={maxdiff} km");
+    }
+
+    /// Matriz N×M: nd demandas x ni inmuebles. El caso real del scoring.
+    #[test]
+    fn gpairs_coincide_con_cpu() {
+        let nd = 40usize;
+        let ni = 60usize;
+        let dem: Vec<(f64, f64)> = (0..nd).map(|i| (42.0 + (i % 20) as f64 * 0.05, -1.7 + (i % 17) as f64 * 0.04)).collect();
+        let inm: Vec<(f64, f64)> = (0..ni).map(|i| (42.1 + (i % 23) as f64 * 0.03, -1.75 + (i % 19) as f64 * 0.035)).collect();
+        let mut v: Vec<f32> = Vec::new();
+        v.push(nd as f32); v.push(ni as f32);
+        for (la, lo) in &dem { v.push(*la as f32); v.push(*lo as f32); }
+        for (la, lo) in &inm { v.push(*la as f32); v.push(*lo as f32); }
+        v.resize(2 + 2 * nd + 2 * ni + nd * ni, 0.0);
+        let mut slot = GpuSlot::default();
+        upload_f32(&mut slot, &v);
+        let r = run(&mut slot, "gpairs", nd as u32, ni as f32);
+        if r.starts_with("0;") { eprintln!("skip: sin GPU ({r})"); return; }
+        let out = download(&slot, 2 + 2 * nd + 2 * ni + nd * ni);
+        let gpu: Vec<f64> = serde_json::from_str::<Vec<f64>>(&out).expect("JSON");
+        let base = 2 + 2 * nd + 2 * ni;
+        let mut maxdiff = 0.0f64;
+        for d in 0..nd {
+            for j in 0..ni {
+                let km = gdist_cpu(dem[d].0, dem[d].1, &[inm[j]])[0];
+                maxdiff = maxdiff.max((gpu[base + d * ni + j] - km).abs());
+            }
+        }
+        println!("gpairs {nd}x{ni} gpu vs cpu: maxdiff={maxdiff} km");
+        assert!(maxdiff < 1e-3, "gpairs GPU y CPU divergen: maxdiff={maxdiff} km");
     }
 
     #[test]

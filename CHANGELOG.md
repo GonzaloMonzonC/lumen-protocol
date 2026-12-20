@@ -13,6 +13,26 @@ lives in `git log` and the GitHub Releases.
   serialización: medido en la R7 (Vulkan, `gpu_bench --gis`),
   **13,7 ms vs 59,1 ms → 4,3×** a 10⁶ valores (8,4× a 10⁴, 4,1× a 10⁵).
   Test `upload_value_equivale_al_json`: los dos caminos dejan el mismo buffer.
+- **M-Light — `gpu:gpairs`: matriz N×M de distancias (demandas × inmuebles).**
+  El caso real del scoring: `run("gpairs", nd, ni)` con el layout
+  `[nd, ni, nd pares, ni pares, nd*ni km]`. Test diferencial
+  `gpairs_coincide_con_cpu` (40×60, maxdiff < 1 m). El dispatch se parte en
+  pases cuando supera `max_compute_workgroups_per_dimension` (65535 grupos ×
+  64 hilos ≈ 4,2M invocaciones por pase) usando `p.off` como desplazamiento.
+
+  Medido en la **AMD Radeon R8 M435DX** del asus (Vulkan, la discreta: el
+  adaptador que wgpu elige primero por `type=DiscreteGpu`, `device=0x6660` —
+  el nombre que reporta dice «R7 Graphics», el chip es la R8):
+
+  | nd × ni | pares | gpu ms | cpu 1 hilo ms | GPU/CPU | subir ms | MB |
+  |---|---|---|---|---|---|---|
+  | 381 × 444 | 169 164 | 0,72 | 1,3 | **1,9×** | 0 | 0,7 |
+  | 1 000 × 2 000 | 2 000 000 | 1,04 | 12,4 | **11,9×** | 1 | 8,0 |
+  | 2 000 × 5 000 | 10 000 000 | 5,09 | 76,3 | **15,0×** | 62 | 40,1 |
+
+  **Límite del hardware**: `max_buffer_binding_size` = 128 MB → una matriz de
+  ~32M floats (p.ej. 5 000 × 10 000 = 50M pares, 200 MB) NO cabe en un solo
+  binding; habría que trocear el buffer o escribir por lotes.
 - **M-Light — el device `gpu:*` gana un kernel GEOGRÁFICO (`gdist`).** Mismo
   contrato que `needs_step`: M decide, la GPU hace la aritmética, la PDB manda.
   Estado = pares `(lat, lon)` en `f32`; `gdist` mide todos los puntos contra el
