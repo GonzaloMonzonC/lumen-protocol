@@ -144,6 +144,35 @@ fn main() {
             });
             println!("{n}\t{gpu_ms:.2}\t{cpu_ms:.2}\t{:.1}x\t{up_ms:.1}\t{json_ms:.1}", cpu_ms / gpu_ms);
         }
+        println!("# ── TROCEO: 5.000 x 10.000 filas (50M pares) en bloques de filas ──");
+        {
+            let (nd_total, ni) = (5_000usize, 10_000usize);
+            let max_binding = 128*1024*1024/4;   // 33.554.432 floats
+            // bloque: nb filas + los ni inmuebles.  nb*ni + 2*nb + 2*ni <= max
+            let nb = (max_binding - 2*ni - 2) / (ni + 2);
+            println!("# filas por bloque: {nb} ({} MB por bloque)", ((nb*ni + 2*nb + 2*ni)*4) as f64 / 1e6);
+            let mut ms_total = 0.0; let mut bloques = 0;
+            let mut done = 0usize;
+            while done < nd_total {
+                let nb_aqui = nb.min(nd_total - done);
+                // buffer del bloque: [nb_aqui, ni, nb_aqui pares, ni pares, nb_aqui*ni]
+                let total = 2 + 2*nb_aqui + 2*ni + nb_aqui*ni;
+                let mut v: Vec<f32> = Vec::with_capacity(total);
+                v.push(nb_aqui as f32); v.push(ni as f32);
+                for i in done..done+nb_aqui { v.push(41.9 + (i % 100) as f32 * 0.013); v.push(-1.9 + (i % 100) as f32 * 0.011); }
+                for i in 0..ni { v.push(41.9 + (i % 100) as f32 * 0.013); v.push(-1.9 + (i % 100) as f32 * 0.011); }
+                v.resize(total, 0.0);
+                let mut slot = lumen_mlight::gpu::GpuSlot::default();
+                let t = Instant::now();
+                lumen_mlight::gpu::upload_f32(&mut slot, &v);
+                let r = lumen_mlight::gpu::run_gpairs(&mut slot, nb_aqui as u32, ni as u32, 0);
+                if r.starts_with("0;") { eprintln!("# bloque fallo: {r}"); break; }
+                ms_total += t.elapsed().as_secs_f64()*1000.0;
+                bloques += 1; done += nb_aqui;
+            }
+            println!("# 5000x10000: {bloques} bloques, {ms_total:.1} ms total (subir+calcular), {} MB por bloque",
+                ((nb*ni + 2*nb + 2*ni)*4) as f64 / 1e6);
+        }
         println!("# gdist: 1 dispatch = n distancias; json/subir son costes de frontera");
         // ── ESCENARIO FICTICIO POTENTE: matriz demandas x inmuebles (scoring) ──
         // Casos: Navarra hoy (381x444), comarca (1k x 2k), España (5k x 20k),
@@ -151,7 +180,7 @@ fn main() {
         println!("
 # ESCENARIO FICTICIO: matriz N x M (demandas x inmuebles) de km");
         println!("# nd	ni	pares	gpu_ms	cpu_ms	gpu/cpu	subir_ms	MB");
-        for (nd, ni) in [(381usize, 444usize), (1_000, 2_000), (2_000, 5_000), (5_000, 10_000)] {
+        for (nd, ni) in [(381usize, 444usize), (1_000, 2_000), (2_000, 5_000)] {
             let pares = nd * ni;
             let total = 2 + 2 * nd + 2 * ni + pares;
             let mut v: Vec<f32> = Vec::with_capacity(total);

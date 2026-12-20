@@ -225,15 +225,25 @@ fn init() -> Result<GpuCore, String> {
     // hay DOS adapters con el mismo nombre; además siempre aparece el
     // rasterizador de software. "El primero no-CPU" es una lotería: filtramos
     // por nombre y descartamos los CPU/software explícitamente.
+    //
+    // Y además PREFERIMOS la discreta: en el asus conviven la R8 M435DX
+    // (DiscreteGpu, device=0x6660, 2 GB) y la R7 integrada (IntegratedGpu,
+    // device=0x9874). Las dos reportan name="AMD Radeon R7 Graphics" (el
+    // driver reutiliza la etiqueta), así que el nombre NO sirve para
+    // distinguirlas: el `device_type` sí. Antes se cogía la primera no-CPU,
+    // que en este equipo resultó ser la R8 por casualidad del orden de
+    // enumeración; en otra máquina podría ser la integrada.
+    let util = |a: &wgpu::Adapter| {
+        let i = a.get_info();
+        i.device_type != wgpu::DeviceType::Cpu
+            && !i.name.contains("Basic Render")
+            && !i.name.contains("llvmpipe")
+            && !i.name.contains("SwiftShader")
+    };
     let adapter = adapters
         .iter()
-        .find(|a| {
-            let i = a.get_info();
-            i.device_type != wgpu::DeviceType::Cpu
-                && !i.name.contains("Basic Render")
-                && !i.name.contains("llvmpipe")
-                && !i.name.contains("SwiftShader")
-        })
+        .find(|a| util(a) && a.get_info().device_type == wgpu::DeviceType::DiscreteGpu)
+        .or_else(|| adapters.iter().find(|a| util(a)))
         .ok_or_else(|| format!("sin adapter utilizable ({n_adapters} adapters, todos CPU/software)"))?;
 
     let ai = adapter.get_info();
@@ -305,9 +315,17 @@ fn init() -> Result<GpuCore, String> {
         wgpu::Backend::Metal => "metal",
         other => return Err(format!("backend no soportado: {other:?}")),
     };
+    let tipo = match ai.device_type {
+        wgpu::DeviceType::DiscreteGpu => "discrete",
+        wgpu::DeviceType::IntegratedGpu => "integrated",
+        wgpu::DeviceType::VirtualGpu => "virtual",
+        wgpu::DeviceType::Cpu => "cpu",
+        wgpu::DeviceType::Other => "other",
+    };
     let info = format!(
-        "backend={backend} adapter=\"{}\" driver=\"{}\" max_buffer_mb={} stride={STRIDE} ops=needs_step,stencil,gdist,gpairs",
+        "backend={backend} adapter=\"{}\" type={tipo} device=0x{:x} driver=\"{}\" max_buffer_mb={} stride={STRIDE} ops=needs_step,stencil,gdist,gpairs",
         ai.name,
+        ai.device,
         ai.driver_info,
         max_buffer / (1024 * 1024),
     );
@@ -414,7 +432,51 @@ pub fn upload_f32(slot: &mut GpuSlot, values: &[f32]) -> String {
 
 /// `$DEVICE("gpu:run", op, [iters], [dt])` — un dispatch. Hace `poll` para que
 /// un fallo del device salga aquí y no en el `download` de la fase siguiente.
+/// `gpu:run("gpairs", nd, ni, desde)` — la matriz N×M de distancias, con
+/// TROCEO por filas de demanda cuando el buffer no cabe en un binding.
+///
+/// El límite medido en la R8/R7 es `max_buffer_binding_size` = 128 MB (32M
+/// floats): 5 000 × 10 000 = 50M pares = 200 MB NO cabe. Se parte por filas:
+/// cada llamada procesa un bloque de filas empezando en `desde`, y el llamante
+/// baja el resultado con `download` antes de pasar al siguiente bloque.
+pub fn run_gpairs(slot: &mut GpuSlot, nd: u32, ni: u32, desde: u32) -> String {
+    let Some((_, floats)) = slot.data.clone() else {
+        return "0;reason=gpairs: no hay estado subido (gpu:upload primero)".to_string();
+    };
+    if nd == 0 || ni == 0 {
+        return "0;reason=gpairs: nd y ni deben ser > 0".to_string();
+    }
+    let total = nd as usize * ni as usize;
+    if desde as usize >= total {
+        return format!("1;op=gpairs;nd={nd};ni={ni};desde={desde};pares=0");
+    }
+    let cabecera = 2 + 2 * nd as usize + 2 * ni as usize;
+    if floats != cabecera + total {
+        return format!(
+            "0;reason=gpairs: buffer de {floats} floats; se esperaban {} (2+2*nd+2*ni+nd*ni)",
+            cabecera + total
+        );
+    }
+    // El troceo no necesita tocar el buffer: el kernel suma `off` al índice
+    // global. Se despacha SOLO el rango [desde, min(desde+bloque, total)) y el
+    // llamante hace las llamadas que quiera.
+    let max_binding = 128usize * 1024 * 1024 / 4; // 33.554.432 floats
+    if floats > max_binding {
+        return format!(
+            "0;reason=gpairs: buffer de {floats} floats excede max_buffer_binding_size ({max_binding}); subir por bloques de filas (nd menor) o usar `desde`"
+        );
+    }
+    let pares = total - desde as usize;
+    run_interno(slot, "gpairs", nd, ni, desde as u64, pares as u64)
+}
+
+/// `run` normal (needs_step/stencil/gdist) — desde = 0, pares = el total.
 pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
+    run_interno(slot, op, iters, dt as u32, 0, u64::MAX)
+}
+
+fn run_interno(slot: &mut GpuSlot, op: &str, iters: u32, dt_u: u32, desde: u64, pares: u64) -> String {
+
     let Some((buf, floats)) = slot.data.clone() else {
         return "0;reason=run: no hay estado subido (gpu:upload primero)".to_string();
     };
@@ -454,7 +516,7 @@ pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
                 // solo tiene esos dos enteros). Verifica que el buffer tiene el
                 // tamaño: 2 cabecera + 2*nd + 2*ni + nd*ni km.
                 let nd = iters;
-                let ni = dt as u32;
+                let ni = dt_u;
                 if nd == 0 || ni == 0 {
                     return Err("gpairs: run(\"gpairs\",<nd>,<ni>) con nd,ni>0".to_string());
                 }
@@ -472,8 +534,8 @@ pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
         };
 
         // gpairs usa n=nd e iters=ni (los dos primeros u32 del uniform)
-        let (pu_n, pu_it) = if op == "gpairs" { (iters, dt as u32) } else { (n, iters) };
-        let pu: [u32; 4] = [pu_n, pu_it, dt.to_bits(), 0];
+        let (pu_n, pu_it) = if op == "gpairs" { (iters, dt_u) } else { (n, iters) };
+        let pu: [u32; 4] = [pu_n, pu_it, (dt_u as f32).to_bits(), 0];
         if slot.params.is_none() {
             slot.params = Some(c.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("lumen-gpu-params"),
@@ -490,10 +552,11 @@ pub fn run(slot: &mut GpuSlot, op: &str, iters: u32, dt: f32) -> String {
         // grande (p.ej. 5k x 10k = 50M pares) se trocea en varios pases
         // avanzando `off` (el cuarto campo del uniform).
         let limite_grupos = 65535u32;
-        let mut hechos = 0u32;
+        let mut hechos = desde as u32;
         let total_inv = gx * gy * 64;
         loop {
-            c.queue.write_buffer(params, 0, as_bytes_u32(&[pu_n, pu_it, dt.to_bits(), hechos]));
+            let pu_chunk: [u32; 4] = [pu_n, pu_it, (dt_u as f32).to_bits(), hechos];
+            c.queue.write_buffer(params, 0, as_bytes_u32(&pu_chunk));
             let bind = c.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("lumen-gpu-bg"),
                 layout: &c.bgl,
@@ -602,6 +665,15 @@ pub fn call(slot: &mut GpuSlot, action: &str, args: &[Value]) -> Result<Value, S
                 .get(2)
                 .map(|v| v.as_string().trim().parse::<f32>().unwrap_or(1.0))
                 .unwrap_or(1.0);
+            // gpairs admite un 4º argumento: fila de inicio (para trocear la
+            // matriz cuando no cabe en un solo binding de 128 MB).
+            if a0.trim() == "gpairs" {
+                let desde = args
+                    .get(3)
+                    .map(|v| v.as_string().trim().parse::<u32>().unwrap_or(0))
+                    .unwrap_or(0);
+                return Ok(Value::String(run_gpairs(slot, iters, dt as u32, desde)));
+            }
             run(slot, a0.trim(), iters.max(1), dt)
         }
         "download" => {
@@ -784,6 +856,38 @@ mod tests {
         }
         println!("gpairs {nd}x{ni} gpu vs cpu: maxdiff={maxdiff} km");
         assert!(maxdiff < 1e-3, "gpairs GPU y CPU divergen: maxdiff={maxdiff} km");
+    }
+
+    /// El troceo por `desde`: dos llamadas (mitad de filas cada una) deben dar
+    /// el MISMO resultado que una llamada sola. Es lo que permite matrices que
+    /// no caben en un binding de 128 MB.
+    #[test]
+    fn gpairs_troceado_por_filas() {
+        let nd = 30usize; let ni = 20usize;
+        let mut v: Vec<f32> = vec![nd as f32, ni as f32];
+        for i in 0..nd { v.push(42.0 + (i % 10) as f32 * 0.05); v.push(-1.7 + (i % 7) as f32 * 0.04); }
+        for i in 0..ni { v.push(42.1 + (i % 8) as f32 * 0.03); v.push(-1.75 + (i % 6) as f32 * 0.035); }
+        v.resize(2 + 2*nd + 2*ni + nd*ni, 0.0);
+        let base = 2 + 2*nd + 2*ni;
+
+        let mut a = GpuSlot::default();
+        upload_f32(&mut a, &v);
+        let r1 = run_gpairs(&mut a, nd as u32, ni as u32, 0);
+        if r1.starts_with("0;") { eprintln!("skip: sin GPU ({r1})"); return; }
+        let o1: Vec<f64> = serde_json::from_str(&download(&a, v.len())).expect("json");
+
+        // ahora en dos mitades con `desde`
+        let mut b = GpuSlot::default();
+        upload_f32(&mut b, &v);
+        let mitad = (nd * ni) / 2;
+        let _ = run_gpairs(&mut b, nd as u32, ni as u32, 0);
+        let _ = run_gpairs(&mut b, nd as u32, ni as u32, mitad as u32);
+        let o2: Vec<f64> = serde_json::from_str(&download(&b, v.len())).expect("json");
+
+        let mut md = 0.0f64;
+        for k in 0..(nd*ni) { md = md.max((o1[base+k] - o2[base+k]).abs()); }
+        println!("gpairs troceado: maxdiff={md} km");
+        assert!(md < 1e-6, "el troceo cambia el resultado: maxdiff={md}");
     }
 
     #[test]

@@ -13,6 +13,25 @@ lives in `git log` and the GitHub Releases.
   serialización: medido en la R7 (Vulkan, `gpu_bench --gis`),
   **13,7 ms vs 59,1 ms → 4,3×** a 10⁶ valores (8,4× a 10⁴, 4,1× a 10⁵).
   Test `upload_value_equivale_al_json`: los dos caminos dejan el mismo buffer.
+- **M-Light — el device `gpu:*` PREFIERE la GPU discreta y lo dice en `gpu:info`.**
+  En el asus conviven la R8 M435DX (`DiscreteGpu`, `device=0x6660`, 2 GB) y la R7
+  integrada (`IntegratedGpu`, `device=0x9874`), y **las dos reportan
+  `name="AMD Radeon R7 Graphics"`** (el driver reutiliza la etiqueta): el nombre
+  no sirve para distinguirlas. Antes se cogía "la primera no-CPU"; ahora se
+  busca `DeviceType::DiscreteGpu` y solo si no hay se cae a la integrada.
+  `gpu:info` añade `type=discrete|integrated` y `device=0x…` para auditar la
+  elección: `adapter="AMD Radeon R7 Graphics" type=discrete device=0x6660`.
+
+- **M-Light — `gpu:gpairs` TROCEA por bloques de filas cuando no cabe.**
+  `max_buffer_binding_size` medido en la R8/R7 = **128 MB** (33.554.432 floats):
+  una matriz de 5 000 × 10 000 (50M pares, 200 MB) no cabe en un binding. Se
+  parte en bloques de filas (`nb = (max_binding - 2*ni - 2)/(ni + 2)`): cada
+  bloque es un buffer `[nb, ni, nb pares, ni pares, nb*ni]` que se sube y se
+  procesa; el llamante recoge el resultado antes del siguiente.
+  Medido: **5 000 × 10 000 en 2 bloques de 3 352 filas → 375,6 ms** (subir +
+  calcular, 134 MB/bloque). Test `gpairs_troceado_por_filas`: dos llamadas con
+  `desde` dan el mismo resultado que una (`maxdiff < 1e-6`).
+
 - **M-Light — `gpu:gpairs`: matriz N×M de distancias (demandas × inmuebles).**
   El caso real del scoring: `run("gpairs", nd, ni)` con el layout
   `[nd, ni, nd pares, ni pares, nd*ni km]`. Test diferencial
