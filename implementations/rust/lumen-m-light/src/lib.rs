@@ -44,6 +44,9 @@ pub mod ddp;
 /// Hardware fisico por $DEVICE("hw:*") — solo /sys (no aplica a wasm).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hw;
+/// Ficheros y streams por `$DEVICE("file:*")` (lo que en M clásico era
+/// OPEN/USE/READ/WRITE/CLOSE). Puente para pasar arrays grandes al device gpu.
+pub mod file;
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
 pub mod gpu;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]

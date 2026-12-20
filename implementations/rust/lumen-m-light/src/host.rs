@@ -1820,6 +1820,17 @@ pub const DEVICE_CATALOG: &[&str] = &[
     "mcp:ping",
     "mcp:tools",
     "mcp:call",
+    // Ficheros (lo que en M clásico era OPEN/USE/READ/WRITE/CLOSE)
+    "file:exists",
+    "file:size",
+    "file:leer",
+    "file:leer_json",
+    "file:escribir",
+    "file:append",
+    "file:borrar",
+    "file:listar",
+    "file:gpu_upload",
+    "file:gpu_download",
     // LLM
     "llm:call",
     "llm:fork",
@@ -6248,6 +6259,44 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             // a la fase en CPU es parte del contrato, no un error.
             #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
             "gpu" => crate::gpu::call(&mut self.gpu, action, &args),
+            // ── FICHEROS (19-dic-2026) ──────────────────────────────────────
+            // Lo que en M clásico era OPEN/USE/READ/WRITE/CLOSE. Dos acciones
+            // puentean el device gpu (necesitan el GpuSlot de este host):
+            //   file:gpu_upload <ruta>        -> array JSON de números -> buffer gpu
+            //   file:gpu_download <ruta> [n]  -> buffer gpu -> fichero JSON
+            // Es lo que permite pasar 10^5+ floats sin meterlos en la línea `-e`.
+            "file" if action == "gpu_upload" => {
+                let ruta = args.first().map(|v| v.as_string()).unwrap_or_default();
+                if ruta.trim().is_empty() {
+                    Ok(Value::String("0;reason=gpu_upload: falta la ruta".into()))
+                } else {
+                    match std::fs::read_to_string(ruta.trim()) {
+                        Err(e) => Ok(Value::String(format!("0;reason=gpu_upload: {e}"))),
+                        Ok(texto) => match crate::gpu::upload(&mut self.gpu, &texto) {
+                            Ok(s) => Ok(Value::String(s)),
+                            Err(e) => Ok(Value::String(format!("0;reason=gpu_upload: {e}"))),
+                        },
+                    }
+                }
+            }
+            "file" if action == "gpu_download" => {
+                // buffer residente -> fichero JSON (array). Para resultados
+                // grandes: `download` en M devuelve texto por stdout, que se
+                // corta a ~38KB; aquí va directo a disco.
+                let ruta = args.first().map(|v| v.as_string()).unwrap_or_default();
+                let max = args.get(1).map(|v| v.as_string().trim().parse::<usize>().unwrap_or(0)).unwrap_or(0);
+                if ruta.trim().is_empty() {
+                    Ok(Value::String("0;reason=gpu_download: falta la ruta".into()))
+                } else {
+                    let n = if max == 0 { usize::MAX } else { max };
+                    let js = crate::gpu::download(&self.gpu, n);
+                    match std::fs::write(ruta.trim(), js.as_bytes()) {
+                        Ok(()) => Ok(Value::String(format!("1;bytes={}", js.len()))),
+                        Err(e) => Ok(Value::String(format!("0;reason=gpu_download: {e}"))),
+                    }
+                }
+            }
+            "file" => crate::file::call(action, &args),
             // ── Embeddings ONNX (12-dic-2026, feature "embed") ───────────────
             //   $DEVICE("vec:info")           -> "1;modelo=…;dim=384;carga_ms=…"
             //   $DEVICE("vec:embed", texto)   -> array JSON [f32…] normalizado L2

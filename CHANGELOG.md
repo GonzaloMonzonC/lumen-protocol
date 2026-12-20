@@ -13,6 +13,18 @@ lives in `git log` and the GitHub Releases.
   serialización: medido en la R7 (Vulkan, `gpu_bench --gis`),
   **13,7 ms vs 59,1 ms → 4,3×** a 10⁶ valores (8,4× a 10⁴, 4,1× a 10⁵).
   Test `upload_value_equivale_al_json`: los dos caminos dejan el mismo buffer.
+- **M-Light — nuevo device `file:*` (lo que en M clásico era OPEN/USE/READ/WRITE/CLOSE).**
+  Acciones: `exists · size · leer · leer_json · escribir · append · borrar ·
+  listar`, más dos puentes con el device gpu:
+  `file:gpu_upload <ruta>` (array JSON de números → buffer residente, sin pasar
+  por texto por M) y `file:gpu_download <ruta> [max]` (buffer → fichero JSON,
+  porque `gpu:download` en M devuelve texto y el stdout se corta a ~38 KB).
+  Mismo contrato que los demás devices: sin fichero responde `0;reason=…`,
+  `Err` sólo por uso incorrecto. **Motivo**: la línea de comandos de Windows no
+  aguanta 1,5 MB en `-e` y M-Light no tenía forma de pasar un array grande al
+  device `gpu:*` (bloqueaba `gpairs` con 127k floats). Tests: `escribir_leer_borrar`,
+  `leer_no_existe_no_es_panico`, `accion_desconocida_es_err_de_uso`.
+
 - **M-Light — el device `gpu:*` PREFIERE la GPU discreta y lo dice en `gpu:info`.**
   En el asus conviven la R8 M435DX (`DiscreteGpu`, `device=0x6660`, 2 GB) y la R7
   integrada (`IntegratedGpu`, `device=0x9874`), y **las dos reportan
