@@ -129,6 +129,16 @@ pub fn call_array(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         return Err("uso: $DEVICE(\"pdb:jsonarr\",\"<ns>\")".to_string());
     }
 
+    // 3er argumento opcional `"noext"`: saltar los registros de portales.
+    // El nodo (inmo_api.py /api/inmo/inmuebles) hace:
+    //   lst = [x for x in lst if not str(x.get("ref") or "").startswith("ext:")]
+    // INMJSON tiene 3276 registros y 3097 son externos (ext:<fuente>:<id>): sin
+    // este filtro la ruta pesaba 3,46 MB y el nodo devuelve 179 (1,15 MB).
+    let saltar_ext = args
+        .get(2)
+        .map(|v| v.as_string().trim() == "noext")
+        .unwrap_or(false);
+
     let mut trozos: Vec<String> = Vec::new();
     let mut cur: Option<Subscript> = None;
     loop {
@@ -137,7 +147,7 @@ pub fn call_array(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         };
         let ruta = [k.clone()];
         let v = lee_valor_o_hijos(host, &ns, &ruta)?;
-        if !v.is_empty() {
+        if !v.is_empty() && !(saltar_ext && es_externo(&v)) {
             trozos.push(v);
         }
         cur = Some(k);
@@ -170,6 +180,41 @@ pub fn call_array(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         }
     }
     Ok(Value::String(out))
+}
+
+/// ¿Este JSON es de un portal (`ref` que empieza por `ext:`)?
+///
+/// Mismo criterio que `inmo_api.py`: `str(x.get('ref')).startswith('ext:')`.
+/// Se mira el texto del JSON (no se parsea entero: son 3,5 MB y aquí se ahorra
+/// un parseo por registro) buscando `"ref"` seguido de `: ` y `ext:`.
+fn es_externo(valor_json: &str) -> bool {
+    // Normalizar espacios: el JSON de INMJSON viene con `"ref": "ext:..."`.
+    let v = valor_json;
+    let mut desde = 0usize;
+    while let Some(p) = v[desde..].find("\"ref\"") {
+        let i = desde + p + 5;
+        // saltar espacios, dos puntos y espacios
+        let mut j = i;
+        let b = v.as_bytes();
+        while j < b.len() && (b[j] == b' ' || b[j] == b'\t') {
+            j += 1;
+        }
+        if j < b.len() && b[j] == b':' {
+            j += 1;
+            while j < b.len() && (b[j] == b' ' || b[j] == b'\t') {
+                j += 1;
+            }
+            // el valor es una cadena JSON: empieza con comilla (`"ext:...`)
+            if j < b.len() && b[j] == b'"' {
+                j += 1;
+            }
+            if v[j..].starts_with("ext:") {
+                return true;
+            }
+        }
+        desde = i;
+    }
+    false
 }
 
 /// **El corazón**: `$G(nodo)` y, si está vacío, concatena sus hijos en orden `$O`.
@@ -301,6 +346,24 @@ mod tests {
     }
 
     #[test]
+    fn jsonarr_noext_salta_los_de_portal() {
+        let h = host_con(vec![
+            ("X", vec!["1"], "{\"ref\": \"25.017169\", \"p\":1}"),
+            ("X", vec!["2"], "{\"ref\": \"ext:fotocasa:99\", \"p\":2}"),
+            ("X", vec!["3"], "{\"ref\":\"ext:idealista:7\"}"),
+            ("X", vec!["4"], "{\"ref\": \"25.019708\"}"),
+        ]);
+        let r = call_array(&h, &[
+            Value::String("X".into()),
+            Value::String("inmuebles".into()),
+            Value::String("noext".into()),
+        ]).unwrap();
+        let j: Json = serde_json::from_str(&r.as_string()).unwrap();
+        assert_eq!(j["n"], 2, "quedan solo los 2 internos");
+        assert_eq!(j["inmuebles"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
     fn jsonarr_con_campo_devuelve_n_y_el_array() {
         let h = host_con(vec![
             ("INMJSON", vec!["a1"], "{\"ref\":\"a1\"}"),
@@ -341,5 +404,16 @@ mod tests {
         let r = call_valor(&h, &[Value::String("INMOAPP".into()), Value::String("chat".into())]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j.as_str().unwrap(), "aabb");
+    }
+}
+
+#[cfg(test)]
+mod test_es_externo {
+    use super::es_externo;
+
+    #[test]
+    fn detecta_ext_en_ref() {
+        assert!(es_externo("{\"ref\": \"ext:fotocasa:99\", \"p\":2}"));
+        assert!(!es_externo("{\"ref\": \"25.017169\", \"p\":1}"));
     }
 }
