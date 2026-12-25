@@ -1831,6 +1831,9 @@ pub const DEVICE_CATALOG: &[&str] = &[
     "file:listar",
     "file:gpu_upload",
     "file:gpu_download",
+    // Datos: leer un global y devolver JSON escapado por Rust (25-dic-2026).
+    "pdb:json",
+    "pdb:jsonv",
     // LLM
     "llm:call",
     "llm:fork",
@@ -6265,6 +6268,10 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             //   file:gpu_upload <ruta>        -> array JSON de números -> buffer gpu
             //   file:gpu_download <ruta> [n]  -> buffer gpu -> fichero JSON
             // Es lo que permite pasar 10^5+ floats sin meterlos en la línea `-e`.
+            // Con la feature `gpu` apagada (es el caso de `mvm-nas`, que no la activa)
+            // estas dos ramas no compilan: `crate::gpu` y `self.gpu` no existen. Se
+            // responde como los demás devices cuando falta el recurso (`0;reason=…`).
+            #[cfg(feature = "gpu")]
             "file" if action == "gpu_upload" => {
                 let ruta = args.first().map(|v| v.as_string()).unwrap_or_default();
                 if ruta.trim().is_empty() {
@@ -6279,6 +6286,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     }
                 }
             }
+            #[cfg(feature = "gpu")]
             "file" if action == "gpu_download" => {
                 // buffer residente -> fichero JSON (array). Para resultados
                 // grandes: `download` en M devuelve texto por stdout, que se
@@ -6295,6 +6303,13 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         Err(e) => Ok(Value::String(format!("0;reason=gpu_download: {e}"))),
                     }
                 }
+            }
+            #[cfg(not(feature = "gpu"))]
+            "file" if action == "gpu_upload" || action == "gpu_download" => {
+                // Este binario no lleva la feature gpu: honesto, no error.
+                Ok(Value::String(format!(
+                    "0;reason={action}: este binario esta compilado sin la feature gpu"
+                )))
             }
             "file" => crate::file::call(action, &args),
             // ── Embeddings ONNX (12-dic-2026, feature "embed") ───────────────
@@ -6466,6 +6481,11 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         ));
                         Ok(Value::String(out))
                     }
+                    // `$DEVICE("pdb:json",<ns>,<sub>…[,"crudo"])` -> JSON escapado por Rust.
+                    // Necesario para las rutas dinámicas de lumen-inmo: en M no hay escape
+                    // ($TR es 1-a-1) y el bucle agotó la memoria (25-dic-2026).
+                    "json" => crate::pdb_json::call(self, &args),
+                    "jsonv" => crate::pdb_json::call_valor(self, &args),
                     otro => Err(format!("pdb:{otro} no existe (usa pdb:censo)")),
                 }
             }

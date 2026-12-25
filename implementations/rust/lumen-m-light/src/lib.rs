@@ -47,6 +47,10 @@ pub mod hw;
 /// Ficheros y streams por `$DEVICE("file:*")` (lo que en M clásico era
 /// OPEN/USE/READ/WRITE/CLOSE). Puente para pasar arrays grandes al device gpu.
 pub mod file;
+/// Leer globals de la PDB y devolver JSON escapado por Rust (`$DEVICE("pdb:json",…)`).
+/// Existe porque en M no hay forma de escapar JSON: `$TR` es 1-a-1 (spec MUMPS) y un
+/// bucle char-a-char agotó la memoria (61 KB → 65 MB, medido 25-dic-2026).
+pub mod pdb_json;
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
 pub mod gpu;
 #[cfg(all(feature = "embed", not(target_arch = "wasm32")))]
