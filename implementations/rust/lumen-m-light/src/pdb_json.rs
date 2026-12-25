@@ -105,6 +105,62 @@ pub fn call_valor(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
     ))
 }
 
+/// Acción `pdb:jsonarr` — **el array JSON de un namespace entero**, montado en Rust.
+///
+///   $DEVICE("pdb:jsonarr","INMJSON")  ->  [<json1>,<json2>,…]
+///
+/// Recorre los hijos de primer nivel (`^NS(k)`), concatena los subnodos de cada uno
+/// (como hace `leer_ns()` de `inmo_api.py` con INMOUT/DEMOUT/CONOUT) y los une en
+/// un array JSON.
+///
+/// **Por qué en Rust**: la alternativa era que la rutina M concatenara 3,5 MB
+/// (INMOUT son 3,55 MB en 3276 registros). Construir cadenas en M es cuadrático y
+/// 61 KB ya agotaban la memoria (medido 25-dic-2026). Aquí el coste es lineal.
+///
+/// Si un hijo no es JSON válido se devuelve tal cual como cadena (no se revienta).
+pub fn call_array(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
+    let ns = args
+        .first()
+        .map(|v| v.as_string())
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if ns.is_empty() {
+        return Err("uso: $DEVICE(\"pdb:jsonarr\",\"<ns>\")".to_string());
+    }
+
+    let mut trozos: Vec<String> = Vec::new();
+    let mut cur: Option<Subscript> = None;
+    loop {
+        let Some(k) = host.order(&ns, &[], cur.as_ref(), 1)? else {
+            break;
+        };
+        let ruta = [k.clone()];
+        let v = lee_valor_o_hijos(host, &ns, &ruta)?;
+        if !v.is_empty() {
+            trozos.push(v);
+        }
+        cur = Some(k);
+    }
+
+    // Montar el array: cada trozo entra como JSON si parsea (para no doble-escapar);
+    // si no parsea, entra como cadena escapada (honesto: no se pierde el dato).
+    let mut out = String::from("[");
+    for (i, t) in trozos.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        match serde_json::from_str::<Json>(t) {
+            Ok(_) => out.push_str(t),
+            Err(_) => {
+                out.push_str(&serde_json::to_string(t).map_err(|e| format!("pdb:jsonarr: {e}"))?)
+            }
+        }
+    }
+    out.push(']');
+    Ok(Value::String(out))
+}
+
 /// **El corazón**: `$G(nodo)` y, si está vacío, concatena sus hijos en orden `$O`.
 ///
 /// Es lo que hace `leer_sync()` en `inmo_api.py`:
@@ -207,6 +263,36 @@ mod tests {
     fn ns_vacio_es_error() {
         let h = host_con(vec![]);
         assert!(call(&h, &[]).is_err());
+    }
+
+    #[test]
+    fn jsonarr_monta_un_array_de_los_hijos() {
+        let h = host_con(vec![
+            ("INMJSON", vec!["a1"], "{\"ref\":\"a1\",\"p\":1}"),
+            ("INMJSON", vec!["a2"], "{\"ref\":\"a2\",\"p\":2}"),
+        ]);
+        let r = call_array(&h, &[Value::String("INMJSON".into())]).unwrap();
+        let j: Json = serde_json::from_str(&r.as_string()).unwrap();
+        assert_eq!(j.as_array().unwrap().len(), 2);
+        assert_eq!(j[0]["ref"], "a1");
+        assert_eq!(j[1]["p"], 2);
+    }
+
+    #[test]
+    fn jsonarr_concatena_subnodos_de_cada_hijo() {
+        let h = host_con(vec![
+            ("X", vec!["k1", "1"], "{\"a\":"),
+            ("X", vec!["k1", "2"], "1}"),
+        ]);
+        let r = call_array(&h, &[Value::String("X".into())]).unwrap();
+        let j: Json = serde_json::from_str(&r.as_string()).unwrap();
+        assert_eq!(j[0]["a"], 1);
+    }
+
+    #[test]
+    fn jsonarr_NS_vacio_es_error() {
+        let h = host_con(vec![]);
+        assert!(call_array(&h, &[]).is_err());
     }
 
     #[test]

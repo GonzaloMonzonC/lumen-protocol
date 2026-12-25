@@ -1834,6 +1834,7 @@ pub const DEVICE_CATALOG: &[&str] = &[
     // Datos: leer un global y devolver JSON escapado por Rust (25-dic-2026).
     "pdb:json",
     "pdb:jsonv",
+    "pdb:jsonarr",
     // LLM
     "llm:call",
     "llm:fork",
@@ -6493,6 +6494,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     // ($TR es 1-a-1) y el bucle agotó la memoria (25-dic-2026).
                     "json" => crate::pdb_json::call(self, &args),
                     "jsonv" => crate::pdb_json::call_valor(self, &args),
+                    "jsonarr" => crate::pdb_json::call_array(self, &args),
                     otro => Err(format!("pdb:{otro} no existe (usa pdb:censo)")),
                 }
             }
