@@ -158,6 +158,17 @@ pub fn call_array(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         }
     }
     out.push(']');
+
+    // 2º argumento = NOMBRE DEL CAMPO: devuelve `{"n":N,"<campo>":[…]}` ya montado.
+    // Es lo que necesitan las rutas de inmo: `{"ok":true,"n":N,"inmuebles":[…]}`.
+    // Hacerlo aquí evita que M tenga que trocear 3,5 MB con $P (sería cuadrático).
+    if let Some(campo) = args.get(1).map(|v| v.as_string().trim().to_string()) {
+        if !campo.is_empty() {
+            let n = trozos.len();
+            let out2 = format!("{{\"n\":{n},\"{campo}\":{out}}}");
+            return Ok(Value::String(out2));
+        }
+    }
     Ok(Value::String(out))
 }
 
@@ -287,6 +298,22 @@ mod tests {
         let r = call_array(&h, &[Value::String("X".into())]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j[0]["a"], 1);
+    }
+
+    #[test]
+    fn jsonarr_con_campo_devuelve_n_y_el_array() {
+        let h = host_con(vec![
+            ("INMJSON", vec!["a1"], "{\"ref\":\"a1\"}"),
+            ("INMJSON", vec!["a2"], "{\"ref\":\"a2\"}"),
+            ("INMJSON", vec!["a3"], "{\"ref\":\"a3\"}"),
+        ]);
+        let r = call_array(&h, &[
+            Value::String("INMJSON".into()),
+            Value::String("inmuebles".into()),
+        ]).unwrap();
+        let j: Json = serde_json::from_str(&r.as_string()).unwrap();
+        assert_eq!(j["n"], 3);
+        assert_eq!(j["inmuebles"].as_array().unwrap().len(), 3);
     }
 
     #[test]
