@@ -88,6 +88,12 @@ embed = ["dep:ort", "dep:tokenizers"]
 name = "gpu_bench"
 required-features = ["gpu"]
 
+# gpu_adapters tambien usa wgpu/pollster (feature gpu): faltaba su entrada y
+# `cargo test` sin la feature fallaba con 6 errores (25-dic-2026).
+[[example]]
+name = "gpu_adapters"
+required-features = ["gpu"]
+
 [patch.crates-io]
 lmdb-master-sys = { path = "vendor/lmdb-master-sys" }
 
