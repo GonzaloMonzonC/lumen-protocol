@@ -6262,6 +6262,13 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             // a la fase en CPU es parte del contrato, no un error.
             #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
             "gpu" => crate::gpu::call(&mut self.gpu, action, &args),
+            // Sin la feature gpu el brazo de arriba no existe y caia al `_`:
+            // «Device 'gpu:info' not supported», que confunde (parece un typo).
+            // Mismo criterio que `lan` sin la feature flota: decir POR QUE.
+            #[cfg(not(all(feature = "gpu", not(target_arch = "wasm32"))))]
+            "gpu" => Err(format!(
+                "gpu:{action} no disponible en este build (compilado sin la feature \"gpu\")"
+            )),
             // ── FICHEROS (19-dic-2026) ──────────────────────────────────────
             // Lo que en M clásico era OPEN/USE/READ/WRITE/CLOSE. Dos acciones
             // puentean el device gpu (necesitan el GpuSlot de este host):
