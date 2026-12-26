@@ -1710,8 +1710,10 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     _ => s.push_str(&add.as_string()),
                 }
                 let v = Value::String(s);
-                self.state.vars.insert(target.to_string(), v.clone());
-                self.state.stack.push(v);
+                // NO clonar: insertar el valor MOVIENDO (antes `v.clone()` copiaba
+                // la cadena entera -1.5 MB- en cada vuelta -> seguia O(n^2)).
+                self.state.vars.insert(target.to_string(), v);
+                self.state.stack.push(Value::Null);
                 continue;
             }
             let value = self.eval_expr(expression, line)?;
