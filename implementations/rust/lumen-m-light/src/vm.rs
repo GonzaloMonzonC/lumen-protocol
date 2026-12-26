@@ -2771,12 +2771,20 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     .get(2)
                     .map(|v| {
                         self.eval_expr(v, line)
-                            .map(|x| x.as_number().max(start as f64) as usize)
+                            .map(|x| x.as_number() as isize)
                     })
                     .transpose()?
                     // M clásico: $E(x,start) sin `to` = DESDE start HASTA EL FINAL
                     // (antes devolvía 1 char). Fix 2026-09-18.
-                    .unwrap_or_else(|| value.chars().count());
+                    .unwrap_or(value.chars().count() as isize);
+                // 26-dic-2026: en MUMPS, si end < start el resultado es CADENA
+                // VACIA. Antes se hacia `.max(start)` en `end`, que forzaba
+                // end=start y devolvia 1 caracter (medido: $E(chr(34)chr(34),2,1)
+                // daba un chr(34) en vez de "").
+                if end < start as isize {
+                    return Ok(Value::String(String::new()));
+                }
+                let end = end as usize;
                 Ok(Value::String(
                     value
                         .chars()
@@ -5052,6 +5060,18 @@ mod for_split_tests {
             );
             assert_eq!(vm.state.output, want, "salida para {code:?}");
         }
+    }
+
+    /// 26-dic-2026: `$E(s, inicio, fin)` con inicio > fin debe dar VACIO
+    /// (antes el `end.max(start)` forzaba 1 caracter).
+    #[test]
+    fn extract_rango_invertido_da_vacio() {
+        let mut host = crate::MemoryHost::default();
+        let source = r#"W "|",$E("abcdef",5,2),"|",$E("abcdef",2,3),"|""#;
+        let program = crate::compiler::Compiler::compile(source).unwrap();
+        let mut vm = crate::Vm::new(program, &mut host);
+        let _ = vm.run();
+        assert_eq!(vm.state.output, "||bc|", "salida inesperada: {:?}", vm.state.output);
     }
 
     /// 26-dic-2026: `$$ETIQ` (funcion LOCAL) dentro de `D ^RUTINA`.
