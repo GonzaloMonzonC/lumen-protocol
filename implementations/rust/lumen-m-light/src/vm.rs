@@ -1696,9 +1696,19 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 let resto = expression[target.len()..].trim_start();
                 let resto = &resto[1..]; // quitar el '_'
                 let add = self.eval_expr(resto.trim(), line)?;
-                let mut base = self.state.vars.get(target).cloned().unwrap_or(Value::Null);
-                let mut s = base.as_string();
-                s.push_str(&add.as_string());
+                // OJO: as_string() CLONA (Value::String(v) => v.clone()). Para que
+                // esto sea O(n) hay que sacar el String de la variable SIN copiar.
+                // Sacar el String de la variable SIN copiar (replace por Null):
+                // as_string()/cloned() clonan 1.5 MB por vuelta -> O(n^2).
+                let mut s = match self.state.vars.get_mut(target) {
+                    Some(Value::String(v)) => std::mem::take(v),
+                    Some(otro) => otro.as_string(),
+                    None => String::new(),
+                };
+                match add {
+                    Value::String(ref a) => s.push_str(a),
+                    _ => s.push_str(&add.as_string()),
+                }
                 let v = Value::String(s);
                 self.state.vars.insert(target.to_string(), v.clone());
                 self.state.stack.push(v);
@@ -5488,5 +5498,22 @@ mod tests_concat_atajo {
         let mut vm = crate::Vm::new(program, &mut host);
         let _ = vm.run();
         assert_eq!(vm.state.output, "hola mundo");
+    }
+
+    /// 26-dic-2026: el atajo debe hacer el bucle de acumulacion RAPIDO.
+    /// 20000 vueltas de "ab" (40 KB): con O(n^2) son ~400 MB copiados (~2 s en
+    /// release, ~mas en debug); con el atajo es O(n) -> ms.
+    #[test]
+    fn acumulador_concat_es_rapido() {
+        let src = "N J,I\n S J=\"\"\n F I=1:1:20000 S J=J_\"ab\"\n W $L(J)";
+        let mut host = crate::MemoryHost::default();
+        let program = crate::compiler::Compiler::compile(src).unwrap();
+        let mut vm = crate::Vm::new(program, &mut host);
+        vm.state.gas_limit = 100_000_000; // el bucle largo necesita gas
+        let t0 = std::time::Instant::now();
+        let ejec = vm.run();
+        let ms = t0.elapsed().as_millis();
+        assert_eq!(vm.state.output.trim(), "40000", "ejecucion={ejec:?}");
+        assert!(ms < 2000, "concatenacion lenta: {ms} ms (atajo no aplicado?)");
     }
 }
