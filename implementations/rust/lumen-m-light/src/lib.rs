@@ -32,6 +32,10 @@ pub mod ssh;
 pub mod shell;
 #[cfg(feature = "zroutines")]
 pub mod zroutines;
+/// Funciones MUMPS/InterSystems clasicas que faltaban: $ZDATE, $ZCONVERT, $ZTR
+/// (26-dic-2026). Se anaden porque las rutinas las usan "porque en MUMPS clasico
+/// estan" y el motor respondia `unsupported function`.
+pub mod zfuncs;
 #[cfg(feature = "spawn")]
 pub mod spawn;
 pub mod transpiler;

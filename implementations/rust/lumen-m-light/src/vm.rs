@@ -35,6 +35,8 @@ pub const FUNCIONES: &[&str] = &[
     "$VIEW", "$V", "$ZERROR", "$ZSEED", "$TLEVEL", "$FNUMBER", "$FN",
     "$ZH", "$INCREMENT", "$I", "$LLM", "$FORK", "$AWAIT", "$FIBER",
     "$YIELD", "$CANCEL", "$ALL",
+    // 26-dic-2026: funciones Z clasicas (src/zfuncs.rs)
+    "$ZDATE", "$ZCONVERT", "$ZCV", "$ZTR",
 ];
 
 /// Distancia de Levenshtein, acotada a lo que importa aqui (nombres cortos).
@@ -2793,6 +2795,42 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         })
                         .collect(),
                 ))
+            }
+            // ── 26-dic-2026: funciones Z clasicas (ver src/zfuncs.rs) ────────
+            // $ZDATE($H[,formato]) -> fecha (YYYY-MM-DD HH:MM:SS por defecto)
+            "$ZDATE" => {
+                let h = self.eval_expr(args.first().map_or("\"\"", String::as_str), line)?.as_string();
+                let fmt = if args.len() >= 2 {
+                    self.eval_expr(args.get(1).map_or("\"\"", String::as_str), line)?.as_string()
+                } else {
+                    String::new()
+                };
+                Ok(Value::String(crate::zfuncs::zdate(&h, &fmt).map_err(|e| VmError::new("MZDATE", e, line))?))
+            }
+            // $ZCONVERT(s,"U"|"L") -> mayusculas / minusculas
+            "$ZCONVERT" | "$ZCV" => {
+                let s = self.eval_expr(args.first().map_or("\"\"", String::as_str), line)?.as_string();
+                let modo = if args.len() >= 2 {
+                    self.eval_expr(args.get(1).map_or("\"\"", String::as_str), line)?.as_string()
+                } else {
+                    String::new()
+                };
+                Ok(Value::String(crate::zfuncs::zconvert(&s, &modo).map_err(|e| VmError::new("MZCONVERT", e, line))?))
+            }
+            // $ZTR(s, desde[, hasta]) -> translate que EXPANDE (a diferencia de $TR)
+            "$ZTR" => {
+                let s = self.eval_expr(args.first().map_or("\"\"", String::as_str), line)?.as_string();
+                let desde = if args.len() >= 2 {
+                    self.eval_expr(args.get(1).map_or("\"\"", String::as_str), line)?.as_string()
+                } else {
+                    String::new()
+                };
+                let hasta = if args.len() >= 3 {
+                    Some(self.eval_expr(args.get(2).map_or("\"\"", String::as_str), line)?.as_string())
+                } else {
+                    None
+                };
+                Ok(Value::String(crate::zfuncs::ztr(&s, &desde, hasta.as_deref())))
             }
             "$S" | "$SELECT" => {
                 for choice in args {
