@@ -27,6 +27,9 @@ pub type LmdbStoreRef<'a> = Option<&'a ()>;
 pub mod smith;
 #[cfg(feature = "ssh")]
 pub mod ssh;
+/// Device `shell:exec` — ejecutar un binario del sistema (p. ej. python) con
+/// lista de permitidos (`^CONFIG("shell_allow")`) y timeout. 25-dic-2026.
+pub mod shell;
 #[cfg(feature = "zroutines")]
 pub mod zroutines;
 #[cfg(feature = "spawn")]

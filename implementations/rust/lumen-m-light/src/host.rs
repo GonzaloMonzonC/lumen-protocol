@@ -1835,6 +1835,8 @@ pub const DEVICE_CATALOG: &[&str] = &[
     "pdb:json",
     "pdb:jsonv",
     "pdb:jsonarr",
+    // Sistema: ejecutar un binario (p. ej. python) con ^CONFIG("shell_allow").
+    "shell:exec",
     // LLM
     "llm:call",
     "llm:fork",
@@ -6529,6 +6531,16 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 match action {
                     "exec" => crate::ssh::ssh_exec(self, &args),
                     _ => Err(format!("Unknown SSH action: {action}")),
+                }
+            }
+            // ── 25-dic-2026: shell:exec — ejecutar un binario del sistema ───
+            // Para lo que NO debe portarse a M (agregaciones en Python, geo_gpu…).
+            // Lista de permitidos OBLIGATORIA: ^CONFIG("shell_allow")="python,otro"
+            //   $DEVICE("shell:exec","python","-c",codigo[,timeout_s])
+            "shell" => {
+                match action {
+                    "exec" => crate::shell::shell_exec(self, &args),
+                    _ => Err(format!("Unknown SHELL action: {action} (exec)")),
                 }
             }
             #[cfg(feature = "zroutines")]
