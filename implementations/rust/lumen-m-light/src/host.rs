@@ -5745,6 +5745,11 @@ impl Host for MemoryHost {
                     return Ok(Some(v.clone()));
                 }
             }
+            // 26-dic-2026: ^HTTP vive SOLO en RAM (ver set). Sin esto, get iria
+            // a LMDB y no encontraria el cuerpo que acaba de dejar la rutina.
+            if ns == "HTTP" {
+                return Ok(self.values.get(&(ns.to_string(), subs.to_vec())).cloned());
+            }
             if let Some(b) = store.get_raw(ns, subs)? {
                 return Ok(Some(Value::String(String::from_utf8_lossy(&b).into_owned())));
             }
@@ -5781,6 +5786,14 @@ impl Host for MemoryHost {
     }
 
     fn set(&mut self, ns: &str, subs: &[Subscript], value: Value) -> Result<(), String> {
+        // 26-dic-2026: ^HTTP es EFIMERO (el canal peticion/respuesta del serve:
+        // ^HTTP("req",..) y ^HTTP("res",..)). Con LMDB activo cada `set` iba a
+        // disco: medido, escribir 1.5 MB en el cuerpo de la respuesta costaba
+        // ~33 s (y 9.6 MB del /boot -> 11.5 s). No son datos: solo RAM.
+        if ns == "HTTP" {
+            self.values.insert((ns.to_string(), subs.to_vec()), value);
+            return Ok(());
+        }
         #[cfg(feature = "lmdb")]
         if let Some(store) = &mut self.lmdb {
             let r = store.set_raw(ns, subs, value.as_string().as_bytes());
@@ -5809,6 +5822,13 @@ impl Host for MemoryHost {
     }
 
     fn kill(&mut self, ns: &str, subs: &[Subscript]) -> Result<u64, String> {
+        // 26-dic-2026: ^HTTP vive solo en RAM (ver set/get).
+        if ns == "HTTP" {
+            let before = self.values.len();
+            self.values
+                .retain(|(cns, csubs), _| cns != ns || !is_prefix(subs, csubs));
+            return Ok((before - self.values.len()) as u64);
+        }
         #[cfg(feature = "lmdb")]
         if let Some(store) = &mut self.lmdb {
             let n = store.kill_raw(ns, subs)?;
@@ -5853,6 +5873,20 @@ impl Host for MemoryHost {
     }
 
     fn data(&self, ns: &str, subs: &[Subscript]) -> Result<u8, String> {
+        // 26-dic-2026: ^HTTP vive solo en RAM (ver set/get/kill).
+        if ns == "HTTP" {
+            let own = self.values.contains_key(&(ns.to_string(), subs.to_vec()));
+            let child = self
+                .values
+                .keys()
+                .any(|(n, c)| n == ns && c.len() > subs.len() && is_prefix(subs, c));
+            return Ok(match (own, child) {
+                (true, true) => 11,
+                (true, false) => 1,
+                (false, true) => 10,
+                (false, false) => 0,
+            });
+        }
         #[cfg(feature = "lmdb")]
         if let Some(store) = &self.lmdb {
             // ^SYSINFO: $D sobre la unión overlay RAM (semillas del host) + store.
@@ -5938,6 +5972,37 @@ impl Host for MemoryHost {
         current: Option<&Subscript>,
         direction: i32,
     ) -> Result<Option<Subscript>, String> {
+        // 26-dic-2026: ^HTTP vive solo en RAM (ver set/get/kill/data).
+        if ns == "HTTP" {
+            let mut candidates: Vec<Subscript> = self
+                .values
+                .keys()
+                .filter(|(cns, subs)| cns == ns && is_prefix(parent, subs) && subs.len() > parent.len())
+                .map(|(_, subs)| subs[parent.len()].clone())
+                .collect();
+            candidates.sort_by(|a, b| a.canonical_cmp(b));
+            candidates.dedup();
+            if direction >= 0 {
+                for candidate in candidates.iter() {
+                    if let Some(ref cur) = current {
+                        if candidate.canonical_cmp(cur) != std::cmp::Ordering::Greater {
+                            continue;
+                        }
+                    }
+                    return Ok(Some(candidate.clone()));
+                }
+            } else {
+                for candidate in candidates.iter().rev() {
+                    if let Some(ref cur) = current {
+                        if candidate.canonical_cmp(cur) != std::cmp::Ordering::Less {
+                            continue;
+                        }
+                    }
+                    return Ok(Some(candidate.clone()));
+                }
+            }
+            return Ok(None);
+        }
         // Backend LMDB: cursor directo O(log n); con ns montada, merge con remotos.
         #[cfg(feature = "lmdb")]
         if let Some(store) = &self.lmdb {
@@ -8974,5 +9039,31 @@ mod tests_json_set {
         let r = json_set(&[s(r#"{"refs":["a","b"]}"#), s("refs[0]"), s("z")]);
         let v: serde_json::Value = serde_json::from_str(&r).unwrap();
         assert_eq!(v["refs"][0], "z");
+    }
+}
+
+#[cfg(test)]
+mod tests_http_ram {
+    use super::*;
+
+    /// 26-dic-2026: ^HTTP es el canal peticion/respuesta del serve y vive SOLO
+    /// en RAM. Antes cada `set` iba a LMDB: escribir 1.5 MB de cuerpo costaba
+    /// ~33 s (medido). Aqui se comprueba que set/get/kill/data/order funcionan
+    /// por el camino RAM (que es lo que usa el serve).
+    #[test]
+    fn http_set_get_kill_en_ram() {
+        let mut h = MemoryHost::default();
+        let subs = [Subscript::String("res".into()), Subscript::String("cuerpo".into())];
+        h.set("HTTP", &subs, Value::String("hola".into())).unwrap();
+        assert_eq!(h.get("HTTP", &subs).unwrap().unwrap().as_string(), "hola");
+        // $D -> 1 (existe) y con hijo -> 11
+        assert_eq!(h.data("HTTP", &subs).unwrap(), 1);
+        assert_eq!(h.data("HTTP", &[]).unwrap(), 10);
+        // $O del padre encuentra "res"
+        let o = h.order("HTTP", &[], None, 1).unwrap();
+        assert!(o.is_some());
+        // kill borra
+        h.kill("HTTP", &subs).unwrap();
+        assert!(h.get("HTTP", &subs).unwrap().is_none());
     }
 }
