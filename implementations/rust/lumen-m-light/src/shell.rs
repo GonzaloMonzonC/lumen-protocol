@@ -31,7 +31,10 @@ use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const MAX_SALIDA: usize = 200_000; // recorte defensivo
+// 26-dic-2026: era 200_000 y eso CORTABA las respuestas grandes del puente:
+// /boot son 9.5 MB -> el JSON llegaba a 200 KB y se rompia (medido: 8202 boot
+// devolvia 200 974 B con el JSON a medias mientras el 8201 daba 9 570 258 B).
+const MAX_SALIDA: usize = 32 * 1024 * 1024; // 32 MB (el /boot mas grande ~10 MB)
 
 /// Lee la lista de permitidos de `^CONFIG("shell_allow")` (separada por comas).
 fn permitidos(host: &MemoryHost) -> Vec<String> {
