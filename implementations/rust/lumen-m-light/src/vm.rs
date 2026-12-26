@@ -5053,6 +5053,26 @@ mod for_split_tests {
             assert_eq!(vm.state.output, want, "salida para {code:?}");
         }
     }
+
+    /// 26-dic-2026: `$$ETIQ` (funcion LOCAL) dentro de `D ^RUTINA`.
+    /// El inline de `D ^RUTINA` reescribe `D ETIQ` -> `D ETIQ^RUTINA`; faltaba
+    /// hacer lo mismo con `$$ETIQ` -> daba "unknown label ETIQ in ".
+    #[test]
+    fn extrinsic_local_dentro_de_do_rutina() {
+        let rutina = "MAIN\n S R=$$DOBLE(21)\n W \"R=\",R,!\n Q\nDOBLE(X)\n Q X*2\n";
+        let mut host = FakeLlmHost::new();
+        host.inner.set_routine("T", rutina);
+        let source = "D ^T";
+        let program = crate::compiler::Compiler::compile(source).unwrap();
+        let mut vm = crate::Vm::new(program, &mut host);
+        let e = vm.run();
+        assert!(!matches!(e, crate::Execution::Error), "no debe fallar: {e:?}");
+        assert!(
+            vm.state.output.contains("R=42"),
+            "esperaba R=42, salida: {:?}",
+            vm.state.output
+        );
+    }
 }
 
 fn split_call_target(value: &str) -> (&str, &str) {
