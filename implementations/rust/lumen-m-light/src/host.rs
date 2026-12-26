@@ -1876,6 +1876,9 @@ pub const DEVICE_CATALOG: &[&str] = &[
     // Datos
     "json:get",
     "json:count",
+    // 26-dic-2026: modificar un JSON (para los POST que cambian un campo)
+    "json:set",
+    "json:del",
     "sql:query",
     "sql:exec",
     "rag:search",
@@ -4293,6 +4296,136 @@ fn json_count(args: &[Value]) -> String {
     cur.as_array().map(|a| a.len().to_string()).unwrap_or_else(|| "0".to_string())
 }
 
+/// 26-dic-2026: `json:set` — pone un campo en un JSON y devuelve el JSON nuevo.
+///   $DEVICE("json:set",JSON,"estado_demanda","Activa")   -> JSON con el campo
+///   $DEVICE("json:set",JSON,"a.b[2]","x")                -> ruta con puntos/indices
+///
+/// Lo necesitan los POST de inmo (demanda-estado, cambio-estado): leen el JSON
+/// del registro, le cambian un campo y lo reescriben en la PDB. Modificar JSON
+/// a mano en M con $P es fragil (comillas, escape); esto lo hace serde.
+///
+/// El valor se interpreta: "true"/"false" -> bool, "null" -> null, numero -> number,
+/// si no -> string. (Asi `estado_demanda` sale "Activa" y un precio sale numero.)
+fn json_set(args: &[Value]) -> String {
+    let raw = args.first().map(|v| v.as_string()).unwrap_or_default();
+    let path = args.get(1).map(|v| v.as_string()).unwrap_or_default();
+    let val = args.get(2).map(|v| v.as_string()).unwrap_or_default();
+    let mut j: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return String::new(),
+    };
+    let segs: Vec<&str> = path.split('.').filter(|s| !s.is_empty()).collect();
+    if segs.is_empty() {
+        return String::new();
+    }
+    // valor tipado
+    let v: serde_json::Value = if val == "null" {
+        serde_json::Value::Null
+    } else if val == "true" {
+        serde_json::Value::Bool(true)
+    } else if val == "false" {
+        serde_json::Value::Bool(false)
+    } else if let Ok(n) = val.parse::<f64>() {
+        serde_json::json!(n)
+    } else {
+        serde_json::Value::String(val)
+    };
+    // recorrer hasta el penultimo; el ultimo es la clave/indice a fijar
+    let mut cur = &mut j;
+    for seg in &segs[..segs.len() - 1] {
+        let (name, idx) = parse_seg(seg);
+        if !name.is_empty() {
+            cur = match cur.get_mut(&name) {
+                Some(x) => x,
+                None => return String::new(),
+            };
+        }
+        if let Some(i) = idx {
+            cur = match cur.get_mut(i) {
+                Some(x) => x,
+                None => return String::new(),
+            };
+        }
+    }
+    let last = segs[segs.len() - 1];
+    let (name, idx) = parse_seg(last);
+    // El ultimo segmento puede ser "campo" (poner en el objeto) o "campo[i]"/"[i]"
+    // (poner en un array). En "campo[i]" hay que ENTRAR en "campo" antes del indice.
+    if !name.is_empty() && idx.is_some() {
+        if let Some(x) = cur.get_mut(&name) {
+            if let Some(i) = idx {
+                if let Some(arr) = x.as_array_mut() {
+                    if i < arr.len() {
+                        arr[i] = v;
+                    }
+                }
+            }
+        }
+        return serde_json::to_string(&j).unwrap_or_default();
+    }
+    if !name.is_empty() {
+        if let Some(obj) = cur.as_object_mut() {
+            obj.insert(name, v);
+        }
+        return serde_json::to_string(&j).unwrap_or_default();
+    }
+    if let Some(i) = idx {
+        if let Some(arr) = cur.as_array_mut() {
+            if i < arr.len() {
+                arr[i] = v;
+            }
+        }
+    }
+    serde_json::to_string(&j).unwrap_or_default()
+}
+
+/// 26-dic-2026: `json:del` — quita un campo de un JSON (lo deja en null).
+///   $DEVICE("json:del",JSON,"inactiva_desde")   -> JSON sin ese campo
+///
+/// Es lo que hace demanda-estado al reactivar: `d.pop('inactiva_desde')`.
+fn json_del(args: &[Value]) -> String {
+    let raw = args.first().map(|v| v.as_string()).unwrap_or_default();
+    let path = args.get(1).map(|v| v.as_string()).unwrap_or_default();
+    let mut j: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return String::new(),
+    };
+    let segs: Vec<&str> = path.split('.').filter(|s| !s.is_empty()).collect();
+    if segs.is_empty() {
+        return String::new();
+    }
+    let mut cur = &mut j;
+    for seg in &segs[..segs.len() - 1] {
+        let (name, idx) = parse_seg(seg);
+        if !name.is_empty() {
+            cur = match cur.get_mut(&name) {
+                Some(x) => x,
+                None => return serde_json::to_string(&j).unwrap_or_default(),
+            };
+        }
+        if let Some(i) = idx {
+            cur = match cur.get_mut(i) {
+                Some(x) => x,
+                None => return serde_json::to_string(&j).unwrap_or_default(),
+            };
+        }
+    }
+    let last = segs[segs.len() - 1];
+    let (name, idx) = parse_seg(last);
+    if !name.is_empty() {
+        if let Some(obj) = cur.as_object_mut() {
+            obj.remove(&name);
+        }
+    } else if let Some(i) = idx {
+        if let Some(arr) = cur.as_array_mut() {
+            if i < arr.len() {
+                arr.remove(i);
+            }
+        }
+    }
+    serde_json::to_string(&j).unwrap_or_default()
+}
+
 /// F6 (14-sep-2026): datos vivos del proceso/sistema para %SS («top» del nodo).
 /// Linux: /proc (status/stat/loadavg/meminfo/uptime/fd). Otros S.O.: lo básico (pid).
 // Stub fuera de Linux (Windows, para que cargo check compile): vacio.
@@ -6670,7 +6803,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 match action {
                     "get" => Ok(Value::String(json_get(&args))),
                     "count" => Ok(Value::String(json_count(&args))),
-                    _ => Err(format!("Unknown JSON action: {action} (get|count)")),
+                    "set" => Ok(Value::String(json_set(&args))),
+                    "del" => Ok(Value::String(json_del(&args))),
+                    _ => Err(format!("Unknown JSON action: {action} (get|count|set|del)")),
                 }
             }
             // ── 04-nov-2026: SQL externo (SOLO LECTURA por defecto) ──
@@ -8796,5 +8931,48 @@ mod tests_filtro_rag {
         assert!(!f.vacio());
         assert!(f.permite("docs/ok.md#1"));
         assert!(!f.permite("docs/x/no.md#2"));
+    }
+}
+
+#[cfg(test)]
+mod tests_json_set {
+    use super::{json_del, json_set};
+    use crate::value::Value;
+
+    fn s(x: &str) -> Value { Value::String(x.to_string()) }
+
+    #[test]
+    fn set_campo_string() {
+        let j = r#"{"ref":"1","estado_demanda":"Pendiente"}"#;
+        let r = json_set(&[s(j), s("estado_demanda"), s("Activa")]);
+        let v: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert_eq!(v["estado_demanda"], "Activa");
+        assert_eq!(v["ref"], "1");
+    }
+
+    #[test]
+    fn set_numero_y_bool() {
+        let r = json_set(&[s(r#"{"a":1}"#), s("a"), s("2.5")]);
+        let v: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert_eq!(v["a"], 2.5);
+        let r2 = json_set(&[s(r#"{"a":1}"#), s("flag"), s("true")]);
+        let v2: serde_json::Value = serde_json::from_str(&r2).unwrap();
+        assert_eq!(v2["flag"], true);
+    }
+
+    #[test]
+    fn del_quita_el_campo() {
+        let j = r#"{"ref":"1","inactiva_desde":"2026-01-01","x":2}"#;
+        let r = json_del(&[s(j), s("inactiva_desde")]);
+        let v: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert!(v.get("inactiva_desde").is_none());
+        assert_eq!(v["x"], 2);
+    }
+
+    #[test]
+    fn set_ruta_con_indice() {
+        let r = json_set(&[s(r#"{"refs":["a","b"]}"#), s("refs[0]"), s("z")]);
+        let v: serde_json::Value = serde_json::from_str(&r).unwrap();
+        assert_eq!(v["refs"][0], "z");
     }
 }
