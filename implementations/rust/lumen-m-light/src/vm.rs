@@ -1712,8 +1712,9 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 let v = Value::String(s);
                 // NO clonar: insertar el valor MOVIENDO (antes `v.clone()` copiaba
                 // la cadena entera -1.5 MB- en cada vuelta -> seguia O(n^2)).
+                // Tampoco se empuja al stack: nadie lo consume con pop (solo se
+                // empuja), asi que en un bucle de 9908 vueltas no se acumulan Nulls.
                 self.state.vars.insert(target.to_string(), v);
-                self.state.stack.push(Value::Null);
                 continue;
             }
             let value = self.eval_expr(expression, line)?;
