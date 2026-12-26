@@ -86,13 +86,17 @@ pub fn shell_exec(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         );
     }
     // Se compara por nombre base del binario (python / python.exe / ruta completa).
+    // Se ignora la extensión (.exe) para que `shell_allow="python"` valide también
+    // "C:\...\Python311\python.exe" (26-dic-2026: el serve como SYSTEM necesita la
+    // ruta absoluta porque su PATH no tiene el python del usuario).
     let base = std::path::Path::new(&bin)
         .file_name()
         .map(|s| s.to_string_lossy().to_lowercase())
         .unwrap_or_else(|| bin.to_lowercase());
+    let sin_ext = |s: &str| s.strip_suffix(".exe").unwrap_or(s).to_string();
     let ok = allow.iter().any(|p| {
         let pl = p.to_lowercase();
-        pl == bin.to_lowercase() || pl == base
+        pl == bin.to_lowercase() || sin_ext(&pl) == sin_ext(&base)
     });
     if !ok {
         return Err(format!(
@@ -236,5 +240,21 @@ mod tests {
         )
         .unwrap();
         assert!(r.as_string().contains("TIMEOUT"), "salida: {}", r.as_string());
+    }
+}
+
+#[cfg(test)]
+mod tests_exe {
+    use super::shell_exec;
+    use crate::host::{Host, MemoryHost};
+    use crate::value::{Subscript, Value};
+
+    #[test]
+    fn allow_sin_exe_valida_ruta_con_exe() {
+        let mut h = MemoryHost::default();
+        h.set("CONFIG", &[Subscript::String("shell_allow".to_string())], Value::String("python".to_string())).unwrap();
+        // ruta inexistente: lo que nos interesa es que NO falle por "no permitido"
+        let r = shell_exec(&h, &[Value::String(r"C:\noexiste\x\python.exe".into()), Value::String("-c".into()), Value::String("print(1)".into())]);
+        if let Err(e) = r { assert!(!e.contains("no permitido"), "no deberia rechazar por allow: {e}"); }
     }
 }
