@@ -1226,6 +1226,18 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                             out = out.replace(&from, &to);
                         }
                     }
+                    // 26-dic-2026: tambien las llamadas a FUNCION local `$$ETIQ`
+                    // -> `$$ETIQ^RUTINA`. Sin esto, dentro de `D ^RUTINA` (que va
+                    // INLINE con el source reescrito) el $$ busca el label en el
+                    // programa del llamador -> "unknown label ETIQ in ".
+                    for suffix in ["(", " ", "\n", "\r\n", ","] {
+                        let from = format!("$${lbl}{suffix}");
+                        let to = match suffix {
+                            "(" => format!("$${lbl}^{name}("),
+                            s => format!("$${lbl}^{name}{s}"),
+                        };
+                        out = out.replace(&from, &to);
+                    }
                 }
                 out
             };
