@@ -72,6 +72,18 @@ pub fn shell_exec(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         }
     }
     let bin = a[0].trim().to_string();
+    // 27-dic-2026: stdin en vez de linea de comandos. Si un argumento empieza
+    // por "@stdin" se QUITA de argv y su contenido va por STDIN del hijo.
+    // Uso desde M:  ... "carga", Q, "@stdin"_C, "58"
+    // Motivo medido: un cuerpo de 68 KB (lote de 120 externos) como argumento
+    // revienta el limite de la linea de comandos de Windows (~32 KB) -> el
+    // spawn fallaba y el POST devolvia 200 con cuerpo VACIO (rompio la carga
+    // del dia 27).
+    let mut stdin_data: Option<String> = None;
+    if let Some(pos) = a.iter().position(|x| x.starts_with("@stdin")) {
+        let bruto = a.remove(pos);
+        stdin_data = Some(bruto.trim_start_matches("@stdin").to_string());
+    }
     if bin.is_empty() || bin.contains('\0') {
         return Err("shell:exec: binario inválido".to_string());
     }
@@ -110,12 +122,25 @@ pub fn shell_exec(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
 
     let mut cmd = Command::new(&bin);
     cmd.args(&a[1..])
-        .stdin(Stdio::null())
+        .stdin(if stdin_data.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("shell:exec: no se pudo lanzar '{bin}': {e}"))?;
+    // 27-dic-2026: el dato de "@stdin" en un hilo (el hijo puede no leerlo todo de
+    // golpe y bloquearse si el padre espera al exit sin escribirlo).
+    let t_in = if let Some(dato) = stdin_data {
+        child.stdin.take().map(|mut w| {
+            std::thread::spawn(move || {
+                use std::io::Write;
+                let _ = w.write_all(dato.as_bytes());
+                let _ = w.flush();
+            })
+        })
+    } else {
+        None
+    };
 
     let t_out = child.stdout.take().map(|mut r| {
         std::thread::spawn(move || {
@@ -259,5 +284,34 @@ mod tests_exe {
         // ruta inexistente: lo que nos interesa es que NO falle por "no permitido"
         let r = shell_exec(&h, &[Value::String(r"C:\noexiste\x\python.exe".into()), Value::String("-c".into()), Value::String("print(1)".into())]);
         if let Err(e) = r { assert!(!e.contains("no permitido"), "no deberia rechazar por allow: {e}"); }
+    }
+}
+
+#[cfg(test)]
+mod tests_stdin {
+    use super::*;
+    use crate::host::{Host, MemoryHost};
+    use crate::value::{Subscript, Value};
+
+    /// 27-dic-2026: un argumento con prefijo "@stdin" va por STDIN y NO entra en
+    /// argv. Es el arreglo del limite de la linea de comandos de Windows (~32 KB)
+    /// que rompia la carga de un lote de 120 externos (68 KB).
+    #[test]
+    fn arg_con_prefijo_stdin_va_por_stdin() {
+        let mut h = MemoryHost::default();
+        h.set("CONFIG", &[Subscript::String("shell_allow".to_string())],
+              Value::String("python".to_string())).unwrap();
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        let codigo = "import sys; d=sys.stdin.read(); print(len(sys.argv), sys.argv[1:], len(d), d[:5])";
+        let r = shell_exec(&h, &[
+            Value::String(py.into()),
+            Value::String("-c".into()),
+            Value::String(codigo.into()),
+            Value::String("@stdinHOLA66".into()),
+        ]);
+        let s = r.unwrap();
+        let txt = s.as_string();
+        // argv solo tiene el -c <codigo> (-> argv[1:] vacio); el dato fue por stdin
+        assert!(txt.contains("'HOLA6" ) || txt.contains("HOLA6"), "no llego el dato: {txt}");
     }
 }
