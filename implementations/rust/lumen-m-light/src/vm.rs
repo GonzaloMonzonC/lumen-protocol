@@ -1703,13 +1703,13 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 // 27-dic-2026: con Arc<str> el atajo ya no hace falta para evitar
                 // copias (clonar es O(1)), pero se conserva: push_str sobre la
                 // MISMA cadena evita incluso reasignar el Arc en cada vuelta.
-                // 27-dic-2026 (C): Cadena = Arc<String>. El atajo hace push_str
-                // SOBRE LA MISMA cadena (Arc::make_mut da &mut String cuando la
-                // referencia es unica): O(n). Con Arc<str> no se puede (es
-                // inmutable) y v.to_string() copiaba 1.5 MB por vuelta: medido
-                // en el asus, 491 ms -> 19.8 s (regresion de 40x).
-                let mut cad: Arc<String> = match self.state.vars.get(target) {
-                    Some(Value::String(v)) => v.clone(),
+                // 27-dic-2026 (C): Cadena = Arc<String>.
+                // OJO: hay que SACAR el Arc del map (remove), no clonarlo. Si se
+                // clona, hay 2 referencias (la del map y la local) y Arc::make_mut
+                // COPIA la cadena entera en cada vuelta -> medido en el asus 12.5 s
+                // (con remove: unique -> push_str sobre la misma -> O(n)).
+                let mut cad: Arc<String> = match self.state.vars.remove(target) {
+                    Some(Value::String(v)) => v,
                     Some(otro) => Arc::new(otro.as_string()),
                     None => Arc::new(String::new()),
                 };
