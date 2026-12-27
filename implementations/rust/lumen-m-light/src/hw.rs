@@ -24,7 +24,7 @@ fn lee(p: &str) -> String {
 /// Devuelve los argumentos como texto (para no depender de Value::as_string).
 fn txt(v: Option<&Value>) -> String {
     match v {
-        Some(Value::String(s)) => s.clone(),
+        Some(Value::String(s)) => s.to_string(),
         _ => String::new(),
     }
 }
@@ -80,13 +80,13 @@ pub fn hw_device(action: &str, args: &[Value]) -> Result<Value, String> {
             if out.is_empty() {
                 out = "sin /sys legible".to_string();
             }
-            Ok(Value::String(out.trim_end().to_string()))
+            Ok(Value::cadena(out.trim_end().to_string()))
         }
         "temp" => {
             if let Some(t) = temperatura_en("/sys") {
-                return Ok(Value::String(t));
+                return Ok(Value::cadena(t));
             }
-            Ok(Value::String(String::new()))
+            Ok(Value::cadena(String::new()))
         }
         "rfkill" => {
             let op = txt(args.first());
@@ -113,7 +113,7 @@ pub fn hw_device(action: &str, args: &[Value]) -> Result<Value, String> {
             if out.is_empty() {
                 out = "sin rfkill".to_string();
             }
-            Ok(Value::String(out.trim_end().to_string()))
+            Ok(Value::cadena(out.trim_end().to_string()))
         }
         "net" => {
             let i = txt(args.first());
@@ -122,7 +122,7 @@ pub fn hw_device(action: &str, args: &[Value]) -> Result<Value, String> {
             }
             let base = format!("/sys/class/net/{i}");
             if !std::path::Path::new(&base).exists() {
-                return Ok(Value::String(format!("{i}: NO EXISTE")));
+                return Ok(Value::cadena(format!("{i}: NO EXISTE")));
             }
             let oper = lee(&format!("{base}/operstate"));
             let carrier = lee(&format!("{base}/carrier"));
@@ -131,7 +131,7 @@ pub fn hw_device(action: &str, args: &[Value]) -> Result<Value, String> {
                 .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()))
                 .unwrap_or_default();
             let velocidad = lee(&format!("{base}/speed"));
-            Ok(Value::String(format!(
+            Ok(Value::cadena(format!(
                 "{i}: {oper} · carrier={carrier} · driver={drv} · speed={velocidad}"
             )))
         }
@@ -141,10 +141,10 @@ pub fn hw_device(action: &str, args: &[Value]) -> Result<Value, String> {
                 if std::path::Path::new(&p).exists() {
                     let cap = lee(&format!("{p}/capacity"));
                     let st = lee(&format!("{p}/status"));
-                    return Ok(Value::String(format!("{b}: {cap}% · {st}")));
+                    return Ok(Value::cadena(format!("{b}: {cap}% · {st}")));
                 }
             }
-            Ok(Value::String("sin bateria".to_string()))
+            Ok(Value::cadena("sin bateria".to_string()))
         }
         _ => Err(format!(
             "Unknown HW action: {action} (list, temp, rfkill, net, battery)"
@@ -301,7 +301,7 @@ mod tests {
     fn ejecuta(action: &str, args: &[&str]) -> String {
         let vals: Vec<crate::value::Value> = args
             .iter()
-            .map(|s| crate::value::Value::String((*s).to_string()))
+            .map(|s| crate::value::Value::cadena((*s).to_string()))
             .collect();
         match hw_device(action, &vals) {
             Ok(v) => v.as_string(),

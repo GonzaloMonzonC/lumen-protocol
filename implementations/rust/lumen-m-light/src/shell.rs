@@ -196,7 +196,7 @@ pub fn shell_exec(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
     }
 
     if killed {
-        return Ok(Value::String(format!(
+        return Ok(Value::cadena(format!(
             "shell:exec: TIMEOUT de {timeout_s}s (proceso terminado)\n{}",
             cap(&text)
         )));
@@ -209,7 +209,7 @@ pub fn shell_exec(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
     } else if rc != 0 {
         out.push_str(&format!("\n(rc={rc})"));
     }
-    Ok(Value::String(out))
+    Ok(Value::cadena(out))
 }
 
 #[cfg(test)]
@@ -224,7 +224,7 @@ mod tests {
             h.set(
                 "CONFIG",
                 &[Subscript::String("shell_allow".to_string())],
-                Value::String(allow.to_string()),
+                Value::cadena(allow.to_string()),
             )
             .unwrap();
         }
@@ -234,21 +234,21 @@ mod tests {
     #[test]
     fn deshabilitado_sin_shell_allow() {
         let h = host_con_allow("");
-        let e = shell_exec(&h, &[Value::String("python".into()), Value::String("-c".into()), Value::String("print(1)".into())]).unwrap_err();
+        let e = shell_exec(&h, &[Value::cadena("python"), Value::cadena("-c"), Value::cadena("print(1)")]).unwrap_err();
         assert!(e.contains("shell_allow"), "error esperado: {e}");
     }
 
     #[test]
     fn binario_no_permitido_es_error() {
         let h = host_con_allow("python");
-        let e = shell_exec(&h, &[Value::String("cmd".into()), Value::String("/c".into()), Value::String("echo hola".into())]).unwrap_err();
+        let e = shell_exec(&h, &[Value::cadena("cmd"), Value::cadena("/c"), Value::cadena("echo hola")]).unwrap_err();
         assert!(e.contains("no permitido"), "error esperado: {e}");
     }
 
     #[test]
     fn ejecuta_y_devuelve_stdout() {
         let h = host_con_allow("echo");
-        let r = shell_exec(&h, &[Value::String("echo".into()), Value::String("hola shell".into())]).unwrap();
+        let r = shell_exec(&h, &[Value::cadena("echo"), Value::cadena("hola shell")]).unwrap();
         assert!(r.as_string().contains("hola shell"), "salida: {}", r.as_string());
     }
 
@@ -259,10 +259,10 @@ mod tests {
         let r = shell_exec(
             &h,
             &[
-                Value::String("ping".into()),
-                Value::String("-n".into()),
-                Value::String("30".into()),
-                Value::String("127.0.0.1".into()),
+                Value::cadena("ping"),
+                Value::cadena("-n"),
+                Value::cadena("30"),
+                Value::cadena("127.0.0.1"),
                 Value::Number(1.0),
             ],
         )
@@ -280,9 +280,9 @@ mod tests_exe {
     #[test]
     fn allow_sin_exe_valida_ruta_con_exe() {
         let mut h = MemoryHost::default();
-        h.set("CONFIG", &[Subscript::String("shell_allow".to_string())], Value::String("python".to_string())).unwrap();
+        h.set("CONFIG", &[Subscript::String("shell_allow".to_string())], Value::cadena("python".to_string())).unwrap();
         // ruta inexistente: lo que nos interesa es que NO falle por "no permitido"
-        let r = shell_exec(&h, &[Value::String(r"C:\noexiste\x\python.exe".into()), Value::String("-c".into()), Value::String("print(1)".into())]);
+        let r = shell_exec(&h, &[Value::cadena(r"C:\noexiste\x\python.exe"), Value::cadena("-c"), Value::cadena("print(1)")]);
         if let Err(e) = r { assert!(!e.contains("no permitido"), "no deberia rechazar por allow: {e}"); }
     }
 }
@@ -300,14 +300,14 @@ mod tests_stdin {
     fn arg_con_prefijo_stdin_va_por_stdin() {
         let mut h = MemoryHost::default();
         h.set("CONFIG", &[Subscript::String("shell_allow".to_string())],
-              Value::String("python".to_string())).unwrap();
+              Value::cadena("python".to_string())).unwrap();
         let py = if cfg!(windows) { "python" } else { "python3" };
         let codigo = "import sys; d=sys.stdin.read(); print(len(sys.argv), sys.argv[1:], len(d), d[:5])";
         let r = shell_exec(&h, &[
-            Value::String(py.into()),
-            Value::String("-c".into()),
-            Value::String(codigo.into()),
-            Value::String("@stdinHOLA66".into()),
+            Value::cadena(py),
+            Value::cadena("-c"),
+            Value::cadena(codigo),
+            Value::cadena("@stdinHOLA66"),
         ]);
         let s = r.unwrap();
         let txt = s.as_string();

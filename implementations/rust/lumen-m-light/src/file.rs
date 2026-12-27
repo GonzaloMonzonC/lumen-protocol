@@ -36,7 +36,7 @@ use crate::value::Value;
 
 fn txt(v: Option<&Value>) -> String {
     match v {
-        Some(Value::String(s)) => s.clone(),
+        Some(Value::String(s)) => s.to_string(),
         Some(Value::Number(n)) => {
             if n.fract() == 0.0 {
                 format!("{}", *n as i64)
@@ -111,7 +111,7 @@ pub fn call(action: &str, args: &[Value]) -> Result<Value, String> {
         "gpu_download" => gpu_download(&ruta, num(args.get(1))),
         other => return Err(format!("file: accion desconocida '{other}'")),
     };
-    Ok(Value::String(out))
+    Ok(Value::cadena(out))
 }
 
 fn leer(ruta: &str, max: Option<usize>) -> String {
@@ -199,25 +199,25 @@ mod tests {
     fn escribir_leer_borrar() {
         let p = tmp("rw");
         let ps = p.to_string_lossy().to_string();
-        let r = call("escribir", &[Value::String(ps.clone()), Value::String("hola mundo".into())]);
-        assert!(call("exists", &[Value::String(ps.clone())]).unwrap().as_string() == "1");
+        let r = call("escribir", &[Value::cadena(ps.clone()), Value::cadena("hola mundo")]);
+        assert!(call("exists", &[Value::cadena(ps.clone())]).unwrap().as_string() == "1");
         match r { Ok(v) => assert_eq!(v.as_string(), "1;bytes=10"), other => panic!("{other:?}") }
-        let le = call("leer", &[Value::String(ps.clone())]).unwrap();
+        let le = call("leer", &[Value::cadena(ps.clone())]).unwrap();
         assert_eq!(le.as_string(), "hola mundo");
-        let sz = call("size", &[Value::String(ps.clone())]).unwrap();
+        let sz = call("size", &[Value::cadena(ps.clone())]).unwrap();
         assert_eq!(sz.as_string(), "1;bytes=10");
         // append
-        let _ = call("append", &[Value::String(ps.clone()), Value::String(" +2".into())]);
-        let le2 = call("leer", &[Value::String(ps.clone())]).unwrap();
+        let _ = call("append", &[Value::cadena(ps.clone()), Value::cadena(" +2")]);
+        let le2 = call("leer", &[Value::cadena(ps.clone())]).unwrap();
         assert_eq!(le2.as_string(), "hola mundo +2");
-        let bo = call("borrar", &[Value::String(ps.clone())]).unwrap();
+        let bo = call("borrar", &[Value::cadena(ps.clone())]).unwrap();
         assert_eq!(bo.as_string(), "1");
-        assert_eq!(call("exists", &[Value::String(ps)]).unwrap().as_string(), "0");
+        assert_eq!(call("exists", &[Value::cadena(ps)]).unwrap().as_string(), "0");
     }
 
     #[test]
     fn leer_no_existe_no_es_panico() {
-        let r = call("leer", &[Value::String("C:/no/existe/xyz_12345.txt".into())]).unwrap();
+        let r = call("leer", &[Value::cadena("C:/no/existe/xyz_12345.txt")]).unwrap();
         assert!(r.as_string().starts_with("0;reason="));
     }
 

@@ -73,7 +73,7 @@ pub fn call(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
     } else {
         json!({"ok": true, "ns": ns, "valor": valor})
     };
-    Ok(Value::String(out.to_string()))
+    Ok(Value::cadena(out.to_string()))
 }
 
 /// Acción `pdb:jsonv` — como `pdb:json` pero devuelve **sólo el valor escapado
@@ -100,7 +100,7 @@ pub fn call_valor(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
     let valor = lee_valor_o_hijos(host, &ns, &subs)?;
     // serde_json::to_string escapa y pone las comillas: es exactamente lo que se
     // quiere concatenar en un JSON construido a mano en M.
-    Ok(Value::String(
+    Ok(Value::cadena(
         serde_json::to_string(&valor).map_err(|e| format!("pdb:jsonv: {e}"))?,
     ))
 }
@@ -176,10 +176,10 @@ pub fn call_array(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         if !campo.is_empty() {
             let n = trozos.len();
             let out2 = format!("{{\"n\":{n},\"{campo}\":{out}}}");
-            return Ok(Value::String(out2));
+            return Ok(Value::cadena(out2));
         }
     }
-    Ok(Value::String(out))
+    Ok(Value::cadena(out))
 }
 
 /// ¿Este JSON es de un portal (`ref` que empieza por `ext:`)?
@@ -231,7 +231,7 @@ fn lee_valor_o_hijos(
     subs: &[Subscript],
 ) -> Result<String, String> {
     let mut v = match host.get(ns, subs)? {
-        Some(Value::String(s)) => s,
+        Some(Value::String(s)) => s.to_string(),
         Some(otro) => otro.as_string(),
         None => String::new(),
     };
@@ -266,7 +266,7 @@ mod tests {
                 .into_iter()
                 .map(|s| Subscript::String(s.to_string()))
                 .collect();
-            h.set(ns, &ss, Value::String(val.to_string())).unwrap();
+            h.set(ns, &ss, Value::cadena(val.to_string())).unwrap();
         }
         h
     }
@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn valor_simple_escapa_comillas() {
         let h = host_con(vec![("INMOAPP", vec!["notas"], "{\"a\":1}")]);
-        let r = call(&h, &[Value::String("INMOAPP".into()), Value::String("notas".into())]).unwrap();
+        let r = call(&h, &[Value::cadena("INMOAPP"), Value::cadena("notas")]).unwrap();
         let s = r.as_string();
         let j: Json = serde_json::from_str(&s).unwrap();
         assert_eq!(j["valor"], "{\"a\":1}");           // al parsear vuelve el original
@@ -288,7 +288,7 @@ mod tests {
             ("INMOAPP", vec!["chat", "2"], "bbb"),
             ("INMOAPP", vec!["chat", "3"], "ccc"),
         ]);
-        let r = call(&h, &[Value::String("INMOAPP".into()), Value::String("chat".into())]).unwrap();
+        let r = call(&h, &[Value::cadena("INMOAPP"), Value::cadena("chat")]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j["valor"], "aaabbbccc");
     }
@@ -297,9 +297,9 @@ mod tests {
     fn crudo_no_escapa() {
         let h = host_con(vec![("INMOAPP", vec!["altas"], "[{\"x\":1}]")]);
         let r = call(&h, &[
-            Value::String("INMOAPP".into()),
-            Value::String("altas".into()),
-            Value::String("crudo".into()),
+            Value::cadena("INMOAPP"),
+            Value::cadena("altas"),
+            Value::cadena("crudo"),
         ]).unwrap();
         let s = r.as_string();
         let j: Json = serde_json::from_str(&s).unwrap();
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn sin_dato_devuelve_vacio_no_err() {
         let h = host_con(vec![]);
-        let r = call(&h, &[Value::String("INMOAPP".into()), Value::String("voz".into())]).unwrap();
+        let r = call(&h, &[Value::cadena("INMOAPP"), Value::cadena("voz")]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j["valor"], "");
     }
@@ -327,7 +327,7 @@ mod tests {
             ("INMJSON", vec!["a1"], "{\"ref\":\"a1\",\"p\":1}"),
             ("INMJSON", vec!["a2"], "{\"ref\":\"a2\",\"p\":2}"),
         ]);
-        let r = call_array(&h, &[Value::String("INMJSON".into())]).unwrap();
+        let r = call_array(&h, &[Value::cadena("INMJSON")]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j.as_array().unwrap().len(), 2);
         assert_eq!(j[0]["ref"], "a1");
@@ -340,7 +340,7 @@ mod tests {
             ("X", vec!["k1", "1"], "{\"a\":"),
             ("X", vec!["k1", "2"], "1}"),
         ]);
-        let r = call_array(&h, &[Value::String("X".into())]).unwrap();
+        let r = call_array(&h, &[Value::cadena("X")]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j[0]["a"], 1);
     }
@@ -354,9 +354,9 @@ mod tests {
             ("X", vec!["4"], "{\"ref\": \"25.019708\"}"),
         ]);
         let r = call_array(&h, &[
-            Value::String("X".into()),
-            Value::String("inmuebles".into()),
-            Value::String("noext".into()),
+            Value::cadena("X"),
+            Value::cadena("inmuebles"),
+            Value::cadena("noext"),
         ]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j["n"], 2, "quedan solo los 2 internos");
@@ -371,8 +371,8 @@ mod tests {
             ("INMJSON", vec!["a3"], "{\"ref\":\"a3\"}"),
         ]);
         let r = call_array(&h, &[
-            Value::String("INMJSON".into()),
-            Value::String("inmuebles".into()),
+            Value::cadena("INMJSON"),
+            Value::cadena("inmuebles"),
         ]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j["n"], 3);
@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn jsonv_devuelve_valor_entre_comillas_y_escapado() {
         let h = host_con(vec![("INMOAPP", vec!["altas"], "[{\"x\":1}]")]);
-        let r = call_valor(&h, &[Value::String("INMOAPP".into()), Value::String("altas".into())]).unwrap();
+        let r = call_valor(&h, &[Value::cadena("INMOAPP"), Value::cadena("altas")]).unwrap();
         let s = r.as_string();
         // debe ser una cadena JSON: parseable y con el original dentro
         let j: Json = serde_json::from_str(&s).unwrap();
@@ -401,7 +401,7 @@ mod tests {
             ("INMOAPP", vec!["chat", "1"], "aa"),
             ("INMOAPP", vec!["chat", "2"], "bb"),
         ]);
-        let r = call_valor(&h, &[Value::String("INMOAPP".into()), Value::String("chat".into())]).unwrap();
+        let r = call_valor(&h, &[Value::cadena("INMOAPP"), Value::cadena("chat")]).unwrap();
         let j: Json = serde_json::from_str(&r.as_string()).unwrap();
         assert_eq!(j.as_str().unwrap(), "aabb");
     }

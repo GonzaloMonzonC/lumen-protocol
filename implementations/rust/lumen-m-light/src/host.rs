@@ -2061,7 +2061,7 @@ impl MemoryHost {
                 for row in rows {
                     if let Ok((ns, subkey_bytes, value_str)) = row {
                         let subs = decode_subkey(&subkey_bytes);
-                        values.insert((ns, subs), Value::String(value_str));
+                        values.insert((ns, subs), Value::cadena(value_str));
                     }
                 }
             }
@@ -2209,7 +2209,7 @@ impl MemoryHost {
                 let val = if let Ok(n) = value.trim().parse::<f64>() {
                     Value::Number(n)
                 } else {
-                    Value::String(value)
+                    Value::cadena(value)
                 };
                 entries.push(GlobalEntry { ns, subs, value: val });
             }
@@ -2440,7 +2440,7 @@ mod tests_rag_diag {
                     Subscript::String(id.to_string()),
                     Subscript::String("texto".to_string()),
                 ],
-                value: Value::String(txt.to_string()),
+                value: Value::cadena(txt.to_string()),
             })
             .collect();
         MemoryHost::from_entries(entries)
@@ -2457,12 +2457,12 @@ mod tests_rag_diag {
             ("d2", "la memoria es compartida"),
         ]);
         let args = vec![
-            Value::String("protocolo memoria".into()),
-            Value::String("RAG".into()),
+            Value::cadena("protocolo memoria"),
+            Value::cadena("RAG"),
             Value::Number(2.0),
-            Value::String("".into()),
+            Value::cadena(""),
             Value::Number(0.99),
-            Value::String("1".into()),
+            Value::cadena("1"),
         ];
         let out = rag_query(&h, &args);
         assert!(out.starts_with("n=0;bajo_umbral=2;"), "salida: {out}");
@@ -2482,12 +2482,12 @@ mod tests_rag_diag {
         ]);
         let args = |modo: &str| {
             vec![
-                Value::String("protocolo memoria".into()),
-                Value::String("RAG".into()),
+                Value::cadena("protocolo memoria"),
+                Value::cadena("RAG"),
                 Value::Number(4.0),
-                Value::String("".into()),
+                Value::cadena(""),
                 Value::Number(0.99),
-                Value::String(modo.into()),
+                Value::cadena(modo),
             ]
         };
         let normal = rag_query(&h, &args(""));
@@ -2501,10 +2501,10 @@ mod tests_rag_diag {
     fn sin_diag_la_salida_no_cambia() {
         let h = host_con(&[("d1", "el protocolo usa vectores y memoria compartida")]);
         let args = vec![
-            Value::String("protocolo".into()),
-            Value::String("RAG".into()),
+            Value::cadena("protocolo"),
+            Value::cadena("RAG"),
             Value::Number(2.0),
-            Value::String("".into()),
+            Value::cadena(""),
             Value::Number(0.0),
         ];
         let out = rag_query(&h, &args);
@@ -3805,7 +3805,7 @@ fn rag_bench(host: &MemoryHost, args: &[Value]) -> String {
     if q.trim().is_empty() {
         return "bench: consulta vacía".to_string();
     }
-    let qargs: Vec<Value> = vec![Value::String(q.clone())];
+    let qargs: Vec<Value> = vec![Value::cadena(q.clone())];
 
     let mut t_scan: Vec<f64> = Vec::new();
     let mut t_idx: Vec<f64> = Vec::new();
@@ -4954,10 +4954,10 @@ fn ssrf_guard(url: &str) -> Result<(), String> {
 #[cfg(all(feature = "minreq", not(feature = "wasm")))]
 fn web_fetch(url: &str) -> Result<Value, String> {
     // http:get devuelve {"status":N,"body":"..."} — se extrae el body.
-    let raw = http_full_request("get", &[Value::String(url.to_string())])?;
+    let raw = http_full_request("get", &[Value::cadena(url.to_string())])?;
     let s = raw.as_string();
     let cuerpo = extraer_body(&s).unwrap_or(s);
-    Ok(Value::String(limpiar_web(&cuerpo, url)))
+    Ok(Value::cadena(limpiar_web(&cuerpo, url)))
 }
 
 /// WASM: no hay red en el motor. Devuelve un error EXPLICITO para que la
@@ -5113,10 +5113,10 @@ fn search_web_common(args: &[Value], as_text: bool) -> Result<Value, String> {
         "Content-Type": "application/json",
     });
     let call_args = vec![
-        Value::String(url),
-        Value::String(body_obj.to_string()),
-        Value::String(headers.to_string()),
-        Value::String("20".to_string()),
+        Value::cadena(url),
+        Value::cadena(body_obj.to_string()),
+        Value::cadena(headers.to_string()),
+        Value::cadena("20".to_string()),
     ];
     let resp = http_full_request("post", &call_args)?;
     let parsed: serde_json::Value = serde_json::from_str(&resp.as_string())
@@ -5131,7 +5131,7 @@ fn search_web_common(args: &[Value], as_text: bool) -> Result<Value, String> {
             format!("HTTP {status}: {short}")
         };
         let json_err = serde_json::json!({"ok": false, "error": err}).to_string();
-        return Ok(Value::String(if as_text {
+        return Ok(Value::cadena(if as_text {
             format!("ERROR: SEARCH {err}")
         } else {
             json_err
@@ -5172,9 +5172,9 @@ fn search_web_common(args: &[Value], as_text: bool) -> Result<Value, String> {
         if out.is_empty() {
             out = "Sin resultados para la búsqueda.".to_string();
         }
-        return Ok(Value::String(out));
+        return Ok(Value::cadena(out));
     }
-    Ok(Value::String(
+    Ok(Value::cadena(
         serde_json::json!({
             "ok": true,
             "count": results.len(),
@@ -5339,7 +5339,7 @@ fn http_full_request(action: &str, args: &[Value]) -> Result<Value, String> {
         "body": body_out,
         "truncated": truncated,
     });
-    Ok(Value::String(out.to_string()))
+    Ok(Value::cadena(out.to_string()))
 }
 
 /// Stub sin `minreq`: builds nativos mínimos (NAS/edge) sin HTTP compilan igual;
@@ -5400,7 +5400,7 @@ fn mcp_http_request(
     let parsed: serde_json::Value = match serde_json::from_str(&text) {
         Ok(v) => v,
         Err(_) => {
-            return Ok(Value::String(serde_json::json!({
+            return Ok(Value::cadena(serde_json::json!({
                 "ok": status >= 200 && status < 300,
                 "error": format!("respuesta no JSON-RPC (status {status})"),
                 "raw": text,
@@ -5408,9 +5408,9 @@ fn mcp_http_request(
         }
     };
     if let Some(err) = parsed.get("error") {
-        return Ok(Value::String(serde_json::json!({"ok": false, "error": err}).to_string()));
+        return Ok(Value::cadena(serde_json::json!({"ok": false, "error": err}).to_string()));
     }
-    Ok(Value::String(serde_json::json!({"ok": true, "result": parsed.get("result")}).to_string()))
+    Ok(Value::cadena(serde_json::json!({"ok": true, "result": parsed.get("result")}).to_string()))
 }
 
 /// Stub sin `minreq` (misma razón que `http_full_request`): el device MCP
@@ -5751,7 +5751,7 @@ impl Host for MemoryHost {
                 return Ok(self.values.get(&(ns.to_string(), subs.to_vec())).cloned());
             }
             if let Some(b) = store.get_raw(ns, subs)? {
-                return Ok(Some(Value::String(String::from_utf8_lossy(&b).into_owned())));
+                return Ok(Some(Value::cadena(String::from_utf8_lossy(&b).into_owned())));
             }
             // Sin valor local → ns montada (mismo flujo que el camino RAM)
             if let Some(rns) = remote_mount(self, ns) {
@@ -5761,7 +5761,7 @@ impl Host for MemoryHost {
                 let chunk = self.remote_chunk(&rns, parent)?;
                 for (c_subs, c_val, _hc, _hv) in chunk.iter() {
                     if c_subs == &path {
-                        return Ok(Some(Value::String(c_val.clone())));
+                        return Ok(Some(Value::cadena(c_val.clone())));
                     }
                 }
             }
@@ -5778,7 +5778,7 @@ impl Host for MemoryHost {
             let chunk = self.remote_chunk(&rns, parent)?;
             for (c_subs, c_val, _hc, _hv) in chunk.iter() {
                 if c_subs == &path {
-                    return Ok(Some(Value::String(c_val.clone())));
+                    return Ok(Some(Value::cadena(c_val.clone())));
                 }
             }
         }
@@ -6356,7 +6356,7 @@ impl Host for MemoryHost {
             for row in rows {
                 let (ns, subkey, value) = row.map_err(|e| format!("entries row: {e}"))?;
                 let subs = decode_subkey(&subkey);
-                let val = if let Ok(n) = value.trim().parse::<f64>() { Value::Number(n) } else { Value::String(value) };
+                let val = if let Ok(n) = value.trim().parse::<f64>() { Value::Number(n) } else { Value::cadena(value) };
                 entries.push(GlobalEntry { ns, subs, value: val });
             }
             return Ok(entries);
@@ -6483,13 +6483,13 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             "file" if action == "gpu_upload" => {
                 let ruta = args.first().map(|v| v.as_string()).unwrap_or_default();
                 if ruta.trim().is_empty() {
-                    Ok(Value::String("0;reason=gpu_upload: falta la ruta".into()))
+                    Ok(Value::cadena("0;reason=gpu_upload: falta la ruta"))
                 } else {
                     match std::fs::read_to_string(ruta.trim()) {
-                        Err(e) => Ok(Value::String(format!("0;reason=gpu_upload: {e}"))),
+                        Err(e) => Ok(Value::cadena(format!("0;reason=gpu_upload: {e}"))),
                         Ok(texto) => match crate::gpu::upload(&mut self.gpu, &texto) {
-                            Ok(s) => Ok(Value::String(s)),
-                            Err(e) => Ok(Value::String(format!("0;reason=gpu_upload: {e}"))),
+                            Ok(s) => Ok(Value::cadena(s)),
+                            Err(e) => Ok(Value::cadena(format!("0;reason=gpu_upload: {e}"))),
                         },
                     }
                 }
@@ -6502,20 +6502,20 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 let ruta = args.first().map(|v| v.as_string()).unwrap_or_default();
                 let max = args.get(1).map(|v| v.as_string().trim().parse::<usize>().unwrap_or(0)).unwrap_or(0);
                 if ruta.trim().is_empty() {
-                    Ok(Value::String("0;reason=gpu_download: falta la ruta".into()))
+                    Ok(Value::cadena("0;reason=gpu_download: falta la ruta"))
                 } else {
                     let n = if max == 0 { usize::MAX } else { max };
                     let js = crate::gpu::download(&self.gpu, n);
                     match std::fs::write(ruta.trim(), js.as_bytes()) {
-                        Ok(()) => Ok(Value::String(format!("1;bytes={}", js.len()))),
-                        Err(e) => Ok(Value::String(format!("0;reason=gpu_download: {e}"))),
+                        Ok(()) => Ok(Value::cadena(format!("1;bytes={}", js.len()))),
+                        Err(e) => Ok(Value::cadena(format!("0;reason=gpu_download: {e}"))),
                     }
                 }
             }
             #[cfg(not(feature = "gpu"))]
             "file" if action == "gpu_upload" || action == "gpu_download" => {
                 // Este binario no lleva la feature gpu: honesto, no error.
-                Ok(Value::String(format!(
+                Ok(Value::cadena(format!(
                     "0;reason={action}: este binario esta compilado sin la feature gpu"
                 )))
             }
@@ -6535,7 +6535,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 // Devuelve "k=v;k=v;…" con lo disponible: pid, uptime_s, rss_kb, hwm_kb,
                 // threads, fds, cpu_ticks, cpu_pct, load1/5/15, mem_total_kb, mem_avail_kb.
                 match action {
-                    "top" | "stat" => Ok(Value::String(sys_top())),
+                    "top" | "stat" => Ok(Value::cadena(sys_top())),
                     // ── 04-nov-2026: $DEVICE("sys:devices") — ¿qué devices existen? ──
                     //   $DEVICE("sys:devices")            -> "nombre:accion" por linea
                     //   $DEVICE("sys:has","smith:stream") -> "1" | "0"
@@ -6546,7 +6546,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     // siempre "no disponible"). Detectar capacidades es una
                     // necesidad legítima; esto la resuelve de forma honesta y
                     // extensible: la lista se mantiene junto al dispatcher.
-                    "devices" => Ok(Value::String(DEVICE_CATALOG.join("\n"))),
+                    "devices" => Ok(Value::cadena(DEVICE_CATALOG.join("\n"))),
                     // ── 23-nov-2026: $DEVICE("sys:functions") — que funciones hay ──
                     //   $DEVICE("sys:functions")        -> "nombre" por linea
                     //   $DEVICE("sys:functions","$TEXT") -> sugerencia o ""
@@ -6558,9 +6558,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     "functions" | "funcs" => {
                         let want = args.first().map(|v| v.as_string()).unwrap_or_default();
                         if want.trim().is_empty() {
-                            Ok(Value::String(crate::vm::FUNCIONES.join("\n")))
+                            Ok(Value::cadena(crate::vm::FUNCIONES.join("\n")))
                         } else {
-                            Ok(Value::String(
+                            Ok(Value::cadena(
                                 crate::vm::sugerir_funcion(want.trim())
                                     .unwrap_or("")
                                     .to_string(),
@@ -6576,7 +6576,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         let exists = DEVICE_CATALOG
                             .iter()
                             .any(|e| e.eq_ignore_ascii_case(&want));
-                        Ok(Value::String(if exists { "1".into() } else { "0".into() }))
+                        Ok(Value::cadena(if exists { "1" } else { "0" }))
                     }
                     // 03-oct-2026: lista de procesos para el %SS (estilo MSM):
                     //   $DEVICE("sys:ps")        -> todos: pid|comm|rss|estado|ticks
@@ -6590,9 +6590,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             })
                             .unwrap_or(0);
                         if n > 0 {
-                            Ok(Value::String(sys_ps_top(n)))
+                            Ok(Value::cadena(sys_ps_top(n)))
                         } else {
-                            Ok(Value::String(sys_ps()))
+                            Ok(Value::cadena(sys_ps()))
                         }
                     }
                     // 04-oct-2026: procesos M del motor (fibers background del pool).
@@ -6606,7 +6606,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         #[cfg(target_arch = "wasm32")]
                         {
                             let _ = &args;
-                            Ok(Value::String(
+                            Ok(Value::cadena(
                                 "vivos=0;note=sin hilos en wasm (el pool de fibers bg no existe en el navegador)"
                                     .to_string(),
                             ))
@@ -6614,9 +6614,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         #[cfg(not(target_arch = "wasm32"))]
                         {
                             if args.first().is_some() {
-                                Ok(Value::String(format!("vivos={}", global_bg_pool().count())))
+                                Ok(Value::cadena(format!("vivos={}", global_bg_pool().count())))
                             } else {
-                                Ok(Value::String(global_bg_pool().list()))
+                                Ok(Value::cadena(global_bg_pool().list()))
                             }
                         }
                     }
@@ -6630,9 +6630,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         let _ = self.set(
                             "SYSERR",
                             &[Subscript::String(action.to_string())],
-                            Value::String(format!("sys:{} desconocida (binario viejo?)", action)),
+                            Value::cadena(format!("sys:{} desconocida (binario viejo?)", action)),
                         );
-                        Ok(Value::String(String::new()))
+                        Ok(Value::cadena(String::new()))
                     }
                 }
             }
@@ -6687,7 +6687,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             por_ns.len(),
                             entradas.len()
                         ));
-                        Ok(Value::String(out))
+                        Ok(Value::cadena(out))
                     }
                     // `$DEVICE("pdb:json",<ns>,<sub>…[,"crudo"])` -> JSON escapado por Rust.
                     // Necesario para las rutas dinámicas de lumen-inmo: en M no hay escape
@@ -6703,22 +6703,22 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 //   $DEVICE("rag:query","pregunta",[ns="RAG"],[k=4]) → líneas "— [id] …"
                 //   $DEVICE("rag:stats",[ns])                         → "docs=N;chars=M"
                 match action {
-                    "query" => Ok(Value::String(rag_query(self, &args))),
+                    "query" => Ok(Value::cadena(rag_query(self, &args))),
                     // 5-dic-2026: índice invertido. `query:idx` nunca cae al
                     // scan y `query:scan` nunca usa el índice → A/B de paridad.
-                    "query:idx" => Ok(Value::String(rag_query_idx_solo(self, &args))),
-                    "query:scan" => Ok(Value::String(rag_query_scan(self, &args))),
-                    "bench" => Ok(Value::String(rag_bench(self, &args))),
-                    "index:build" => Ok(Value::String(rag_index_build(self, &args))),
-                    "index:stats" => Ok(Value::String(rag_index_stats(self, &args))),
-                    "stats" => Ok(Value::String(rag_stats(self, &args))),
+                    "query:idx" => Ok(Value::cadena(rag_query_idx_solo(self, &args))),
+                    "query:scan" => Ok(Value::cadena(rag_query_scan(self, &args))),
+                    "bench" => Ok(Value::cadena(rag_bench(self, &args))),
+                    "index:build" => Ok(Value::cadena(rag_index_build(self, &args))),
+                    "index:stats" => Ok(Value::cadena(rag_index_stats(self, &args))),
+                    "stats" => Ok(Value::cadena(rag_stats(self, &args))),
                     // 19-dic-2026 (ADR-010 D1): fichas por documento, para listar una
                     // familia sin depender de la busqueda.
-                    "docs" => Ok(Value::String(rag_docs_lista(self, &args))),
+                    "docs" => Ok(Value::cadena(rag_docs_lista(self, &args))),
                     // 21-nov-2026: busqueda VECTORIAL (coseno sobre vectores
                     // precalculados fuera del motor y cargados como datos)
-                    "embed" => Ok(Value::String(rag_embed(self, &args))),
-                    "embed:stats" => Ok(Value::String(rag_embed_stats(self, &args))),
+                    "embed" => Ok(Value::cadena(rag_embed(self, &args))),
+                    "embed:stats" => Ok(Value::cadena(rag_embed_stats(self, &args))),
                     _ => Err(format!("Unknown RAG action: {action}")),
                 }
             }
@@ -6776,14 +6776,14 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 let a = args.first().map(|v| v.as_string()).unwrap_or_default();
                 if a.trim().eq_ignore_ascii_case("all") {
                     let n = global_bg_pool().kill_all();
-                    Ok(Value::String(format!("matados={n}")))
+                    Ok(Value::cadena(format!("matados={n}")))
                 } else if a.trim().is_empty() {
                     Err("kill: uso $DEVICE(\"kill\",ID|\"all\")".to_string())
                 } else {
                     match a.trim().parse::<u64>() {
                         Ok(id) => {
                             let n = global_bg_pool().kill(id);
-                            Ok(Value::String(if n > 0 {
+                            Ok(Value::cadena(if n > 0 {
                                 format!("job {id} matado")
                             } else {
                                 format!("job {id} no existe")
@@ -6793,7 +6793,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     }
                 }
             }
-            "jobs" => Ok(Value::String(global_bg_pool().list())),
+            "jobs" => Ok(Value::cadena(global_bg_pool().list())),
             // ── 04-oct-2026: TOOLS — el catalogo que el LLM LLAMA (DISENO-4) ──
             // El motor NO ejecuta la tool (eso lo hace la rutina M %AGENTE, para
             // trazabilidad). Aqui solo se EXPONE el catalogo y su schema:
@@ -6804,8 +6804,8 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             // La fuente es ^TOOLS (datos) => se amplia sin recompilar, como ^GUIA/^HELP.
             "tool" => {
                 match action {
-                    "list" => Ok(Value::String(tools_list(self, &args))),
-                    "describe" => Ok(Value::String(tools_describe(self, &args))),
+                    "list" => Ok(Value::cadena(tools_list(self, &args))),
+                    "describe" => Ok(Value::cadena(tools_describe(self, &args))),
                     _ => Err(format!("Unknown TOOL action: {action} (list|describe)")),
                 }
             }
@@ -6824,7 +6824,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             // que M-Light no tiene) y sirve para búsqueda y normalización.
             "text" => {
                 match action {
-                    "normalize" | "ascii" => Ok(Value::String(text_normalize(&args))),
+                    "normalize" | "ascii" => Ok(Value::cadena(text_normalize(&args))),
                     _ => Err(format!("Unknown TEXT action: {action} (normalize)")),
                 }
             }
@@ -6843,8 +6843,8 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     "await" => {
                         let id = args.first().map(|v| v.as_number() as u64).unwrap_or(0);
                         match crate::fiber_await::await_fiber(self, id, timeout)? {
-                            Some(v) => Ok(Value::String(v)),
-                            None => Ok(Value::String(String::new())), // vencido
+                            Some(v) => Ok(Value::cadena(v)),
+                            None => Ok(Value::cadena(String::new())), // vencido
                         }
                     }
                     "await_all" => {
@@ -6859,17 +6859,17 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                     .to_string(),
                             );
                         }
-                        Ok(Value::String(crate::fiber_await::await_many(self, &ids, timeout)?))
+                        Ok(Value::cadena(crate::fiber_await::await_many(self, &ids, timeout)?))
                     }
                     _ => Err(format!("Unknown FIBER action: {action} (await|await_all)")),
                 }
             }
             "json" => {
                 match action {
-                    "get" => Ok(Value::String(json_get(&args))),
-                    "count" => Ok(Value::String(json_count(&args))),
-                    "set" => Ok(Value::String(json_set(&args))),
-                    "del" => Ok(Value::String(json_del(&args))),
+                    "get" => Ok(Value::cadena(json_get(&args))),
+                    "count" => Ok(Value::cadena(json_count(&args))),
+                    "set" => Ok(Value::cadena(json_set(&args))),
+                    "del" => Ok(Value::cadena(json_del(&args))),
                     _ => Err(format!("Unknown JSON action: {action} (get|count|set|del)")),
                 }
             }
@@ -6898,7 +6898,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                 };
                 let max_rows = args.get(2).map(|v| v.as_number() as usize).unwrap_or(100);
                 match crate::sql_device::run_query(self, &nombre, &sql, write, max_rows) {
-                    Ok(j) => Ok(Value::String(j.to_string())),
+                    Ok(j) => Ok(Value::cadena(j.to_string())),
                     Err(e) => Err(e),
                 }
             }
@@ -6971,7 +6971,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(crate::red::ip_local);
                 match action {
-                    "ip" | "mi_ip" => Ok(Value::String(crate::red::ip_local())),
+                    "ip" | "mi_ip" => Ok(Value::cadena(crate::red::ip_local())),
                     "anunciar" | "anuncia" | "broadcast" => {
                         let campos = args.first().map(|v| v.as_string()).unwrap_or_default();
                         // Compatibilidad: acepta "id=NODO|port=8140|..." o sólo "NODO".
@@ -7012,7 +7012,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             .map_err(|e| format!("lan: {e}"))?;
                         d.anunciar_payload(&a.a_bytes())
                             .map_err(|e| format!("lan: {e}"))?;
-                        Ok(Value::String("ok".to_string()))
+                        Ok(Value::cadena("ok".to_string()))
                     }
                     "descubrir" | "descubre" | "buscar" => {
                         let segs: u64 = args
@@ -7050,7 +7050,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Err(_) => break,
                             }
                         }
-                        Ok(Value::String(vistos.join("~")))
+                        Ok(Value::cadena(vistos.join("~")))
                     }
                     _ => Err(format!("Unknown LAN action: {action}")),
                 }
@@ -7076,7 +7076,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 body.chars().take(200).collect::<String>()
                             ));
                         }
-                        Ok(Value::String(body))
+                        Ok(Value::cadena(body))
                     }
                     "pull" => {
                         let ns = args.first().map(|v| v.as_string()).unwrap_or_default();
@@ -7168,7 +7168,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                         .collect()
                                 })
                                 .unwrap_or_default();
-                            self.set(&ens, &subs, Value::String(val))
+                            self.set(&ens, &subs, Value::cadena(val))
                                 .map_err(|err| format!("DDP pull set: {err}"))?;
                             applied += 1;
                         }
@@ -7188,7 +7188,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             break;
                         }
                         }
-                        Ok(Value::String(format!(
+                        Ok(Value::cadena(format!(
                             "{applied} aplicadas (skip {skipped}) · hub: {total_hub} entradas"
                         )))
                     }
@@ -7227,7 +7227,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             }
                             enviadas += lote.len();
                         }
-                        Ok(Value::String(format!(
+                        Ok(Value::cadena(format!(
                             "{{\"success\":true,\"enviadas\":{enviadas},\"total\":{total}}}"
                         )))
                     }
@@ -7240,14 +7240,14 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                     Ok(c) => c.stats(),
                                     Err(_) => "cache bloqueada".to_string(),
                                 };
-                                Ok(Value::String(s))
+                                Ok(Value::cadena(s))
                             }
                             "clear" => {
                                 let n = match self.remote_cache.lock() {
                                     Ok(mut c) => c.clear(),
                                     Err(_) => 0,
                                 };
-                                Ok(Value::String(format!("cache limpiada ({n} chunks)")))
+                                Ok(Value::cadena(format!("cache limpiada ({n} chunks)")))
                             }
                             other => Err(format!("Unknown DDP cache action: {other}")),
                         }
@@ -7313,7 +7313,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        Ok(Value::String(text))
+                        Ok(Value::cadena(text))
                     }
                     "get" => {
                         let space = args.first().map(|v| v.as_string()).unwrap_or_default();
@@ -7334,11 +7334,11 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             sub_port,
                         ];
                         let host = match self.get("", &key_host) {
-                            Ok(Some(Value::String(s))) => s.clone(),
+                            Ok(Some(Value::String(s))) => s.to_string(),
                             _ => "127.0.0.1".to_string(),
                         };
                         let port = match self.get("", &key_port) {
-                            Ok(Some(Value::String(s))) => s.clone(),
+                            Ok(Some(Value::String(s))) => s.to_string(),
                             Ok(Some(Value::Number(n))) => n.to_string(),
                             _ => "9102".to_string(),
                         };
@@ -7357,7 +7357,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 let mut buf = Vec::new();
                                 let _ = stream.read_to_end(&mut buf);
                                 let txt = String::from_utf8_lossy(&buf).to_string();
-                                Ok(Value::String(txt))
+                                Ok(Value::cadena(txt))
                             }
                             Err(e) => Err(format!("DDP TCP error: {e}")),
                         }
@@ -7375,15 +7375,15 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         
                         // Lookup peer in Space Registry (^SYS("SPACE",peer,key))
                         let transport = match self.get("SYS", &[Subscript::String("SPACE".into()), Subscript::String(peer.clone()), Subscript::String("transport".into())]) {
-                            Ok(Some(Value::String(s))) => s.clone(),
+                            Ok(Some(Value::String(s))) => s.to_string(),
                             _ => "edge".to_string(),
                         };
                         let url = match self.get("SYS", &[Subscript::String("SPACE".into()), Subscript::String(peer.clone()), Subscript::String("url".into())]) {
-                            Ok(Some(Value::String(s))) => s.clone(),
+                            Ok(Some(Value::String(s))) => s.to_string(),
                             _ => String::new(),
                         };
                         let hmac_key = match self.get("SYS", &[Subscript::String("SPACE".into()), Subscript::String(peer.clone()), Subscript::String("hmac_key".into())]) {
-                            Ok(Some(Value::String(s))) => s.clone(),
+                            Ok(Some(Value::String(s))) => s.to_string(),
                             _ => String::new(),
                         };
                         
@@ -7430,7 +7430,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 let resp = resp.with_body(body_for_req).send()
                                     .map_err(|e| format!("AGENT {peer} POST error: {e}"))?;
                                 let text = resp.as_str().unwrap_or("").to_string();
-                                return if action == "notify" { Ok(Value::Bool(true)) } else { Ok(Value::String(text)) };
+                                return if action == "notify" { Ok(Value::Bool(true)) } else { Ok(Value::cadena(text)) };
                             };
                             let edge_addr = format!("{edge_host}:{edge_port}");
                             let http_body = body_for_req;
@@ -7460,7 +7460,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                                 if action == "notify" {
                                                     Ok(Value::Bool(true))
                                                 } else {
-                                                    Ok(Value::String(text))
+                                                    Ok(Value::cadena(text))
                                                 }
                                             }
                                             Err(e) => Err(format!("AGENT {peer} read error: {e}"))
@@ -7514,7 +7514,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                                 if action == "notify" {
                                                     Ok(Value::Bool(true))
                                                 } else {
-                                                    Ok(Value::String(text))
+                                                    Ok(Value::cadena(text))
                                                 }
                                             }
                                             Err(e) => Err(format!("AGENT local {peer} read error: {e}"))
@@ -7542,7 +7542,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                             Subscript::String("transport".to_string()),
                                         ];
                                         let transport = match self.get("SYS", &[Subscript::String("SPACE".into()), Subscript::String(name.clone()), Subscript::String("transport".into())]) {
-                                            Ok(Some(Value::String(s))) => s.clone(),
+                                            Ok(Some(Value::String(s))) => s.to_string(),
                                             _ => "unknown".to_string(),
                                         };
                                         peers.push(format!("{name}\t{transport}"));
@@ -7553,7 +7553,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Err(_) => break,
                             }
                         }
-                        Ok(Value::String(peers.join("\n")))
+                        Ok(Value::cadena(peers.join("\n")))
                     }
                     _ => Err(format!("Unknown LUMEN action: {action}")),
                 }
@@ -7597,7 +7597,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Subscript::String("identity".to_string()),
                             ];
                             let identity = match self.get("", &id_key) {
-                                Ok(Some(Value::String(s))) => s.clone(),
+                                Ok(Some(Value::String(s))) => s.to_string(),
                                 _ => format!("Eres un asesor experto en {domain}. Responde con claridad."),
                             };
                             let prov_key = [
@@ -7606,7 +7606,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Subscript::String("provider".to_string()),
                             ];
                             let provider = match self.get("", &prov_key) {
-                                Ok(Some(Value::String(s))) if !s.is_empty() && s != "symbolic" => s.clone(),
+                                Ok(Some(Value::String(s))) if !s.is_empty() && s.as_ref() != "symbolic" => s.to_string(),
                                 _ => "deepseek".to_string(),
                             };
                             let model_key = [
@@ -7615,7 +7615,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Subscript::String("model".to_string()),
                             ];
                             let model = match self.get("", &model_key) {
-                                Ok(Some(Value::String(s))) if !s.is_empty() && s != "0" => s.clone(),
+                                Ok(Some(Value::String(s))) if !s.is_empty() && s.as_ref() != "0" => s.to_string(),
                                 _ => "deepseek-v4-flash".to_string(),
                             };
                             match self.llm_fork(&provider, &model, &msg, &identity) {
@@ -7645,7 +7645,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         }
                         // Síntesis: unificar resultados con LLM final
                         if results.len() <= 1 {
-                            Ok(Value::String(
+                            Ok(Value::cadena(
                                 results.into_iter().next().unwrap_or_default()
                             ))
                         } else {
@@ -7681,9 +7681,9 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                             _ => break joined,
                                         }
                                     };
-                                    Ok(Value::String(syn_result))
+                                    Ok(Value::cadena(syn_result))
                                 }
-                                Err(_) => Ok(Value::String(joined)),
+                                Err(_) => Ok(Value::cadena(joined)),
                             }
                         }
                     }
@@ -7708,7 +7708,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Subscript::String("identity".to_string()),
                             ];
                             let identity = match self.get("", &id_key) {
-                                Ok(Some(Value::String(s))) => s.clone(),
+                                Ok(Some(Value::String(s))) => s.to_string(),
                                 _ => format!("Eres un asesor experto en {domain}. Responde con claridad."),
                             };
                             let prov_key = [
@@ -7717,7 +7717,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Subscript::String("provider".to_string()),
                             ];
                             let provider = match self.get("", &prov_key) {
-                                Ok(Some(Value::String(s))) if !s.is_empty() && s != "symbolic" => s.clone(),
+                                Ok(Some(Value::String(s))) if !s.is_empty() && s.as_ref() != "symbolic" => s.to_string(),
                                 _ => "deepseek".to_string(),
                             };
                             let model_key = [
@@ -7726,7 +7726,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 Subscript::String("model".to_string()),
                             ];
                             let model = match self.get("", &model_key) {
-                                Ok(Some(Value::String(s))) if !s.is_empty() && s != "0" => s.clone(),
+                                Ok(Some(Value::String(s))) if !s.is_empty() && s.as_ref() != "0" => s.to_string(),
                                 _ => "deepseek-v4-flash".to_string(),
                             };
                             // Marcar como Pending en el coordinator
@@ -7750,7 +7750,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                 }
                             });
                         }
-                        Ok(Value::String(format!("{}", session_id)))
+                        Ok(Value::cadena(format!("{}", session_id)))
                     }
                     "poll" => {
                         // Obtener eventos de una sesión
@@ -7761,7 +7761,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         match global_smith_registry().poll_session(session_id) {
                             Some(events) => {
                                 let json_lines: Vec<String> = events.iter().map(|e| e.to_ndjson()).collect();
-                                Ok(Value::String(json_lines.join("\n")))
+                                Ok(Value::cadena(json_lines.join("\n")))
                             }
                             None => Err(format!("Smith: sesión {} no encontrada", session_id)),
                         }
@@ -7780,7 +7780,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             .collect();
                         if results_str.is_empty() {
                             global_smith_registry().remove_session(session_id);
-                            return Ok(Value::String("(sin resultados)".to_string()));
+                            return Ok(Value::cadena("(sin resultados)".to_string()));
                         }
                         // Síntesis
                         use std::iter::FromIterator;
@@ -7819,7 +7819,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                         };
                         global_smith_registry().set_synthesis(session_id, &synthesis);
                         global_smith_registry().remove_session(session_id);
-                        Ok(Value::String(synthesis))
+                        Ok(Value::cadena(synthesis))
                     }
                     "status" => {
                         let sid_str = args.get(0).map(|v| v.as_string()).unwrap_or_default();
@@ -7832,7 +7832,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                     let lines: Vec<String> = status.iter()
                                         .map(|(d, s, t)| format!("{}:{}:{}", d, s, if *t { "1" } else { "0" }))
                                         .collect();
-                                    Ok(Value::String(lines.join("\n")))
+                                    Ok(Value::cadena(lines.join("\n")))
                                 }
                                 None => Err(format!("Smith: sesión {} no encontrada", session_id)),
                             }
@@ -7861,7 +7861,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                         Subscript::String(name.clone()),
                                         Subscript::String("url".into()),
                                     ]) {
-                                        Ok(Some(Value::String(u))) => u.clone(),
+                                        Ok(Some(Value::String(u))) => u.to_string(),
                                         _ => String::new(),
                                     };
                                     let tipo = match self.get("SYS", &[
@@ -7869,7 +7869,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                                         Subscript::String(name.clone()),
                                         Subscript::String("type".into()),
                                     ]) {
-                                        Ok(Some(Value::String(t))) => t.clone(),
+                                        Ok(Some(Value::String(t))) => t.to_string(),
                                         _ => "http".to_string(),
                                     };
                                     let has_hmac = match self.get("SYS", &[
@@ -7899,7 +7899,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                             Err(_) => break,
                         }
                     }
-                    return Ok(Value::String(
+                    return Ok(Value::cadena(
                         serde_json::json!({"ok": true, "servers": servers}).to_string()
                     ));
                 }
@@ -7912,7 +7912,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     Subscript::String(server.clone()),
                     Subscript::String("url".into()),
                 ]) {
-                    Ok(Some(Value::String(u))) if !u.trim().is_empty() => u.clone(),
+                    Ok(Some(Value::String(u))) if !u.trim().is_empty() => u.to_string(),
                     _ => return Err(format!("MCP: server '{server}' no registrado en ^SYS(\"MCP\")")),
                 };
                 let hmac_key = match self.get("SYS", &[
@@ -7920,7 +7920,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     Subscript::String(server.clone()),
                     Subscript::String("hmac_key".into()),
                 ]) {
-                    Ok(Some(Value::String(k))) => k.clone(),
+                    Ok(Some(Value::String(k))) => k.to_string(),
                     _ => String::new(),
                 };
                 let auth = match self.get("SYS", &[
@@ -7928,7 +7928,7 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     Subscript::String(server.clone()),
                     Subscript::String("auth".into()),
                 ]) {
-                    Ok(Some(Value::String(a))) => a.clone(),
+                    Ok(Some(Value::String(a))) => a.to_string(),
                     _ => String::new(),
                 };
                 let extra: Vec<(String, String)> = match self.get("SYS", &[
@@ -8912,7 +8912,7 @@ impl MemoryHost {
             }) {
                 for row in rows.flatten() {
                     let (ns, subkey_bytes, value_str) = row;
-                    values.insert((ns, decode_subkey(&subkey_bytes)), Value::String(value_str));
+                    values.insert((ns, decode_subkey(&subkey_bytes)), Value::cadena(value_str));
                 }
             }
         }
@@ -9004,7 +9004,7 @@ mod tests_json_set {
     use super::{json_del, json_set};
     use crate::value::Value;
 
-    fn s(x: &str) -> Value { Value::String(x.to_string()) }
+    fn s(x: &str) -> Value { Value::cadena(x.to_string()) }
 
     #[test]
     fn set_campo_string() {
@@ -9054,7 +9054,7 @@ mod tests_http_ram {
     fn http_set_get_kill_en_ram() {
         let mut h = MemoryHost::default();
         let subs = [Subscript::String("res".into()), Subscript::String("cuerpo".into())];
-        h.set("HTTP", &subs, Value::String("hola".into())).unwrap();
+        h.set("HTTP", &subs, Value::cadena("hola")).unwrap();
         assert_eq!(h.get("HTTP", &subs).unwrap().unwrap().as_string(), "hola");
         // $D -> 1 (existe) y con hijo -> 11
         assert_eq!(h.data("HTTP", &subs).unwrap(), 1);

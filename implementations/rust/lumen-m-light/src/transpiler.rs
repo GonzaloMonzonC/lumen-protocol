@@ -245,7 +245,7 @@ fn transpile_expr(expr: &str) -> String {
     // String literal
     if e.starts_with('"') && e.ends_with('"') {
         let inner = &e[1..e.len()-1].replace("\"\"", "\"");
-        return format!("crate::Value::String(\"{}\".to_string())", inner.escape_default());
+        return format!("crate::Value::cadena(\"{}\".to_string())", inner.escape_default());
     }
     
     // $G(ref) — get global
@@ -276,15 +276,15 @@ fn transpile_expr(expr: &str) -> String {
         let args: Vec<String> = split_m_args(inner).into_iter().map(|s| s.trim().trim_matches('"').to_string()).collect();
         if args.len() >= 2 && args[0] == "llm:call" {
             let prompt = args.get(1).map(|s| s.as_str()).unwrap_or("");
-            return format!("crate::Value::String(\"COMPILED_LLM({})\".to_string())", prompt);
+            return format!("crate::Value::cadena(\"COMPILED_LLM({})\".to_string())", prompt);
         }
         if args.len() >= 2 && args[0] == "user:ask" {
             let prompt = args.get(1).map(|s| s.as_str()).unwrap_or("");
-            return format!("crate::Value::String(\"COMPILED_USER({})\".to_string())", prompt);
+            return format!("crate::Value::cadena(\"COMPILED_USER({})\".to_string())", prompt);
         }
         if args.len() >= 2 && args[0] == "http:get" {
             let url = args.get(1).map(|s| s.as_str()).unwrap_or("");
-            return format!("crate::Value::String(\"COMPILED_HTTP({})\".to_string())", url);
+            return format!("crate::Value::cadena(\"COMPILED_HTTP({})\".to_string())", url);
         }
         if args.len() >= 3 && args[0] == "ddp:get" {
             let space = args.get(1).map(|s| s.as_str()).unwrap_or("");
@@ -294,11 +294,11 @@ fn transpile_expr(expr: &str) -> String {
             let mut code = String::from("{\n");
             // Lookup host desde ^SPACE(space,"host")
             code.push_str(&format!(
-                "let host = globals.get(&vec![crate::Subscript::String(\"SPACE\".into()), crate::Subscript::String(\"{}\".into()), crate::Subscript::String(\"host\".into())]).cloned().unwrap_or(crate::Value::String(\"127.0.0.1\".into())).as_string();\n",
+                "let host = globals.get(&vec![crate::Subscript::String(\"SPACE\".into()), crate::Subscript::String(\"{}\".into()), crate::Subscript::String(\"host\".into())]).cloned().unwrap_or(crate::Value::cadena(\"127.0.0.1\".into())).as_string();\n",
                 space
             ));
             code.push_str(&format!(
-                "let port = globals.get(&vec![crate::Subscript::String(\"SPACE\".into()), crate::Subscript::String(\"{}\".into()), crate::Subscript::String(\"port\".into())]).cloned().unwrap_or(crate::Value::String(\"9102\".into())).as_string();\n",
+                "let port = globals.get(&vec![crate::Subscript::String(\"SPACE\".into()), crate::Subscript::String(\"{}\".into()), crate::Subscript::String(\"port\".into())]).cloned().unwrap_or(crate::Value::cadena(\"9102\".into())).as_string();\n",
                 space
             ));
             code.push_str("let addr = format!(\"{}:{}\", host, port);\n");
@@ -314,9 +314,9 @@ fn transpile_expr(expr: &str) -> String {
             code.push_str("        let mut buf = Vec::new();\n");
             code.push_str("        let _ = stream.read_to_end(&mut buf);\n");
             code.push_str("        let txt = String::from_utf8_lossy(&buf).to_string();\n");
-            code.push_str("        crate::Value::String(txt)\n");
+            code.push_str("        crate::Value::cadena(txt)\n");
             code.push_str("    }\n");
-            code.push_str("    Err(e) => crate::Value::String(format!(\"DDP ERR: {}\", e))\n");
+            code.push_str("    Err(e) => crate::Value::cadena(format!(\"DDP ERR: {}\", e))\n");
             code.push_str("}\n");
             code.push_str("}");
             return code;
@@ -330,17 +330,17 @@ fn transpile_expr(expr: &str) -> String {
             let dev = &args[0];
             if dev.contains(':') {
                 let (device_name, action_name) = dev.split_once(':').unwrap_or((dev.as_str(), "call"));
-                let rest = args[1..].iter().map(|s| format!("crate::Value::String(\"{}\".to_string())", s)).collect::<Vec<_>>().join(",");
+                let rest = args[1..].iter().map(|s| format!("crate::Value::cadena(\"{}\".to_string())", s)).collect::<Vec<_>>().join(",");
                 return format!(
-                    "{{ let mut __args = vec![{}]; self.host.device_call(\"{}\", \"{}\", &__args).unwrap_or(crate::Value::String(\"\".to_string())) }}",
+                    "{{ let mut __args = vec![{}]; self.host.device_call(\"{}\", \"{}\", &__args).unwrap_or(crate::Value::cadena(\"\".to_string())) }}",
                     rest, device_name, action_name
                 );
             }
             // Legacy sin ':' en args[0]: device + action como args[1]
             let act = args.get(1).map(|s| s.as_str()).unwrap_or("call");
-            let rest = args[2..].iter().map(|s| format!("crate::Value::String(\"{}\".to_string())", s)).collect::<Vec<_>>().join(",");
+            let rest = args[2..].iter().map(|s| format!("crate::Value::cadena(\"{}\".to_string())", s)).collect::<Vec<_>>().join(",");
             return format!(
-                "{{ let mut __args = vec![{}]; self.host.device_call(\"{}\", \"{}\", &__args).unwrap_or(crate::Value::String(\"\".to_string())) }}",
+                "{{ let mut __args = vec![{}]; self.host.device_call(\"{}\", \"{}\", &__args).unwrap_or(crate::Value::cadena(\"\".to_string())) }}",
                 rest, dev, act
             );
         }

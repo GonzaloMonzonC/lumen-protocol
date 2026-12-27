@@ -1700,8 +1700,11 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 // esto sea O(n) hay que sacar el String de la variable SIN copiar.
                 // Sacar el String de la variable SIN copiar (replace por Null):
                 // as_string()/cloned() clonan 1.5 MB por vuelta -> O(n^2).
-                let mut s = match self.state.vars.get_mut(target) {
-                    Some(Value::String(v)) => std::mem::take(v),
+                // 27-dic-2026: con Arc<str> el atajo ya no hace falta para evitar
+                // copias (clonar es O(1)), pero se conserva: push_str sobre la
+                // MISMA cadena evita incluso reasignar el Arc en cada vuelta.
+                let mut s = match self.state.vars.get(target) {
+                    Some(Value::String(v)) => v.to_string(),
                     Some(otro) => otro.as_string(),
                     None => String::new(),
                 };
@@ -1709,7 +1712,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     Value::String(ref a) => s.push_str(a),
                     _ => s.push_str(&add.as_string()),
                 }
-                let v = Value::String(s);
+                let v = Value::cadena(s);
                 // NO clonar: insertar el valor MOVIENDO (antes `v.clone()` copiaba
                 // la cadena entera -1.5 MB- en cada vuelta -> seguia O(n^2)).
                 // Tampoco se empuja al stack: nadie lo consume con pop (solo se
@@ -2105,7 +2108,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
             .host
             .read()
             .map_err(|e| VmError::new("MREAD", e, line))?;
-        self.assign(target, Value::String(value), line)
+        self.assign(target, Value::cadena(value), line)
     }
 
     fn exec_inline(&mut self, source: &str, line: usize) -> Result<(), VmError> {
@@ -2479,7 +2482,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 .map(|v| v.unwrap_or(Value::Null));
         }
         if atom.starts_with('"') && atom.ends_with('"') && atom.len() >= 2 {
-            return Ok(Value::String(atom[1..atom.len() - 1].replace("\"\"", "\"")));
+            return Ok(Value::cadena(atom[1..atom.len() - 1].replace("\"\"", "\"")));
         }
         if let Some(hex) = atom.strip_prefix('#') {
             if !hex.is_empty() && hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
@@ -2496,7 +2499,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
             // (p.ej. %PAGE) usan $I para saber si el dispositivo es la consola.
             "$IO" | "$I" => return Ok(Value::Number(self.state.current_io as f64)),
             "$ECODE" => {
-                return Ok(Value::String(
+                return Ok(Value::cadena(
                     self.state
                         .error
                         .as_ref()
@@ -2504,7 +2507,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 ))
             }
             "$ZERROR" => {
-                return Ok(Value::String(
+                return Ok(Value::cadena(
                     self.state
                         .error
                         .as_ref()
@@ -2517,7 +2520,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
             "$H" | "$HOROLOG" => {
                 // Cache por nudo lógico: Intersystems-style, $H no cambia intra-call
                 if let Some(ref cached) = self.horolog_cache {
-                    return Ok(Value::String(cached.clone()));
+                    return Ok(Value::cadena(cached.clone()));
                 }
                 let unix = crate::time_now_secs() as u64;
                 let result = format!(
@@ -2526,7 +2529,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     unix % 86_400
                 );
                 self.horolog_cache = Some(result.clone());
-                return Ok(Value::String(result));
+                return Ok(Value::cadena(result));
             }
             "$ZH" => {
                 let now = crate::time_now_secs();
@@ -2603,7 +2606,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 };
                 if matches!(value, Value::Null) {
                     args.get(1)
-                        .map_or(Ok(Value::String(String::new())), |default| {
+                        .map_or(Ok(Value::cadena(String::new())), |default| {
                             self.eval_expr(default, line)
                         })
                 } else {
@@ -2653,7 +2656,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         .transpose()?
                         .unwrap_or(1);
                     self.host.order(&ns, &subs, current.as_ref(), direction)
-                        .map(|v| v.map_or(Value::String(String::new()), |s| s.to_value()))
+                        .map(|v| v.map_or(Value::cadena(String::new()), |s| s.to_value()))
                         .map_err(|e| VmError::new("MORDER", e, line))
                 } else {
                     // Local array $ORDER por PREFIJO DE NIVEL (7-dic-2026).
@@ -2707,7 +2710,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                             None => candidatos.into_iter().next_back(),
                         }
                     };
-                    Ok(result.map_or(Value::String(String::new()), Value::String))
+                    Ok(result.map_or(Value::cadena(""), Value::cadena))
                 }
             }
             "$L" | "$LENGTH" => {
@@ -2757,7 +2760,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     .as_string();
                 if delimiter.is_empty() {
                     // M estándar: $P con delimitador vacío no devuelve piezas
-                    return Ok(Value::String(String::new()));
+                    return Ok(Value::cadena(String::new()));
                 }
                 let piece = args
                     .get(2)
@@ -2782,14 +2785,14 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 // última → «$P devuelve el último trozo» rompía bucles). Fix 2026-09-18.
                 let from = piece;
                 if from > n {
-                    return Ok(Value::String(String::new()));
+                    return Ok(Value::cadena(String::new()));
                 }
                 let to = end.map_or(from, |e| e.min(n));
                 if from == 0 || from > to {
-                    return Ok(Value::String(String::new()));
+                    return Ok(Value::cadena(String::new()));
                 }
                 let joined = pieces[from - 1..to].join(&delimiter);
-                Ok(Value::String(joined))
+                Ok(Value::cadena(joined))
             }
             "$E" | "$EXTRACT" => {
                 let value = self
@@ -2818,15 +2821,15 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 // end=start y devolvia 1 caracter (medido: $E(chr(34)chr(34),2,1)
                 // daba un chr(34) en vez de "").
                 if end < start as isize {
-                    return Ok(Value::String(String::new()));
+                    return Ok(Value::cadena(String::new()));
                 }
                 let end = end as usize;
-                Ok(Value::String(
+                Ok(Value::cadena(
                     value
                         .chars()
                         .skip(start - 1)
                         .take(end - start + 1)
-                        .collect(),
+                        .collect::<String>(),
                 ))
             }
             "$TR" | "$TRANSLATE" => {
@@ -2841,7 +2844,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     .as_string();
                 let from: Vec<char> = from.chars().collect();
                 let to: Vec<char> = to.chars().collect();
-                Ok(Value::String(
+                Ok(Value::cadena(
                     value
                         .chars()
                         .filter_map(|ch| {
@@ -2849,7 +2852,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                                 .position(|v| *v == ch)
                                 .map_or(Some(ch), |index| to.get(index).copied())
                         })
-                        .collect(),
+                        .collect::<String>(),
                 ))
             }
             // ── 26-dic-2026: funciones Z clasicas (ver src/zfuncs.rs) ────────
@@ -2861,7 +2864,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 } else {
                     String::new()
                 };
-                Ok(Value::String(crate::zfuncs::zdate(&h, &fmt).map_err(|e| VmError::new("MZDATE", e, line))?))
+                Ok(Value::cadena(crate::zfuncs::zdate(&h, &fmt).map_err(|e| VmError::new("MZDATE", e, line))?))
             }
             // $ZCONVERT(s,"U"|"L") -> mayusculas / minusculas
             "$ZCONVERT" | "$ZCV" => {
@@ -2871,7 +2874,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 } else {
                     String::new()
                 };
-                Ok(Value::String(crate::zfuncs::zconvert(&s, &modo).map_err(|e| VmError::new("MZCONVERT", e, line))?))
+                Ok(Value::cadena(crate::zfuncs::zconvert(&s, &modo).map_err(|e| VmError::new("MZCONVERT", e, line))?))
             }
             // $ZTR(s, desde[, hasta]) -> translate que EXPANDE (a diferencia de $TR)
             "$ZTR" => {
@@ -2886,7 +2889,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 } else {
                     None
                 };
-                Ok(Value::String(crate::zfuncs::ztr(&s, &desde, hasta.as_deref())))
+                Ok(Value::cadena(crate::zfuncs::ztr(&s, &desde, hasta.as_deref())))
             }
             "$S" | "$SELECT" => {
                 for choice in args {
@@ -2929,7 +2932,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         None => result.push('?'),
                     }
                 }
-                Ok(Value::String(result))
+                Ok(Value::cadena(result))
             }
             "$R" | "$RANDOM" => {
                 // MUMPS estándar: $R(n) = entero aleatorio en [0, n-1].
@@ -2982,7 +2985,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                             .map(|x| x.as_number().max(0.0) as usize)
                     })
                     .transpose()?;
-                Ok(Value::String(format_fnumber(number, &codes, decimals)))
+                Ok(Value::cadena(format_fnumber(number, &codes, decimals)))
             }
             "$J" | "$JUSTIFY" => {
                 let value = self.eval_expr(args.first().map_or("", String::as_str), line)?;
@@ -2992,11 +2995,11 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     let decimal = self.eval_expr(args.get(2).map_or("0", String::as_str), line)?.as_number() as usize;
                     let num = value.as_number();
                     let formatted = format!("{:.*}", decimal, num);
-                    Ok(Value::String(format!("{:>width$}", formatted, width = length)))
+                    Ok(Value::cadena(format!("{:>width$}", formatted, width = length)))
                 } else {
                     // String/right-justify: $J(value, length)
                     let string = value.as_string();
-                    Ok(Value::String(format!("{:>width$}", string, width = length)))
+                    Ok(Value::cadena(format!("{:>width$}", string, width = length)))
                 }
             }
             "$V" | "$VIEW" => Ok(Value::Number(0.0)),
@@ -3023,7 +3026,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                             Some(r) => {
                                 self.state.yield_requested = false;
                                 self.state.wait_reason.clear();
-                                Ok(Value::String(r))
+                                Ok(Value::cadena(r))
                             }
                             None => {
                                 self.state.yield_requested = true;
@@ -3074,7 +3077,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                                     self.state.yield_requested = false;
                                     self.state.yield_future = None;
                                     self.state.wait_reason.clear();
-                                    Ok(Value::String(r))
+                                    Ok(Value::cadena(r))
                                 }
                                 None => {
                                     self.state.yield_requested = true;
@@ -3092,7 +3095,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                                 self.state.yield_requested = false;
                                 self.state.yield_future = None;
                                 self.state.wait_reason.clear();
-                                Ok(Value::String(r))
+                                Ok(Value::cadena(r))
                             }
                             None => {
                                 // ── WASM: NO ceder ────────────────────────────
@@ -3116,7 +3119,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                                 {
                                     self.state.yield_requested = false;
                                     self.state.wait_reason.clear();
-                                    return Ok(Value::String(String::new()));
+                                    return Ok(Value::cadena(String::new()));
                                 }
                                 #[cfg(not(feature = "wasm"))]
                                 {
@@ -3143,7 +3146,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         // y sobrevive al replay del cuerpo (misma id → misma medida).
                         let id = call_args.get(0).map(|v| v.as_number() as u64).unwrap_or(0);
                         let (net, total) = crate::host::llm_lat_get(id).unwrap_or((0, 0));
-                        Ok(Value::String(format!("{net}|{total}")))
+                        Ok(Value::cadena(format!("{net}|{total}")))
                     }
                     ("llm", "all") => {
                         let ids_str = call_args.get(0).map(|v| v.as_string()).unwrap_or_default();
@@ -3158,7 +3161,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                                 }
                             }
                         }
-                        Ok(Value::String(results.join("|")))
+                        Ok(Value::cadena(results.join("|")))
                     }
                     ("llm", "chain") => {
                         if self.host.is_sandbox() {
@@ -3179,7 +3182,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                             return Err(VmError::new("MDEV", "LLM disabled in sandbox mode", line));
                         }
                         let url = call_args.get(0).map(|v| v.as_string()).unwrap_or_default();
-                        Ok(Value::String(
+                        Ok(Value::cadena(
                             self.host.llm_free(&url).map_err(|e| VmError::new("MLLM", e, line))?,
                         ))
                     }
@@ -3204,7 +3207,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         } else {
                             ("openrouter".to_string(), a0, a1, String::new())
                         };
-                        Ok(Value::String(
+                        Ok(Value::cadena(
                             self.host.llm_probe(&prov, &model, &prompt, &tools_json).map_err(|e| VmError::new("MLLM", e, line))?,
                         ))
                     }
@@ -3223,7 +3226,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         let tools_json = call_args.get(3).map(|v| v.as_string()).unwrap_or_default();
                         let system = call_args.get(4).map(|v| v.as_string()).unwrap_or_default();
                         let history_json = call_args.get(5).map(|v| v.as_string()).unwrap_or_default();
-                        Ok(Value::String(
+                        Ok(Value::cadena(
                             self.host
                                 .llm_tools(&prov, &model, &prompt, &tools_json, &system, &history_json)
                                 .map_err(|e| VmError::new("MLLM", e, line))?,
@@ -3249,7 +3252,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         .map_err(|e| VmError::new("MLLM", e, line))?
                 };
                 match self.host.llm_poll(id).map_err(|e| VmError::new("MLLM", e, line))? {
-                    Some(result) => Ok(Value::String(result)),
+                    Some(result) => Ok(Value::cadena(result)),
                     None => {
                         self.state.yield_requested = true;
                         self.state.yield_future = Some(id);
@@ -3269,7 +3272,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
             "$AWAIT" => {
                 let id = self.eval_expr(args.get(0).map_or("0", String::as_str), line)?.as_number() as u64;
                 match self.host.llm_poll(id).map_err(|e| VmError::new("MLLM", e, line))? {
-                    Some(result) => Ok(Value::String(result)),
+                    Some(result) => Ok(Value::cadena(result)),
                     None => {
                         self.state.yield_requested = true;
                         self.state.yield_future = Some(id);
@@ -3309,7 +3312,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                             return Err(VmError::new("MFBG", "invalid fiber_id: 0", line));
                         }
                         match self.host.fiber_bg_poll(id).map_err(|e| VmError::new("MFBG", e, line))? {
-                            Some(result) => Ok(Value::String(result)),
+                            Some(result) => Ok(Value::cadena(result)),
                             None => {
                                 // Check if fiber exists before yielding
                                 let exists = self.host.fiber_bg_exists(id).map_err(|e| VmError::new("MFBG", e, line))?;
@@ -3368,7 +3371,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                         }
                     }
                 }
-                Ok(Value::String(results.join("|")))
+                Ok(Value::cadena(results.join("|")))
             }
             func_name if func_name.starts_with("$$") => {
                 // $$FUNC^ROUTINE(args) — user-defined function call
@@ -3690,7 +3693,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 {
                     self.eval_expr(&argument, line)?
                 } else {
-                    Value::String(argument.trim().to_string())
+                    Value::cadena(argument.trim().to_string())
                 };
                 subs.push(Subscript::from_value(value));
             }
@@ -3748,7 +3751,7 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                     {
                         self.eval_expr(&argument, line)?
                     } else {
-                        Value::String(argument.trim().to_string())
+                        Value::cadena(argument.trim().to_string())
                     };
                     subs.push(Subscript::from_value(value));
                 }
@@ -4882,7 +4885,7 @@ mod for_split_tests {
             h.set(
                 "POBLACION",
                 &[Subscript::String("A".into()), Subscript::String("genes".into())],
-                Value::String("fuerte|cazador".into()),
+                Value::cadena("fuerte|cazador"),
             )
             .unwrap();
             h.set(
@@ -4912,7 +4915,7 @@ mod for_split_tests {
             h.set(
                 "POBLACION",
                 &[Subscript::String("B".into()), Subscript::String("genes".into())],
-                Value::String("rapido|herborista".into()),
+                Value::cadena("rapido|herborista"),
             )
             .unwrap();
             h.set(
@@ -4948,7 +4951,7 @@ mod for_split_tests {
             h.set(
                 "MUNDO",
                 &[Subscript::String("evento".into())],
-                Value::String("calma".into()),
+                Value::cadena("calma"),
             )
             .unwrap();
         }
@@ -5254,7 +5257,7 @@ fn apply_operator(
         return Ok(Value::Bool(l && r));
     }
     if operator == "_" {
-        return Ok(Value::String(left.as_string() + &right.as_string()));
+        return Ok(Value::cadena(left.as_string() + &right.as_string()));
     }
     let left = left.as_number();
     let right = right.as_number();

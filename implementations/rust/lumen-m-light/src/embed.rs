@@ -238,20 +238,20 @@ fn stats(c: &'static Ctx) -> String {
 pub fn call(action: &str, args: &[Value]) -> Result<Value, String> {
     match action {
         "info" => match ctx() {
-            Ok(c) => Ok(Value::String(format!(
+            Ok(c) => Ok(Value::cadena(format!(
                 "1;modelo={};dim={};carga_ms={}",
                 c.modelo, c.dim, c.carga_ms
             ))),
-            Err(e) => Ok(Value::String(format!("0;reason={e}"))),
+            Err(e) => Ok(Value::cadena(format!("0;reason={e}"))),
         },
         "embed" => {
             let texto = args.first().map(|v| v.as_string()).unwrap_or_default();
             if let Err(e) = ctx() {
-                return Ok(Value::String(format!("0;reason={e}")));
+                return Ok(Value::cadena(format!("0;reason={e}")));
             }
             match embed(&texto) {
-                Ok((v, _ms)) => Ok(Value::String(a_json(&v))),
-                Err(e) => Ok(Value::String(format!("0;reason={e}"))),
+                Ok((v, _ms)) => Ok(Value::cadena(a_json(&v))),
+                Err(e) => Ok(Value::cadena(format!("0;reason={e}"))),
             }
         }
         "cos" => {
@@ -271,13 +271,13 @@ pub fn call(action: &str, args: &[Value]) -> Result<Value, String> {
                 nb += y * y;
             }
             if na == 0.0 || nb == 0.0 {
-                return Ok(Value::String("0;reason=vector nulo".to_string()));
+                return Ok(Value::cadena("0;reason=vector nulo".to_string()));
             }
-            Ok(Value::String(format!("{:.4}", punto / (na.sqrt() * nb.sqrt()))))
+            Ok(Value::cadena(format!("{:.4}", punto / (na.sqrt() * nb.sqrt()))))
         }
         "stats" => match ctx() {
-            Ok(c) => Ok(Value::String(stats(c))),
-            Err(e) => Ok(Value::String(format!("0;reason={e}"))),
+            Ok(c) => Ok(Value::cadena(stats(c))),
+            Err(e) => Ok(Value::cadena(format!("0;reason={e}"))),
         },
         _ => Err(format!("vec: acción desconocida '{action}'")),
     }

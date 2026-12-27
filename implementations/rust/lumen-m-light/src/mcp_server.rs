@@ -459,14 +459,14 @@ fn call_tool(
             entries.push(GlobalEntry {
                 ns: "MCPARGS".to_string(),
                 subs: vec![Subscript::String(k.clone())],
-                value: Value::String(val),
+                value: Value::cadena(val),
             });
         }
     }
     entries.push(GlobalEntry {
         ns: "MCPARGS".to_string(),
         subs: vec![Subscript::String("__tool".into())],
-        value: Value::String(name.to_string()),
+        value: Value::cadena(name.to_string()),
     });
 
     // 3) Cargar las rutinas: las del host (`^ROUTINE`) y la que pidió la tool.
@@ -614,14 +614,14 @@ fn call_device_tool(
             // Nombre (para rutinas) y posición (para devices), a la vez.
             if let Ok(idx) = k.parse::<usize>() {
                 while positional.len() < idx {
-                    positional.push(Value::String(String::new()));
+                    positional.push(Value::cadena(String::new()));
                 }
-                positional.push(Value::String(sval.clone()));
+                positional.push(Value::cadena(sval.clone()));
             }
             entries.push(GlobalEntry {
                 ns: "MCPARGS".to_string(),
                 subs: vec![Subscript::String(k.clone())],
-                value: Value::String(sval),
+                value: Value::cadena(sval),
             });
         }
     }
@@ -684,7 +684,7 @@ fn routines_from_pdb(host: &mut MemoryHost) -> Vec<(String, String)> {
                                         lines
                                             .entry(rname.clone())
                                             .or_default()
-                                            .push((*n, v.clone()));
+                                            .push((*n, v.to_string()));
                                     }
                                 }
                                 lcur = Some(lsub);

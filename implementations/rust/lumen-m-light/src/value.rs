@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::sync::Arc;
+
+/// 27-dic-2026: la cadena de un `Value` es `Arc<str>` en vez de `String`.
+/// Motivo: `Value::clone()` copiaba la cadena entera (medido: 3 clones por
+/// vuelta en `X = X _ resto` -> O(n^2), 35 s para 1.48 MB). Con `Arc<str>`
+/// clonar es contar una referencia (O(1)) y la concatenacion deja de ser
+/// cuadratica sin atajos ad-hoc.
+pub type Cadena = Arc<str>;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -8,7 +16,7 @@ pub enum Value {
     Null,
     Bool(bool),
     Number(f64),
-    String(String),
+    String(Cadena),
     Array(Vec<Value>),
     Object(serde_json::Map<String, serde_json::Value>),
 }
@@ -16,6 +24,11 @@ pub enum Value {
 impl Value {
     pub fn number(value: impl Into<f64>) -> Self {
         Self::Number(value.into())
+    }
+
+    /// 27-dic-2026: constructor de cadena desde `String`/`&str` (Arc<str>).
+    pub fn cadena(s: impl AsRef<str>) -> Self {
+        Self::String(Arc::from(s.as_ref()))
     }
 
     pub fn as_number(&self) -> f64 {
@@ -35,7 +48,7 @@ impl Value {
                 format!("{}", *v as i64)
             }
             Self::Number(v) => format!("{v}"),
-            Self::String(v) => v.clone(),
+            Self::String(v) => v.to_string(),
             Self::Array(v) => serde_json::to_string(v).unwrap_or_default(),
             Self::Object(v) => serde_json::to_string(v).unwrap_or_default(),
         }
@@ -64,7 +77,7 @@ impl Value {
             serde_json::Value::Null => Self::Null,
             serde_json::Value::Bool(v) => Self::Bool(v),
             serde_json::Value::Number(v) => Self::Number(v.as_f64().unwrap_or(0.0)),
-            serde_json::Value::String(v) => Self::String(v),
+            serde_json::Value::String(v) => Self::String(Arc::from(v)),
             serde_json::Value::Array(v) => {
                 Self::Array(v.into_iter().map(Self::from_json).collect())
             }
@@ -78,7 +91,7 @@ impl Value {
             Self::Bool(v) => serde_json::Value::Bool(*v),
             Self::Number(v) => serde_json::Number::from_f64(*v)
                 .map_or(serde_json::Value::Null, serde_json::Value::Number),
-            Self::String(v) => serde_json::Value::String(v.clone()),
+            Self::String(v) => serde_json::Value::String(v.to_string()),
             Self::Array(v) => serde_json::Value::Array(v.iter().map(Self::to_json).collect()),
             Self::Object(v) => serde_json::Value::Object(v.clone()),
         }
@@ -239,7 +252,7 @@ impl Subscript {
     pub fn to_value(&self) -> Value {
         match self {
             Self::Number(v) => Value::Number(*v),
-            Self::String(v) => Value::String(v.clone()),
+            Self::String(v) => Value::String(Arc::from(v.as_str())),
         }
     }
 

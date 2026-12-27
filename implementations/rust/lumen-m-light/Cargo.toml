@@ -10,7 +10,7 @@ name = "lumen_mlight"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # Identidad + descubrimiento firmado (ADR-003/004) para `$DEVICE("lan:*")`.
 lumen-flota = { path = "../lumen-flota", optional = true }
