@@ -674,7 +674,7 @@ pub fn call(slot: &mut GpuSlot, action: &str, args: &[Value]) -> Result<Value, S
                     .get(3)
                     .map(|v| v.as_string().trim().parse::<u32>().unwrap_or(0))
                     .unwrap_or(0);
-                return Ok(Value::String(run_gpairs(slot, iters, dt as u32, desde)));
+                return Ok(Value::cadena(run_gpairs(slot, iters, dt as u32, desde)));
             }
             run(slot, a0.trim(), iters.max(1), dt)
         }
@@ -688,7 +688,7 @@ pub fn call(slot: &mut GpuSlot, action: &str, args: &[Value]) -> Result<Value, S
         "release" => release(slot),
         other => return Err(format!("gpu: accion desconocida '{other}'")),
     };
-    Ok(Value::String(out))
+    Ok(Value::cadena(out))
 }
 
 fn as_bytes(v: &[f32]) -> &[u8] {
@@ -915,7 +915,7 @@ mod tests {
             (x, y) => panic!("upload_value={x:?} upload={y:?}"),
         }
         // un valor que no es array sigue siendo error de uso
-        assert!(upload_value(&mut a, &Value::String("42".into())).is_err());
+        assert!(upload_value(&mut a, &Value::cadena("42")).is_err());
     }
 
     /// El fallo que traía el PR: con el estado en un `static`, dos hosts se
