@@ -118,7 +118,7 @@ pub fn ssh_exec(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
     }
 
     if killed {
-        return Ok(Value::String(format!(
+        return Ok(Value::cadena(format!(
             "ssh: timeout de {timeout_s}s en {target} (proceso terminado)\n{}",
             cap(&text)
         )));
@@ -131,7 +131,7 @@ pub fn ssh_exec(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
     } else if rc != 0 {
         out.push_str(&format!("\n[ssh rc={rc}]"));
     }
-    Ok(Value::String(cap(&out)))
+    Ok(Value::cadena(cap(&out)))
 }
 
 /// Recorta a OUT_CAP chars (seguro en UTF-8) con marca de truncado.
@@ -204,7 +204,7 @@ mod tests {
             h.set(
                 "CONFIG",
                 &[Subscript::String("ssh_allow".to_string())],
-                Value::String(list.to_string()),
+                Value::cadena(list.to_string()),
             )
             .unwrap();
         }
@@ -216,8 +216,8 @@ mod tests {
         let h = host_with_allow("");
         // Sin ^CONFIG("ssh_allow") ni siquiera localhost: device apagado.
         let args = vec![
-            Value::String("localhost".to_string()),
-            Value::String("uptime".to_string()),
+            Value::cadena("localhost".to_string()),
+            Value::cadena("uptime".to_string()),
         ];
         let err = ssh_exec(&h, &args).unwrap_err();
         assert!(err.contains("deshabilitado"), "err: {err}");
@@ -247,8 +247,8 @@ mod tests {
     fn destino_no_permitido() {
         let h = host_with_allow("user@10.1.1.1");
         let args = vec![
-            Value::String("user@10.9.9.9".to_string()),
-            Value::String("uptime".to_string()),
+            Value::cadena("user@10.9.9.9".to_string()),
+            Value::cadena("uptime".to_string()),
         ];
         let err = ssh_exec(&h, &args).unwrap_err();
         assert!(err.contains("no permitido"));

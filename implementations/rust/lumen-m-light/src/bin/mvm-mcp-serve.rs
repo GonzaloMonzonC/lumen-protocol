@@ -220,7 +220,7 @@ fn load_pdb(path: &str) -> Vec<GlobalEntry> {
             out.push(GlobalEntry {
                 ns,
                 subs: decode_subkey(&subkey),
-                value: Value::String(value),
+                value: Value::cadena(value),
             });
         }
     }

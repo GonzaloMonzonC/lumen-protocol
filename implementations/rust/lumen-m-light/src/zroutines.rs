@@ -92,7 +92,7 @@ fn zs_save(host: &mut MemoryHost, args: &[Value]) -> Result<Value, String> {
     std::fs::write(&path, &source)
         .map_err(|e| format!("[ZS] error escribiendo {}: {e}", path.display()))?;
     host.add_routine(dest.clone(), source);
-    Ok(Value::String(format!(
+    Ok(Value::cadena(format!(
         "ok · {} ({} líneas) · recargada en caliente ✓",
         path.display(),
         by_num.len()
@@ -136,7 +136,7 @@ fn zs_rollback(host: &mut MemoryHost, args: &[Value]) -> Result<Value, String> {
     let src = std::fs::read_to_string(&bak).map_err(|e| format!("[ZS] leyendo .bak: {e}"))?;
     std::fs::write(&path, &src).map_err(|e| format!("[ZS] escribiendo {name}.m: {e}"))?;
     host.add_routine(name.clone(), src);
-    Ok(Value::String(format!(
+    Ok(Value::cadena(format!(
         "ok · {name} restaurada del .bak · recargada en caliente ✓"
     )))
 }

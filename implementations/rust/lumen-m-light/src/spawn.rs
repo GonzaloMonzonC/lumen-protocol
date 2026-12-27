@@ -110,7 +110,7 @@ fn spawn_run(host: &mut MemoryHost, args: &[Value]) -> Result<Value, String> {
                 if start.elapsed() > deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Ok(Value::String(format!(
+                    return Ok(Value::cadena(format!(
                         "TIMEOUT: el codigo no termino en {timeout}s (posible bucle infinito) — hijo cancelado"
                     )));
                 }
@@ -137,5 +137,5 @@ fn spawn_run(host: &mut MemoryHost, args: &[Value]) -> Result<Value, String> {
         s.truncate(8000);
         s.push('…');
     }
-    Ok(Value::String(format!("{code_txt}\n{s}")))
+    Ok(Value::cadena(format!("{code_txt}\n{s}")))
 }

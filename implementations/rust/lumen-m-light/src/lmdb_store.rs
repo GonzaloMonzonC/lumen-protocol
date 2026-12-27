@@ -226,7 +226,7 @@ fn split_ns(key: &[u8]) -> Option<(&str, &[u8])> {
 
 /// bytes → Value (misma política que la carga de SQLite: String).
 fn bytes_to_value(b: &[u8]) -> Value {
-    Value::String(String::from_utf8_lossy(b).into_owned())
+    Value::cadena(String::from_utf8_lossy(b).into_owned())
 }
 
 fn map_err<E: std::fmt::Display>(what: &str, e: E) -> String {
