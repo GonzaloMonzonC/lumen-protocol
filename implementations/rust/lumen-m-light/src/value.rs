@@ -7,7 +7,7 @@ use std::sync::Arc;
 /// vuelta en `X = X _ resto` -> O(n^2), 35 s para 1.48 MB). Con `Arc<str>`
 /// clonar es contar una referencia (O(1)) y la concatenacion deja de ser
 /// cuadratica sin atajos ad-hoc.
-pub type Cadena = Arc<str>;
+pub type Cadena = Arc<String>;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -28,7 +28,7 @@ impl Value {
 
     /// 27-dic-2026: constructor de cadena desde `String`/`&str` (Arc<str>).
     pub fn cadena(s: impl AsRef<str>) -> Self {
-        Self::String(Arc::from(s.as_ref()))
+        Self::String(Arc::new(s.as_ref().to_string()))
     }
 
     pub fn as_number(&self) -> f64 {
@@ -77,7 +77,7 @@ impl Value {
             serde_json::Value::Null => Self::Null,
             serde_json::Value::Bool(v) => Self::Bool(v),
             serde_json::Value::Number(v) => Self::Number(v.as_f64().unwrap_or(0.0)),
-            serde_json::Value::String(v) => Self::String(Arc::from(v)),
+            serde_json::Value::String(v) => Self::String(Arc::new(v)),
             serde_json::Value::Array(v) => {
                 Self::Array(v.into_iter().map(Self::from_json).collect())
             }
@@ -252,7 +252,7 @@ impl Subscript {
     pub fn to_value(&self) -> Value {
         match self {
             Self::Number(v) => Value::Number(*v),
-            Self::String(v) => Value::String(Arc::from(v.as_str())),
+            Self::String(v) => Value::String(Arc::new(v.clone())),
         }
     }
 

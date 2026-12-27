@@ -1,7 +1,7 @@
 use crate::compiler::{Compiler, Instruction, Opcode, Program};
 use crate::compilation::CompilationManager;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use crate::host::Host;
 use crate::{Subscript, Value};
 use serde::{Deserialize, Serialize};
@@ -1703,16 +1703,21 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
                 // 27-dic-2026: con Arc<str> el atajo ya no hace falta para evitar
                 // copias (clonar es O(1)), pero se conserva: push_str sobre la
                 // MISMA cadena evita incluso reasignar el Arc en cada vuelta.
-                let mut s = match self.state.vars.get(target) {
-                    Some(Value::String(v)) => v.to_string(),
-                    Some(otro) => otro.as_string(),
-                    None => String::new(),
+                // 27-dic-2026 (C): Cadena = Arc<String>. El atajo hace push_str
+                // SOBRE LA MISMA cadena (Arc::make_mut da &mut String cuando la
+                // referencia es unica): O(n). Con Arc<str> no se puede (es
+                // inmutable) y v.to_string() copiaba 1.5 MB por vuelta: medido
+                // en el asus, 491 ms -> 19.8 s (regresion de 40x).
+                let mut cad: Arc<String> = match self.state.vars.get(target) {
+                    Some(Value::String(v)) => v.clone(),
+                    Some(otro) => Arc::new(otro.as_string()),
+                    None => Arc::new(String::new()),
                 };
                 match add {
-                    Value::String(ref a) => s.push_str(a),
-                    _ => s.push_str(&add.as_string()),
+                    Value::String(ref a) => Arc::make_mut(&mut cad).push_str(a.as_str()),
+                    _ => Arc::make_mut(&mut cad).push_str(&add.as_string()),
                 }
-                let v = Value::cadena(s);
+                let v = Value::String(cad);
                 // NO clonar: insertar el valor MOVIENDO (antes `v.clone()` copiaba
                 // la cadena entera -1.5 MB- en cada vuelta -> seguia O(n^2)).
                 // Tampoco se empuja al stack: nadie lo consume con pop (solo se
