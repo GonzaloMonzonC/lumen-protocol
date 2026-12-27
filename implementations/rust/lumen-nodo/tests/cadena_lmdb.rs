@@ -46,7 +46,7 @@ fn cadena_real_en_lmdb_detecta_una_muestra_borrada() {
     for n in 1..=8u64 {
         let m = cadena::encadenar(&prev, &format!("4{n}.0")).expect("encadenar");
         prev = m.hash.clone();
-        host.set("FLOTA", &subs(n), lumen_mlight::Value::String(m.a_texto()))
+        host.set("FLOTA", &subs(n), lumen_mlight::Value::cadena(m.a_texto()))
             .expect("set");
     }
 
@@ -107,7 +107,7 @@ fn una_muestra_manipulada_en_disco_se_detecta() {
     for n in 1..=4u64 {
         let m = cadena::encadenar(&prev, &format!("v{n}")).expect("encadenar");
         prev = m.hash.clone();
-        host.set("FLOTA", &subs(n), lumen_mlight::Value::String(m.a_texto()))
+        host.set("FLOTA", &subs(n), lumen_mlight::Value::cadena(m.a_texto()))
             .expect("set");
     }
 
@@ -118,7 +118,7 @@ fn una_muestra_manipulada_en_disco_se_detecta() {
     .expect("parsear");
     let mut falso = m2.clone();
     falso.valor = "999.9".into();
-    host.set("FLOTA", &subs(2), lumen_mlight::Value::String(falso.a_texto()))
+    host.set("FLOTA", &subs(2), lumen_mlight::Value::cadena(falso.a_texto()))
         .expect("set falso");
 
     let muestras = leer_serie(&host, 10);

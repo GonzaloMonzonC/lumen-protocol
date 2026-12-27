@@ -17,7 +17,7 @@ fn load_golden() -> Vec<(Vec<Sub>, Vec<u8>)> {
             .map(|v| match v {
                 Value::Null => Sub::Null,
                 Value::Number(n) => Sub::Num(n.as_f64().unwrap()),
-                Value::String(s) => Sub::Str(s.clone()),
+                Value::String(s) => Sub::Str(s.to_string()),
                 other => panic!("tipo inesperado en golden: {other:?}"),
             })
             .collect();

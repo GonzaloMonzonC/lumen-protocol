@@ -151,7 +151,7 @@ impl Destino for DestinoMvm {
     fn set(&mut self, ns: &str, subs: &[String], valor: &str) -> Result<usize, String> {
         let subs_m: Vec<Subscript> = subs.iter().map(|s| sub_de_texto(s)).collect();
         self.host
-            .set(ns, &subs_m, Value::String(valor.to_string()))?;
+            .set(ns, &subs_m, Value::cadena(valor.to_string()))?;
         Ok(subs_m.len())
     }
 

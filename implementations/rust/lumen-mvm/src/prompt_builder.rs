@@ -178,7 +178,7 @@ mod tests {
     impl Host for MockHost {
         fn get(&self, ns: &str, subs: &[Subscript]) -> Result<Option<Value>, String> {
             let key = format!("{}|{:?}", ns, subs);
-            Ok(self.data.get(&key).map(|v| Value::String(v.clone())))
+            Ok(self.data.get(&key).map(|v| Value::cadena(v.clone())))
         }
         fn set(&mut self, _ns: &str, _subs: &[Subscript], _value: Value) -> Result<(), String> { Ok(()) }
         fn kill(&mut self, _ns: &str, _subs: &[Subscript]) -> Result<u64, String> { Ok(0) }

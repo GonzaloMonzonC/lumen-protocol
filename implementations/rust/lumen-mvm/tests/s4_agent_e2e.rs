@@ -38,7 +38,7 @@ mod tests {
         host.set("MAILBOX", &[
             Subscript::Number(7.0),
             Subscript::String("msg_1".into()),
-        ], Value::String("Hola agente!".into())).expect("SET mailbox");
+        ], Value::cadena("Hola agente!".into())).expect("SET mailbox");
 
         // 2. Verificar que el agente puede leer el mailbox
         let msg = host.get("MAILBOX", &[
@@ -46,7 +46,7 @@ mod tests {
             Subscript::String("msg_1".into()),
         ]).expect("GET mailbox");
         assert!(msg.is_some());
-        assert_eq!(msg.unwrap(), Value::String("Hola agente!".into()));
+        assert_eq!(msg.unwrap(), Value::cadena("Hola agente!".into()));
 
         // 3. Simular CHECK_MAILBOX: mover a ^MEMORY
         let msg_val = host.get("MAILBOX", &[
@@ -97,11 +97,11 @@ mod tests {
             host.set("PROCESSES", &[
                 Subscript::Number(7.0),
                 Subscript::String("status".into()),
-            ], Value::String("READY".into())).unwrap();
+            ], Value::cadena("READY".into())).unwrap();
             host.set("PROCESSES", &[
                 Subscript::Number(7.0),
                 Subscript::String("name".into()),
-            ], Value::String("agent-7".into())).unwrap();
+            ], Value::cadena("agent-7".into())).unwrap();
         }
 
         // "Reinicio": leer estado
@@ -111,13 +111,13 @@ mod tests {
                 Subscript::Number(7.0),
                 Subscript::String("status".into()),
             ]).unwrap();
-            assert_eq!(status, Some(Value::String("READY".into())));
+            assert_eq!(status, Some(Value::cadena("READY".into())));
 
             let name = host.get("PROCESSES", &[
                 Subscript::Number(7.0),
                 Subscript::String("name".into()),
             ]).unwrap();
-            assert_eq!(name, Some(Value::String("agent-7".into())));
+            assert_eq!(name, Some(Value::cadena("agent-7".into())));
 
             println!("✅ S4 Agent state persisted across restart: {} = READY", "agent-7");
         }

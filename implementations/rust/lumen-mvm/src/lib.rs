@@ -211,7 +211,7 @@ async fn job_actor(
                                                                 lumen_mlight::Subscript::String("self".into()),
                                                                 lumen_mlight::Subscript::Number(snapshot.pid as f64),
                                                                 lumen_mlight::Subscript::String("pending_mcode".into()),
-                                                            ], lumen_mlight::Value::String(code.clone()));
+                                                            ], lumen_mlight::Value::cadena(code.clone()));
                                                         }
                                                         AgentAction::ToolCall { tool, args } => {
                                                             // Dispatch via SHM (non-blocking)
@@ -237,19 +237,19 @@ async fn job_actor(
                                                             // Store pending for next tick
                                                             let _ = host.set("RESULT", &[
                                                                 lumen_mlight::Subscript::String(tool.clone()),
-                                                            ], lumen_mlight::Value::String(args.to_string()));
+                                                            ], lumen_mlight::Value::cadena(args.to_string()));
                                                         }
                                                         AgentAction::SendMessage { target, content } => {
                                                             // Enqueue to mailbox
                                                             let _ = host.set("MAILBOX", &[
                                                                 lumen_mlight::Subscript::String(target.clone()),
                                                                 lumen_mlight::Subscript::String(format!("msg_{}", snapshot.vm_state.gas_used)),
-                                                            ], lumen_mlight::Value::String(content.clone()));
+                                                            ], lumen_mlight::Value::cadena(content.clone()));
                                                         }
                                                         AgentAction::Output { text } => {
                                                             let _ = host.set("OUTPUT", &[
                                                                 lumen_mlight::Subscript::Number(snapshot.pid as f64),
-                                                            ], lumen_mlight::Value::String(text.clone()));
+                                                            ], lumen_mlight::Value::cadena(text.clone()));
                                                         }
                                                     }
                                                 }
@@ -360,7 +360,7 @@ async fn job_actor(
                                     let _ = host.set("NETWORK", &[
                                         lumen_mlight::Subscript::String("peers".into()),
                                         lumen_mlight::Subscript::Number(snapshot.pid as f64),
-                                    ], lumen_mlight::Value::String(peer.to_string()));
+                                    ], lumen_mlight::Value::cadena(peer.to_string()));
                                 }
                             }
                             if snapshot.vm_state.current_io == 11 {
@@ -391,7 +391,7 @@ async fn job_actor(
                                     let _ = host.set("RAFT", &[
                                         lumen_mlight::Subscript::String("proposals".into()),
                                         lumen_mlight::Subscript::Number(term as f64),
-                                    ], lumen_mlight::Value::String(cmd.to_string()));
+                                    ], lumen_mlight::Value::cadena(cmd.to_string()));
                                     // Auto-commit with 1 ACK (self) for MVP
                                     // Full consensus: broadcast to followers via mailbox
                                     host.raft_proposals.push((cmd.to_string(), 1));
@@ -399,7 +399,7 @@ async fn job_actor(
                                     if host.raft_proposals.len() >= 2 {
                                         let _ = host.set("RAFT", &[
                                             lumen_mlight::Subscript::String("commit_index".into()),
-                                        ], lumen_mlight::Value::String(term.to_string()));
+                                        ], lumen_mlight::Value::cadena(term.to_string()));
                                         host.empty_read = false;
                                     }
                                 }

@@ -64,7 +64,7 @@ fn bytes_to_value(bytes: &[u8]) -> Option<Value> {
     Some(
         serde_json::from_slice::<serde_json::Value>(bytes)
             .map(Value::from_json)
-            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(bytes).into_owned())),
+            .unwrap_or_else(|_| Value::cadena(String::from_utf8_lossy(bytes).into_owned())),
     )
 }
 

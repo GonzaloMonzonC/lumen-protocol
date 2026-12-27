@@ -73,7 +73,7 @@ fn build_json_from_bytes(data: &[u8]) -> Value {
             // String from bytes (sanitized to valid UTF-8)
             let raw = &data[1..];
             let s = String::from_utf8_lossy(raw).into_owned();
-            Value::String(s)
+            Value::cadena(s)
         }
         5 => {
             // Array with 0-5 elements
@@ -128,7 +128,7 @@ fn build_json_from_bytes(data: &[u8]) -> Value {
                 2 => json!(data[0] as i64),
                 3 => {
                     let s = String::from_utf8_lossy(&data[1..]).into_owned();
-                    Value::String(s)
+                    Value::cadena(s)
                 }
                 _ => {
                     let mut map = serde_json::Map::new();

@@ -35,10 +35,10 @@ S after=$O(^T(first))"#,
     assert_eq!(execution, Execution::Completed);
     assert_eq!(state.vars["first"], Value::Number(2.0));
     assert_eq!(state.vars["second"], Value::Number(10.0));
-    assert_eq!(state.vars["third"], Value::String("a".into()));
+    assert_eq!(state.vars["third"], Value::cadena("a".into()));
     assert_eq!(state.vars["data"], Value::Number(1.0));
     assert_eq!(state.vars["miss"], Value::Number(0.0));
-    assert_eq!(state.vars["after"], Value::String("a".into()));
+    assert_eq!(state.vars["after"], Value::cadena("a".into()));
     let _ = std::fs::remove_file(&path);
 }
 
@@ -57,7 +57,7 @@ fn values_persist_across_reopen() {
         .unwrap()
         .unwrap();
     let number = host.get("KEEP", &[Subscript::Number(1.0)]).unwrap().unwrap();
-    assert_eq!(text, Value::String("valor con ñ".into()));
+    assert_eq!(text, Value::cadena("valor con ñ".into()));
     assert_eq!(number, Value::Number(3.5));
     let _ = std::fs::remove_file(&path);
 }
@@ -122,7 +122,7 @@ TCOMMIT"#,
     assert_eq!(execution, Execution::Completed);
     assert_eq!(state.vars["during"], Value::Number(0.0));
     assert_eq!(state.vars["restored"], Value::Number(11.0));
-    assert_eq!(state.vars["child"], Value::String("b".into()));
+    assert_eq!(state.vars["child"], Value::cadena("b".into()));
     let _ = std::fs::remove_file(&path);
 }
 
@@ -133,13 +133,13 @@ fn routines_load_from_routine_global() {
     host.set(
         "ROUTINE",
         &[Subscript::String("SUMA".into()), Subscript::Number(1.0)],
-        Value::String("S result=$1+$2".into()),
+        Value::cadena("S result=$1+$2".into()),
     )
     .unwrap();
     host.set(
         "ROUTINE",
         &[Subscript::String("SUMA".into()), Subscript::Number(2.0)],
-        Value::String("Q".into()),
+        Value::cadena("Q".into()),
     )
     .unwrap();
     let (execution, state) = run(&mut host, "D ^SUMA(20,22) H");
@@ -160,7 +160,7 @@ UNLOCK ^MUTEX("job")
 S out=$G(^SAFE("v")),code=$A(out)"#,
     );
     assert_eq!(execution, Execution::Completed);
-    assert_eq!(state.vars["out"], Value::String("LU1,235".into()));
+    assert_eq!(state.vars["out"], Value::cadena("LU1,235".into()));
     assert_eq!(state.vars["code"], Value::Number(76.0));
     let _ = std::fs::remove_file(&path);
 }

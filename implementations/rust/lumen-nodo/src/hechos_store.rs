@@ -209,7 +209,7 @@ pub fn guardar(host: &mut impl Host, h: &Hecho) -> Result<(), ErrorAlmacen> {
     host.set(
         NS_HECHOS,
         &subs(&h.nodo, &h.serie, h.seq, &h.instance_id),
-        Value::String(texto),
+        Value::cadena(texto),
     )
     .map_err(|e| ErrorAlmacen::Host(format!("{e:?}")))?;
     Ok(())
