@@ -2007,6 +2007,32 @@ impl Default for MemoryHost {
 }
 
 impl MemoryHost {
+    /// 28-dic-2026: host GEMELO para una peticion HTTP concurrente.
+    ///
+    /// LMDB no deja abrir el mismo entorno dos veces en el mismo proceso
+    /// (`mdb_env_open` -> "environment already open in this program"), asi que
+    /// un host por peticion no puede llamar a from_lmdb otra vez. Pero
+    /// `LmdbStore` es `Clone` (comparte el Env y re-abre el handle de la DB:
+    /// barato, no toca ficheros) — el MISMO patron que ya usa el job/fibra
+    /// (`run_m_code`: `MemoryHost::from_store(store.clone())`, task_237).
+    /// El gemelo tiene `values` VACIO (su ^HTTP propio, que vive solo en RAM)
+    /// y copia routines/keys. Asi dos peticiones a la vez no comparten ni el
+    /// ^HTTP ni el mutex del host principal.
+    ///
+    /// Devuelve `None` si este host no es LMDB (SQLite: una sola conexion, no
+    /// se puede gemelar).
+    pub fn gemelo(&self) -> Option<Self> {
+        #[cfg(feature = "lmdb")]
+        if let Some(store) = self.lmdb_store() {
+            let mut h = Self::from_store(store.clone());
+            h.routines = self.routines.clone();
+            h.llm_api_keys = self.llm_api_keys.clone();
+            h.sandbox = self.sandbox;
+            return Some(h);
+        }
+        None
+    }
+
     pub fn from_entries(entries: Vec<GlobalEntry>) -> Self {
         let mut host = Self::default();
         for entry in entries {
