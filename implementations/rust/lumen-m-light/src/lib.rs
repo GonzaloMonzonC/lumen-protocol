@@ -30,6 +30,16 @@ pub mod ssh;
 /// Device `shell:exec` — ejecutar un binario del sistema (p. ej. python) con
 /// lista de permitidos (`^CONFIG("shell_allow")`) y timeout. 25-dic-2026.
 pub mod shell;
+/// Device `py:call` — un PYTHON CALIENTE por tarjeta (stdin/stdout del mismo
+/// proceso, cero arranque por peticion, se apaga tras 10 min sin uso).
+/// 28-dic-2026.
+pub mod pyc;
+/// LUMEN Level 2 — Zero-Copy Shared Memory Transport (copia de
+/// implementations/rust/src/shm.rs, byte-compatible con
+/// implementations/python/src/lumen/shm.py). La usa `py:call` para hablar con
+/// el Python caliente sin copiar por stdin/stdout. 28-dic-2026.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod shm;
 #[cfg(feature = "zroutines")]
 pub mod zroutines;
 /// Funciones MUMPS/InterSystems clasicas que faltaban: $ZDATE, $ZCONVERT, $ZTR
@@ -87,6 +97,9 @@ pub mod sql_device;
 /// En wasm32 usa una espera acotada (no hay `thread::sleep`): el device
 /// responde con error explicativo en vez de panic.
 pub mod fiber_await;
+/// Device `ext:*` — librerías nativas C/C++ desde M (allowlist en ^CONFIG).
+/// 28-dic-2026. Ver docs/IDEA-EXTENSIONES-C.md.
+pub mod ext;
 
 pub use compiler::{Compiler, Instruction, Opcode, Program};
 pub use host::{GlobalEntry, Host, LlmCallStats, MemoryHost, llm_call_sync, llm_call_sync_json, llm_call_sync_json_stats, llm_pace_wait, leer_sse, ultimo_send_intentos, ultimo_ttft_ms};

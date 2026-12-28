@@ -1837,6 +1837,15 @@ pub const DEVICE_CATALOG: &[&str] = &[
     "pdb:jsonarr",
     // Sistema: ejecutar un binario (p. ej. python) con ^CONFIG("shell_allow").
     "shell:exec",
+    // 28-dic-2026: python CALIENTE por tarjeta (stdin/stdout, sin arranque).
+    // Ver pyc.rs: el proceso se reutiliza y se apaga tras 10 min sin uso.
+    "py:call",
+    "py:status",
+    // 28-dic-2026: librerias nativas C/C++ (allowlist en ^CONFIG("ext_allow")).
+    // Ver ext.rs y docs/IDEA-EXTENSIONES-C.md.
+    "ext:call",
+    "ext:info",
+    "ext:list",
     // LLM
     "llm:call",
     "llm:fork",
@@ -6767,6 +6776,29 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
                     _ => Err(format!("Unknown SHELL action: {action} (exec)")),
                 }
             }
+            // ── 28-dic-2026: py:call — PYTHON CALIENTE (un proceso por tarjeta,
+            // reutilizado entre peticiones; 10 min sin uso -> se apaga).
+            //   $DEVICE("py:call","<tarjeta>","<metodo>","<query>","<cuerpo>",[timeout_s])
+            //   $DEVICE("py:status") -> qué hay caliente y desde cuándo
+            // Motivo medido: shell:exec arranca Python en cada llamada -> 1,32 s
+            // por peticion (import inmo_api + arranque) aunque este cacheada.
+            "py" => match action {
+                "call" => crate::pyc::py_call(self, &args),
+                "status" => crate::pyc::py_status(),
+                _ => Err(format!("Unknown PY action: {action} (call|status)")),
+            },
+            // ── 28-dic-2026: ext:* — LIBRERÍAS NATIVAS C/C++ desde M ────────
+            //   $DEVICE("ext:call","<lib>:<func>",arg1,…)  C puro con punteros
+            //   $DEVICE("ext:list","<lib>")                manifiesto (lumen_ext_info)
+            //   $DEVICE("ext:info")                        librerías cargadas
+            // Allowlist OBLIGATORIA: ^CONFIG("ext_allow")="suma,cuda"
+            // ruta: ^CONFIG("ext_<lib>")="C:\LUMEN\ext\suma.dll"
+            "ext" => match action {
+                "call" => crate::ext::ext_call(self, &args),
+                "list" => crate::ext::ext_list(self, &args),
+                "info" => crate::ext::ext_info(&args),
+                _ => Err(format!("Unknown EXT action: {action} (call|list|info)")),
+            },
             #[cfg(feature = "zroutines")]
             "zroutines" => {
                 // ── 17-sep-2026: ZS estilo MSM — «grabar rutinas» desde M ──
