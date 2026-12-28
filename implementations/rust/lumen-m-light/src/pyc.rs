@@ -122,6 +122,11 @@ fn resolver_tarjeta(host: &MemoryHost, tarjeta: &str) -> Result<(String, Vec<Str
 }
 
 /// Lanza el proceso caliente con `--vivo --shm <nombre> --shm-mb <mb>`.
+///
+/// 28-dic-2026: en Windows el hijo se cuelga de un **Job Object** con
+/// KILL_ON_JOB_CLOSE: si el MVM muere (o acaba un `-e`), el Python caliente
+/// muere con él. Sin esto los hijos quedan huérfanos leyendo la misma region
+/// SHM -> carreras ("Expecting value: line 1 column 1", medido).
 fn lanzar(bin: &str, args: &[String], shm_nombre: &str, shm_mb: usize) -> Result<Child, String> {
     let mut cmd = Command::new(bin);
     cmd.args(args)
@@ -133,7 +138,69 @@ fn lanzar(bin: &str, args: &[String], shm_nombre: &str, shm_mb: usize) -> Result
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    cmd.spawn().map_err(|e| format!("py:call: no se pudo lanzar '{bin}': {e}"))
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("py:call: no se pudo lanzar '{bin}': {e}"))?;
+    #[cfg(windows)]
+    job_del_hijo(child.id());
+    Ok(child)
+}
+
+/// Mete el proceso (por PID) en un Job Object con KILL_ON_JOB_CLOSE.
+///
+/// El job se pide con nombre ("lumen-pyc-<pid del MVM>") para que todos los
+/// hijos de ESTE MVM compartan job; cuando el MVM suelta su handle, el SO mata
+/// a todos. Se guarda el handle en un OnceLock para que no se cierre antes.
+#[cfg(windows)]
+fn job_del_hijo(pid: u32) {
+    use std::sync::OnceLock;
+    static JOB: OnceLock<isize> = OnceLock::new();
+
+    extern "system" {
+        fn CreateJobObjectW(a: *const u8, n: *const u16) -> isize;
+        fn AssignProcessToJobObject(job: isize, proc_: isize) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+        fn CloseHandle(h: isize) -> i32;
+        fn SetInformationJobObject(job: isize, class: u32, info: *const u8, len: u32) -> i32;
+    }
+    const PROCESS_ALL_ACCESS: u32 = 0x1F0FFF;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+
+    // El job se crea una vez por proceso MVM (nombre unico no hace falta: es
+    // anonimo y el handle se guarda en el static; el SO lo cierra al morir).
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job != 0 {
+            // struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION (64 bits):
+            //   PerProcessUserTimeLimit : i64   (bytes  0..8)
+            //   PerJobUserTimeLimit     : i64   (bytes  8..16)
+            //   LimitFlags              : u32   (bytes 16..20)  <-- AQUI
+            //   ...
+            //   total 144 bytes.
+            // (Si LimitFlags va en el byte 0 el SO lo ignora y el hijo no muere:
+            //  medido. Es lo que pasaba.)
+            let mut buf = [0u8; 144];
+            buf[16..20].copy_from_slice(&JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.to_le_bytes());
+            SetInformationJobObject(
+                job,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                buf.as_ptr(),
+                buf.len() as u32,
+            );
+        }
+        job
+    });
+    if job == 0 {
+        return;
+    }
+    unsafe {
+        let h = OpenProcess(PROCESS_ALL_ACCESS, 0, pid);
+        if h != 0 {
+            AssignProcessToJobObject(job, h);
+            CloseHandle(h);
+        }
+    }
 }
 
 fn recortar(s: &str) -> String {
@@ -145,10 +212,10 @@ fn recortar(s: &str) -> String {
 }
 
 /// Nombre de la región SHM de una tarjeta. Prefijo "lumen-shm-" (el mismo que
-/// documenta el Python) + la tarjeta; en Windows el nombre del CreateFileMapping
-/// no puede llevar '/'.
+/// documenta el Python) + la tarjeta + el PID del MVM. El PID garantiza que dos
+/// MVM a la vez (o un `-e` tras otro) no compartan región.
 fn nombre_shm(tarjeta: &str) -> String {
-    format!("lumen-shm-{}", tarjeta.replace('/', "_"))
+    format!("lumen-shm-{}-{}", tarjeta.replace('/', "_"), std::process::id())
 }
 
 /// Escribe la petición (frame) y espera la respuesta (frame) con plazo.
