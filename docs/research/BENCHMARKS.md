@@ -5,6 +5,7 @@
 > | Section | Machine | Date | Authority |
 > |---|---|---|---|
 > | [Native engine — sin frontier](#native-engine--sin-frontier-added-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ✅ **Current.** Median + range across 5 passes, CPU load measured before/after. |
+> | [Diciembre 2026 — motor en el asus](#diciembre-2026-motor-en-el-asus) | asus, Windows | **2026-12-29** | ✅ Current for M-Light changes of 25–29 Dec. |
 > | [Micro-operations](#micro-operations-microseconds) | mixed | 2026 | ⚠️ Read with the section above. |
 > | [M-Light Rust v3 — Fase 5](#m-light-rust-v3--fase-5-2026-07-15) | Apple Silicon | 2026-07-15 | 📜 Historical. Rust vs the old Python evaluator. Kept for the record. |
 > | [MVM Tokio — Fase 6](#mvm-tokio--fase-6-2026-07-15) | Apple Silicon | 2026-07-15 | 📜 Historical. Scheduler comparison. |
@@ -81,6 +82,25 @@ mmap 256MB). BD scratch sin triggers/índices; un commit por SET como hace
 Referencia pre-WAL en producción: ~115-130 SET/s (bloqueo escritor↔lectores).
 El salto real de la API es ~120×. WAL es persistente en el fichero de BD:
 las conexiones que no tocan el pragma lo heredan automáticamente.
+
+## Diciembre 2026 — motor en el asus
+
+Medido en el **asus** (Windows, `lumen-mvm` sobre la PDB del inmo) al aplicar los
+cambios de M-Light del 25–29 de diciembre. No es un banco aislado: son las cifras
+de rutinas reales antes y después del cambio.
+
+| Qué cambió | Antes | Después |
+|---|---:|---:|
+| `Value::String(Arc<String>)` + atajo de concatenación (`X = X _ resto`) — TW4 | 491 ms | **243 ms** |
+| igual, antes de los atajos | 35,6 s | 491 ms |
+| `$O`: tope de la caché de hijos 32 → 65536 | — | scan **1,55–2,3×** más rápido |
+| `^HTTP` solo en RAM (antes en LMDB) — escribir un cuerpo de respuesta | 33 s | **ms** |
+| ruta `estado` | — | 218 ms |
+| ruta `boot` | — | 5,1 s |
+
+Notas: `Arc<str>` (inmutable) lo empeoró (19,8 s) — por eso `Arc<String>`. El tope
+65536 y `enumerate_children` con un cursor (`prefix_iter`) van en el mismo cambio.
+`$JUSTIFY` con widths grandes (65536) fue un arreglo de pánico, no de velocidad.
 
 ## Micro-operations (microseconds)
 
