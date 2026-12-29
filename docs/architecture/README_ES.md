@@ -38,4 +38,6 @@
 | [que-es-lumen_ES.md](que-es-lumen_ES.md) | Qué es LUMEN | ES |
 | [rag-rendimiento.md](rag-rendimiento.md) | RAG performance — what is measured, with figures | EN |
 | [rag-rendimiento_ES.md](rag-rendimiento_ES.md) | Rendimiento del RAG — lo medido, con cifras | ES |
+| [faq-evaluadores.md](faq-evaluadores.md) | Frequently asked questions from someone evaluating LUMEN | EN |
+| [faq-evaluadores_ES.md](faq-evaluadores_ES.md) | Preguntas frecuentes de quien evalúa LUMEN | ES |
 | [spec-m-agent.md](spec-m-agent.md) | Spec M-Agent v0.3 — lenguaje M + modelo de ejecución LUMEN | ES |
