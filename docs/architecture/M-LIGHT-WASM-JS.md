@@ -1,106 +1,107 @@
-# M-Light en JavaScript/WASM: la API del motor en el navegador
+# M-Light in JavaScript/WASM: the engine API in the browser
 
-> El mismo intérprete `lumen-m-light` compilado a `wasm32-unknown-unknown`, con su
-> envoltorio JavaScript. Es lo que usan **lumen-wasm** (la consola, el
-> laboratorio, el RAG y la demo de voz) y cualquier página que quiera ejecutar M
-> en la pestaña del usuario.
+> The same `lumen-m-light` interpreter compiled to `wasm32-unknown-unknown`, with its
+> JavaScript wrapper. It is what **lumen-wasm** uses (the console, the lab, the RAG
+> and the voice demo) and what any page that wants to run M in the user's tab uses.
 
-**Documentación completa y viva:** [lumen-wasm.cadences.app](https://lumen-wasm.cadences.app)
-(código: [github.com/GonzaloMonzonC/lumen-wasm](https://github.com/GonzaloMonzonC/lumen-wasm), MIT).
+[Español](M-LIGHT-WASM-JS_ES.md)
 
-Este documento es el **mapa**: qué exporta el módulo, cómo se ejecuta una rutina,
-qué se puede y qué no. El detalle medido (tamaños, benchmarks, trampas) vive en
-lumen-wasm y se enlaza abajo.
+**Full, live documentation:** [lumen-wasm.cadences.app](https://lumen-wasm.cadences.app)
+(code: [github.com/GonzaloMonzonC/lumen-wasm](https://github.com/GonzaloMonzonC/lumen-wasm), MIT).
 
-## Qué es
+This document is the **map**: what the module exports, how a routine is executed,
+what it can and cannot do. The measured detail (sizes, benchmarks, pitfalls) lives
+in lumen-wasm and is linked below.
 
-- **El motor, no una reimplementación.** Es el `lumen-m-light` de
-  `lumen-protocol/implementations/rust/lumen-m-light`, compilado con
+## What it is
+
+- **The engine, not a reimplementation.** It is the `lumen-m-light` from
+  `lumen-protocol/implementations/rust/lumen-m-light`, compiled with
   `--no-default-features --features wasm`.
-- **~1,4 MB de wasm** + glue JS (`lumen_mlight.js`) + tipos (`.d.ts`).
-- **Sin backend**: no hay petición de red para ejecutar M. Los *devices* que
-  necesitan red o modelo **ceden el turno** y los resuelve el host (la página).
-- **Mismo resultado que el nativo**: el test de determinismo compara *digests*
-  (ver [Determinismo](https://lumen-wasm.cadences.app/05-determinismo)).
+- **~1.4 MB of wasm** + JS glue (`lumen_mlight.js`) + types (`.d.ts`).
+- **No backend**: no network request to run M. *Devices* that need network or a
+  model **yield the turn** and the host (the page) resolves them.
+- **Same result as native**: the determinism test compares *digests*
+  (see [Determinism](https://lumen-wasm.cadences.app/05-determinismo)).
 
-## La API (lo que exporta el módulo)
+## The API (what the module exports)
 
-| Función | Firma | Qué hace |
+| Function | Signature | What it does |
 |---|---|---|
-| `m_version` | `() -> string` | versión del motor |
-| `m_compile` | `(codigo: string) -> Uint8Array` | compila M a bytecode; lanza si no compila |
-| `m_execute` | `(compilado, globals_json) -> string` | ejecuta y devuelve **la salida** |
-| `m_execute_raw` | `(compilado, globals_json) -> string` | igual, sin las ayudas del modo normal |
-| `m_execute_ddp` | `(compilado, globals_json, ns_escribible) -> string` | ejecuta y devuelve **las escrituras** (⊃ DDP) |
-| `m_execute_routines` | `(compilado, globals_json, rutinas_json) -> string` | añade rutinas para `D ^RUTINA` |
-| `m_execute_routines_out` | `(compilado, globals_json, rutinas_json) -> string` | igual, devolviendo también la salida |
-| `m_execute_async` | `(compilado, globals_json, rutinas_json, llm_cb?, user_cb?) -> Promise` | variante con callbacks para LLM y usuario |
-| `m_execute_resume` | `(compilado, globals_json, state_json?) -> string` | reanuda tras inyectar una respuesta |
+| `m_version` | `() -> string` | engine version |
+| `m_compile` | `(code: string) -> Uint8Array` | compiles M to bytecode; throws if it does not compile |
+| `m_execute` | `(compiled, globals_json) -> string` | runs and returns **the output** |
+| `m_execute_raw` | `(compiled, globals_json) -> string` | same, without the normal-mode helpers |
+| `m_execute_ddp` | `(compiled, globals_json, writable_ns) -> string` | runs and returns **the writes** (⊃ DDP) |
+| `m_execute_routines` | `(compiled, globals_json, routines_json) -> string` | adds routines for `D ^ROUTINE` |
+| `m_execute_routines_out` | `(compiled, globals_json, routines_json) -> string` | same, also returning the output |
+| `m_execute_async` | `(compiled, globals_json, routines_json, llm_cb?, user_cb?) -> Promise` | variant with callbacks for LLM and user |
+| `m_execute_resume` | `(compiled, globals_json, state_json?) -> string` | resumes after injecting an answer |
 
-### El estado: un array, no un mapa
+### State: an array, not a map
 
-`globals_json` es una **lista** de entradas `{ns, subs, value}`:
+`globals_json` is a **list** of entries `{ns, subs, value}`:
 
 ```json
 [{"ns": "Q", "subs": ["a"], "value": "7"}]
 ```
 
-Eso es `^Q("a")=7`. Una global sin subíndices es `{"ns":"a","subs":[],"value":1}`.
-Pasar un objeto `{...}` en vez de una lista da
-`Parse globals JSON: invalid type: map, expected a sequence` (el primer tropiezo
-de cualquiera que use la API).
+That is `^Q("a")=7`. A global with no subscripts is `{"ns":"a","subs":[],"value":1}`.
+Passing an object `{...}` instead of a list gives
+`Parse globals JSON: invalid type: map, expected a sequence` (the first stumble
+for anyone using the API).
 
-### Leer un device desde M
+### Reading a device from M
 
 ```js
-const comp = wasm.m_compile('W $DEVICE("rag:query","mi pregunta",,6,,0),!');
-wasm.m_execute(comp, JSON.stringify(globals));   // globals = docs como ^RAG("doc",id,"texto")
+const comp = wasm.m_compile('W $DEVICE("rag:query","my question",,6,,0),!');
+wasm.m_execute(comp, JSON.stringify(globals));   // globals = docs as ^RAG("doc",id,"texto")
 ```
 
-### Ceder el turno (`yield`)
+### Yielding the turn (`yield`)
 
-Si la rutina llama a un device que pide red o modelo (`llm:call`, `http:get`,
-`user:ask`), **el motor cede** y el host hace la llamada. Con
-`m_execute_async` se pasan callbacks; con `m_execute_resume` se inyecta la
-respuesta. Es lo que permite que la lógica sea determinista y la red no bloquee
-el intérprete.
+If the routine calls a device that needs network or a model (`llm:call`, `http:get`,
+`user:ask`), **the engine yields** and the host makes the call. With
+`m_execute_async` you pass callbacks; with `m_execute_resume` the answer is
+injected. That is what lets the logic be deterministic and the network not block
+the interpreter.
 
-## RAG en el navegador
+## RAG in the browser
 
-`rag:query` **está en el wasm y responde**. El corpus es una global por trozo
-(`S ^RAG("doc", id, "texto")=texto`) y se pasa como `globals`. **No hay índice**:
-`rag:index:build` responde `sin LMDB: el índice no tiene dónde vivir` — el índice
-vive en LMDB (disco). Consecuencia: en el navegador `rag:query` **recorre el
-corpus** y puntúa con BM25. Para un corpus de unos cientos de trozos eso es más
-rápido que montar un índice; con ~30 000 trozos la diferencia es de 283× y ahí
-hace falta el nodo (`lumen-mvm`).
+`rag:query` **is in the wasm and answers**. The corpus is one global per chunk
+(`S ^RAG("doc", id, "texto")=texto`) passed as `globals`. **There is no index**:
+`rag:index:build` answers `sin LMDB: el índice no tiene dónde vivir` — the index
+lives in LMDB (disk). Consequence: in the browser `rag:query` **walks the corpus**
+and scores with BM25. For a corpus of a few hundred chunks that is faster than
+building an index; at ~30,000 chunks the difference is 283× and there you need the
+node (`lumen-mvm`).
 
-## Límites (medidos)
+## Limits (measured)
 
-Ver [Límites](https://lumen-wasm.cadences.app/06-limites). Lo esencial:
+See [Limits](https://lumen-wasm.cadences.app/06-limites). The essentials:
 
-- No compila / no existe en wasm: LMDB, hilos nativos, red en el motor (se hace
-  en el host), ficheros del sistema.
-- **Saltos (`G` a etiqueta) no hay**: usar bloques `D`. `F ... S ...` en la misma
-  línea itera una sola vez. `[` (contiene) no existe → `$FIND`. `I`, `D`, `K`
-  como nombres de variable están reservados.
-- Tras reanudar de una cesión **se re-ejecuta el prólogo**: nada de contadores
-  antes del `llm:call`.
+- Does not compile / does not exist in wasm: LMDB, native threads, network in the
+  engine (done in the host), system files.
+- **No jumps (`G` to label)**: use `D` blocks. `F ... S ...` on the same line
+  iterates once. `[` (contains) does not exist → `$FIND`. `I`, `D`, `K` as
+  variable names are reserved.
+- After resuming from a yield **the prologue is re-executed**: no counters before
+  the `llm:call`.
 
-## Dónde está cada cosa
+## Where is what
 
-| Tema | Dónde |
+| Topic | Where |
 |---|---|
-| La API del módulo, con ejemplos ejecutados | [lumen-wasm / 03-api](https://lumen-wasm.cadences.app/03-api) |
-| Construirlo (`cargo … --features wasm`, trampas de build) | [lumen-wasm / 04-construir](https://lumen-wasm.cadences.app/04-construir) |
-| Determinismo (wasm vs nativo, digests) | [lumen-wasm / 05-determinismo](https://lumen-wasm.cadences.app/05-determinismo) |
-| Límites y tamaños | [lumen-wasm / 06-limites](https://lumen-wasm.cadences.app/06-limites) |
-| La consola, el voicebot, el RAG y los perfiles en el navegador | [lumen-wasm / 02-en-el-navegador](https://lumen-wasm.cadences.app/02-en-el-navegador) |
-| Qué es M-Light y dónde corre | [M-Light (MVM)](m-light.md) |
-| El motor en Rust | `implementations/rust/lumen-m-light` (este repo) |
+| The module API, with executed examples | [lumen-wasm / 03-api](https://lumen-wasm.cadences.app/03-api) |
+| Building it (`cargo … --features wasm`, build pitfalls) | [lumen-wasm / 04-construir](https://lumen-wasm.cadences.app/04-construir) |
+| Determinism (wasm vs native, digests) | [lumen-wasm / 05-determinismo](https://lumen-wasm.cadences.app/05-determinismo) |
+| Limits and sizes | [lumen-wasm / 06-limites](https://lumen-wasm.cadences.app/06-limites) |
+| The console, the voicebot, the RAG and the profiles in the browser | [lumen-wasm / 02-en-el-navegador](https://lumen-wasm.cadences.app/02-en-el-navegador) |
+| What M-Light is and where it runs | [M-Light (MVM)](m-light.md) |
+| The engine in Rust | `implementations/rust/lumen-m-light` (this repo) |
 
 ## Related
 
 - [M-Light (MVM) — el motor que decide](m-light.md)
-- [RAG en M-Light: de TF-IDF a búsqueda vectorial](RAG-EMBEDDINGS_ES.md)
+- [RAG in M-Light: from TF-IDF to vector search](RAG-EMBEDDINGS.md)
 - [Demo de voz — el bucle cognitivo hablando](DEMO-DE-VOZ.md)
