@@ -10,9 +10,13 @@ This document describes how an LLM (or any agent) can use the DDP API to:
 ### Routines
 
 ```
-GET /ddp/routine              → List all available routines (max 2000)
+GET /ddp/routine              → List all available routines (max 2000) -> {"success":true,"routines":[…],"count":N}
 GET /ddp/routine?name=AB01L   → Get full source code of a routine
 ```
+
+[Updated 2026-12-29: verified in `implementations/python/pdb-sync/vm_api.py`. The
+list form returns `{"success":true,"routines":[…],"count":N}`; with `?name=` it
+returns `{"success":true,"name":…,"code":…}`, or 404 `{"error":"Routine X not found"}`.]
 
 **Example — LLM requests a pattern:**
 ```bash
@@ -36,10 +40,16 @@ curl http://localhost:8081/ddp/routine?name=AB01L
 ### Data (Namespaces)
 
 ```
-GET /ddp/pull?ns=X            → Pull all entries from namespace X
-GET /ddp/pull?ns=X&prefix=A   → Pull entries under prefix A (sub-tree)
-GET /ddp/pull?ns=_all_        → Pull all namespaces (may be slow)
+GET /ddp/pull?ns=X                  → Pull entries from namespace X
+GET /ddp/pull?ns=X&prefix=A         → Pull entries under prefix A (sub-tree; comma-separated for several)
+GET /ddp/pull?ns=_all_              → Pull all namespaces (may be slow)
+GET /ddp/pull?ns=X&limit=500        → Max entries (default 500)
+GET /ddp/pull?ns=X&offset=500       → Pagination
+GET /ddp/pull?ns=X&depth=1          → Depth of subscripts returned (default 0)
 ```
+
+[Updated 2026-12-29: `limit` (default 500), `offset` and `depth` (default 0) exist and
+were not documented.]
 
 **Example — LLM explores clinical data structure:**
 ```bash
