@@ -52,7 +52,7 @@ fi
 
 # 3. compilar para wasm32 SIN los features nativos
 echo "== cargo build $PERFIL --target wasm32-unknown-unknown --no-default-features --features wasm"
-cargo build $PERFIL --target wasm32-unknown-unknown --no-default-features --features wasm
+cargo build $PERFIL --lib --target wasm32-unknown-unknown --no-default-features --features wasm
 
 # 4. generar el paquete (glue JS + .wasm)
 WASM="target/wasm32-unknown-unknown/release/lumen_mlight.wasm"

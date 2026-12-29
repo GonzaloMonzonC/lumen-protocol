@@ -33,6 +33,8 @@ pub mod shell;
 /// Device `py:call` — un PYTHON CALIENTE por tarjeta (stdin/stdout del mismo
 /// proceso, cero arranque por peticion, se apaga tras 10 min sin uso).
 /// 28-dic-2026.
+/// 29-dic-2026: no compila en wasm (usa SHM y proceso hijo) -> cfg.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod pyc;
 /// LUMEN Level 2 — Zero-Copy Shared Memory Transport (copia de
 /// implementations/rust/src/shm.rs, byte-compatible con
@@ -99,6 +101,8 @@ pub mod sql_device;
 pub mod fiber_await;
 /// Device `ext:*` — librerías nativas C/C++ desde M (allowlist en ^CONFIG).
 /// 28-dic-2026. Ver docs/IDEA-EXTENSIONES-C.md.
+/// 29-dic-2026: no compila en wasm (dlopen de .dll/.so) -> cfg.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ext;
 
 pub use compiler::{Compiler, Instruction, Opcode, Program};

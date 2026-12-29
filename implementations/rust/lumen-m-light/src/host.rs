@@ -6782,23 +6782,31 @@ fn device_call(&mut self, device: &str, action: &str, args: &[Value]) -> Result<
             //   $DEVICE("py:status") -> qué hay caliente y desde cuándo
             // Motivo medido: shell:exec arranca Python en cada llamada -> 1,32 s
             // por peticion (import inmo_api + arranque) aunque este cacheada.
+            // 29-dic-2026: para wasm no hay SHM/proceso hijo: el device existe pero
+            // responde un error claro (antes el modulo ni compilaba en wasm32).
+            #[cfg(not(target_arch = "wasm32"))]
             "py" => match action {
                 "call" => crate::pyc::py_call(self, &args),
                 "status" => crate::pyc::py_status(),
                 _ => Err(format!("Unknown PY action: {action} (call|status)")),
             },
+            #[cfg(target_arch = "wasm32")]
+            "py" => Err("py:call no existe en wasm (necesita SHM y un proceso hijo)".to_string()),
             // ── 28-dic-2026: ext:* — LIBRERÍAS NATIVAS C/C++ desde M ────────
             //   $DEVICE("ext:call","<lib>:<func>",arg1,…)  C puro con punteros
             //   $DEVICE("ext:list","<lib>")                manifiesto (lumen_ext_info)
             //   $DEVICE("ext:info")                        librerías cargadas
             // Allowlist OBLIGATORIA: ^CONFIG("ext_allow")="suma,cuda"
             // ruta: ^CONFIG("ext_<lib>")="C:\LUMEN\ext\suma.dll"
+            #[cfg(not(target_arch = "wasm32"))]
             "ext" => match action {
                 "call" => crate::ext::ext_call(self, &args),
                 "list" => crate::ext::ext_list(self, &args),
                 "info" => crate::ext::ext_info(&args),
                 _ => Err(format!("Unknown EXT action: {action} (call|list|info)")),
             },
+            #[cfg(target_arch = "wasm32")]
+            "ext" => Err("ext:* no existe en wasm (necesita librerias nativas .dll/.so)".to_string()),
             #[cfg(feature = "zroutines")]
             "zroutines" => {
                 // ── 17-sep-2026: ZS estilo MSM — «grabar rutinas» desde M ──
