@@ -19,7 +19,8 @@
 | [DDP-INDICE_ES.md](DDP-INDICE_ES.md) | DDP de hechos — índice | ES |
 | [DDP-INDICE.md](DDP-INDICE.md) | DDP of facts — index | EN |
 | [DDP-LUMEN-SPEC.md](DDP-LUMEN-SPEC.md) | DDP de LUMEN — especificación | ES |
-| [DDP-QUIC-E2E.md](DDP-QUIC-E2E.md) | DDP sobre QUIC real — verificado | ES |
+| [DDP-QUIC-E2E.md](DDP-QUIC-E2E.md) | DDP over real QUIC — verified | EN |
+| [DDP-QUIC-E2E_ES.md](DDP-QUIC-E2E_ES.md) | DDP sobre QUIC real — verificado | ES |
 | [DDP-SPLIT-BRAIN-DISENO.md](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain — diseño | ES |
 | [DDP_LLM_ACCESS.md](DDP_LLM_ACCESS.md) | DDP API — Routines + Data Access for LLMs | EN |
 | [DIGEST-RECALCULABLE.md](DIGEST-RECALCULABLE.md) | Digest recalculable — detectar que dos réplicas materializaron distinto | ES |

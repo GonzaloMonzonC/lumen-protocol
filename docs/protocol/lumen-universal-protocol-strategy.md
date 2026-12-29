@@ -2,6 +2,14 @@
 
 Date: 2026-06-20
 
+> **HISTORICAL (2026-06-20).** Kept as a record of the strategic decision. The wire format
+> described below (`magic LUM\x01 + u32 length + zlib`) is **no longer the format**:
+> today a frame is `[LEN:Hyb128] [TYPE:1B] [FLAGS:1B] [PAYLOAD:LEN]`, with no magic
+> (`implementations/rust/src/frame.rs`). See [DDP de LUMEN — especificación](DDP-LUMEN-SPEC.md)
+> and [PROPUESTA-transporte-entre-nodos](PROPUESTA-transporte-entre-nodos.md).
+
+[Español](lumen-universal-protocol-strategy_ES.md)
+
 ## Strategic Decision
 
 LUMEN wire format (magic bytes LUM\x01 + u32 length + zlib compression) is being extended beyond MCP transport to become a universal protocol for all Cadences Lab tooling. This positions LUMEN as "gRPC for AI tooling" — a binary, typed, compressed protocol designed for cognitive workloads.

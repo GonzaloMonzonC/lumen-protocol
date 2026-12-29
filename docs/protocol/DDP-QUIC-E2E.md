@@ -1,20 +1,22 @@
-# DDP sobre QUIC real — verificado
+# DDP over real QUIC — verified
 
-> 2026-11-24. Cierra el punto 3: el protocolo deja de estar solo probado en
-> memoria y **viaja por un socket TLS 1.3**.
+> 2026-11-24. Closes point 3: the protocol stops being only tested in memory
+> and **travels over a TLS 1.3 socket**.
 > Test: `tests/quic_e2e.rs`.
+
+[Español](DDP-QUIC-E2E_ES.md)
 
 ---
 
-## 1 · Qué cambia
+## 1 · What changes
 
-| Antes | Ahora |
+| Before | Now |
 |---|---|
-| Mensajes DDP construidos y pasados en memoria | **Servidor y cliente QUIC reales** |
-| Sin TLS | **TLS 1.3 con certificado y pin de huella** |
-| "el protocolo es correcto" | **"el protocolo funciona por el cable"** |
+| DDP messages built and passed in memory | **Real QUIC server and client** |
+| No TLS | **TLS 1.3 with certificate and fingerprint pin** |
+| "the protocol is correct" | **"the protocol works over the wire"** |
 
-## 2 · Resultado
+## 2 · Result
 
 ```
 E2E POR QUIC REAL — 200 muestras por un socket TLS 1.3
@@ -24,69 +26,71 @@ E2E POR QUIC REAL — 200 muestras por un socket TLS 1.3
 [OK] el hub guarda y verifica por QUIC -> 200 muestras, 4 sellos
 ```
 
-El flujo completo, sin atajos: el barco firma los sellos, los manda por QUIC, el
-hub los recibe, **verifica la flota** y los guarda.
+The whole flow, no shortcuts: the boat signs the seals, sends them over QUIC, the
+hub receives them, **verifies the fleet** and stores them.
 
-## 3 · Tres fallos de API que aparecieron
+## 3 · Three API failures that appeared
 
-Ninguno era del protocolo: los tres eran **usar mal `lumen-znet`**. Y los tres
-habrían dado un sistema que "parece funcionar" y pierde datos.
+None was the protocol's: all three were **misusing `lumen-znet`**. And all three
+would have given a system that "seems to work" and loses data.
 
-### 3.1 `pump()` devuelve 0 tanto en «no hay datos» como en EOF
+### 3.1 `pump()` returns 0 both on "no data" and on EOF
 
-El servidor cerraba la conexión a la primera lectura sin datos. El cliente veía
-`connection lost` y se perdía todo lo que faltaba.
+The server closed the connection on the first read with no data. The client saw
+`connection lost` and everything remaining was lost.
 
-**Regla:** no se puede usar el 0 de `pump` para decidir el final. Hay que contar
-lo recibido y cortar cuando ya está todo (o por intentos sin datos consecutivos).
+**Rule:** you cannot use `pump`'s 0 to decide the end. You have to count what has
+been received and stop when it is all there (or after consecutive attempts with no
+data).
 
-### 3.2 `recv_circuit()` no es la cola de entrada
+### 3.2 `recv_circuit()` is not the input queue
 
-`pump()` mete los mensajes con `push_incoming`, que se lee con **`recv()`**.
-`recv_circuit()` lee la cola de **salida** (lo que se responde).
+`pump()` puts messages with `push_incoming`, which is read with **`recv()`**.
+`recv_circuit()` reads the **output** queue (what is answered).
 
-Síntoma: el contador decía *"recibidos=200"* y la lista salía **vacía**. Un
-sistema que reporta éxito y no procesa nada.
+Symptom: the counter said *"recibidos=200"* and the list came out **empty**. A
+system that reports success and processes nothing.
 
-### 3.3 `reply()` ya encola; pasar por `push_incoming` duplica
+### 3.3 `reply()` already queues; going through `push_incoming` duplicates
 
-El primer intento envió **400 mensajes** en vez de 200, porque metí los hechos en
-la cola de entrada y luego los reencolé como respuestas.
+The first attempt sent **400 messages** instead of 200, because I put the facts in
+the input queue and then re-queued them as answers.
 
-## 4 · Lo que esto demuestra y lo que no
+## 4 · What this shows and what it does not
 
-**Demuestra:**
-- El protocolo viaja por QUIC con TLS 1.3.
-- La verificación de flota funciona sobre datos que vienen de un socket.
-- Los 200 hechos llegan, verifican y se guardan.
-- El pin de huella del certificado funciona (cliente y servidor se reconocen).
+**Shows:**
+- The protocol travels over QUIC with TLS 1.3.
+- Fleet verification works on data coming from a socket.
+- The 200 facts arrive, verify and are stored.
+- The certificate fingerprint pin works (client and server recognise each other).
 
-**No demuestra todavía:**
-- **Latencia ni throughput.** No hay medición de cuánto tarda por el cable.
-- **Pérdida de paquetes y reconexión.** QUIC los maneja, pero aquí no se fuerza.
-- **Varios nodos a la vez.** Es un barco y un hub.
-- **Cortes largos.** El escenario del paper son 6 h sin cobertura; aquí se
-  envía todo de golpe.
+**Does not show yet:**
+- **Latency or throughput.** There is no measurement of how long it takes over the wire.
+- **Packet loss and reconnection.** QUIC handles them, but here they are not forced.
+- **Several nodes at once.** It is one boat and one hub.
+- **Long outages.** The paper's scenario is 6 h without coverage; here everything is
+  sent at once.
 
-## 5 · Estado del conjunto
+## 5 · State of the set
 
-| Pieza | Estado |
+| Piece | Status |
 |---|---|
-| Firma Ed25519 real | ✅ |
-| 4 perfiles desde fichero | ✅ |
-| Persistencia LMDB | ✅ sobrevive al reinicio |
-| Transporte por `lumen-znet` (memoria) | ✅ |
-| **Transporte por QUIC + TLS 1.3** | ✅ **200 mensajes reales** |
-| Doble defensa (cadena + sello) | ✅ |
-| Idempotencia | ✅ |
-| Verificación de flota | ✅ 5 casos |
+| Real Ed25519 signature | ✅ |
+| 4 profiles from file | ✅ |
+| LMDB persistence | ✅ survives restart |
+| Transport by `lumen-znet` (memory) | ✅ |
+| **Transport by QUIC + TLS 1.3** | ✅ **200 real messages** |
+| Double defence (chain + seal) | ✅ |
+| Idempotency | ✅ |
+| Fleet verification | ✅ 5 cases |
 
-**174 tests, todos verdes.**
+**174 tests, all green.**
 
-## 6 · Lo que queda
+## 6 · What is left
 
-1. **Medir por el cable.** Cuánto tarda mandar 21.600 muestras de un barco real.
-   Es el número que dice si las 6 h de corte se resuelven en segundos o en minutos.
-2. **Split-brain.** Ni probado ni diseñado.
-3. **Compactación sobre disco.** Probada en Python, no en LMDB.
-4. **Réplica parcial** para enjambres grandes.
+1. **Measure over the wire.** How long it takes to send 21,600 samples from a real
+   boat. That is the number that says whether the 6 h outage is resolved in seconds
+   or in minutes.
+2. **Split-brain.** Neither tested nor designed.
+3. **Compaction on disk.** Tested in Python, not in LMDB.
+4. **Partial replica** for large swarms.
