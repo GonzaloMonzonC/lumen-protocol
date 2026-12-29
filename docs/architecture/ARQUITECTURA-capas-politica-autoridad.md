@@ -1,165 +1,167 @@
-# Arquitectura revisada — capas reales, política única, autoridad de escritura
+# Revised architecture — real layers, single policy, write authority
 
-**Fecha:** 2026-10-19 · **Estado:** diseño, sin código
-**Origen:** corrección de Gonzalo + validación con Zalo y Smith (Poli)
+**Date:** 2026-10-19 · **Status:** design, no code
+**Origin:** correction from Gonzalo + validation with Zalo and Smith (Poli)
 
----
-
-## La corrección de Gonzalo (y por qué mi modelo anterior estaba mal)
-
-> *"Lumen local PDB. Luego nodos LUMEN entre redes etc compartido según namespaces. Pero **Hermes no está ahí
-> entre medio** — él está usando tools de LUMEN que tiran de esas herramientas LUMEN PDB. Luego el siguiente
-> paso es unificarlo todo en un fondo cadences.app puro, de forma que podamos tener diferentes usuarios
-> trabajando en una organización o varias, poniendo tareas en marcha y revisando toda la información generada
-> en cada tarea. Volcar todo el contenido **si aceptas esta parte de diseño**."*
-
-**Mi error:** modelé una federación de 3 niveles con Hermes como nodo intermediario. **Hermes no es un nodo de
-datos: es un cliente de tools.** Y el volcado completo no es una decisión mía: **es del cliente.**
+[Español](ARQUITECTURA-capas-politica-autoridad_ES.md)
 
 ---
 
-## Las cuatro capas reales
+## Gonzalo's correction (and why my previous model was wrong)
+
+> *"Lumen local PDB. Then LUMEN nodes between networks etc, shared by namespaces. But **Hermes is not in
+> there in the middle** — it is using LUMEN tools that pull from those LUMEN PDB tools. Then the next
+> step is to unify everything into a pure cadences.app backend, so that we can have different users
+> working in one organization or several, starting tasks and reviewing all the information generated
+> in each task. Dump all the content **if you accept this design part**."*
+
+**My mistake:** I modelled a 3-level federation with Hermes as an intermediary node. **Hermes is not a data
+node: it is a tools client.** And the full dump is not my decision: **it is the client's.**
+
+---
+
+## The four real layers
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│ CAPA 4 · CADENCES.APP — backend de tools + actuación sobre nodos │
+│ LAYER 4 · CADENCES.APP — tools backend + acting on nodes         │
 │   organizations · users · tasks · billing                        │
-│   ★ PDP: authz, cuotas, auditoría (punto único de política)      │
+│   ★ PDP: authz, quotas, audit (single policy point)              │
 └───────────────────────────┬──────────────────────────────────────┘
-                            │  tools + token de decisión
+                            │  tools + decision token
 ┌───────────────────────────▼──────────────────────────────────────┐
-│ CAPA 3 · HERMES — CLIENTE de tools, NO intermediario de datos    │
-│   invoca tools LUMEN · no transporta contenido                   │
-│   recibe intención + token firmado por el PDP                    │
+│ LAYER 3 · HERMES — tools CLIENT, NOT a data intermediary         │
+│   invokes LUMEN tools · does not carry content                   │
+│   receives intent + token signed by the PDP                      │
 └───────────────────────────┬──────────────────────────────────────┘
-                            │  mcp:call / tools LUMEN
+                            │  mcp:call / LUMEN tools
 ┌───────────────────────────▼──────────────────────────────────────┐
-│ CAPA 2 · NODOS LUMEN — comparten por NAMESPACE                    │
-│   ★ ACL por namespace + capacidad (macaroon con scope)           │
-│   el nombre del namespace NO es la frontera                      │
+│ LAYER 2 · LUMEN NODES — share by NAMESPACE                       │
+│   ★ ACL per namespace + capability (macaroon with scope)         │
+│   the namespace name is NOT the boundary                         │
 └───────────────────────────┬──────────────────────────────────────┘
                             │
 ┌───────────────────────────▼──────────────────────────────────────┐
-│ CAPA 1 · PDB LOCAL — autoridad de escritura de sus namespaces     │
-│   export completo solo si el CLIENTE lo pide                     │
+│ LAYER 1 · LOCAL PDB — write authority over its namespaces        │
+│   full export only if the CLIENT asks for it                     │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Los tres errores que Zalo cazó en este modelo
+## The three mistakes Zalo caught in this model
 
-> *"**1. Tratas el namespace como frontera de seguridad.** Un namespace es lógico, no criptográfico: si un nodo
-> comparte 2 namespaces, el receptor ya tiene todo lo que haya dentro. Necesitas ACL por namespace +
-> capacidad/macaroon con scope, **no nombres**.*
+> *"**1. You treat the namespace as a security boundary.** A namespace is logical, not cryptographic: if a node
+> shares 2 namespaces, the receiver already has everything inside. You need ACL per namespace +
+> capability/macaroon with scope, **not names**.*
 >
-> ***2. "Hermes no es intermediario" → te quedas sin punto de política.** Si cada tool habla directo con la PDB
-> del nodo, la authz, cuotas y auditoría se duplican en cada tool, y el cliente se acopla a N versiones de nodo
-> (N×M). **Hermes no debe ser cuello de botella de datos, pero sí punto único de autorización y
-> contrato/versión.**
+> ***2. "Hermes is not an intermediary" → you are left without a policy point.** If each tool talks directly to the node's
+> PDB, authz, quotas and audit get duplicated in every tool, and the client is coupled to N node versions
+> (N×M). **Hermes must not be a data bottleneck, but it should be the single point of authorization and
+> contract/version.**
 >
-> ***3. El opt-in del volcado completo no te libera de nada.** Quien decide es el cliente, pero el tratamiento
-> sigue siendo tuyo: DPA, cifrado por nodo y borrado verificable. Y te deja **dos semánticas** (index-only vs
-> full-content) que la UI y las búsquedas deben distinguir… sin definir **quién tiene autoridad de escritura**
-> sobre la tarea cuando org y nodo discrepan."*
+> ***3. Opt-in for the full dump frees you from nothing.** The client decides, but the processing is still yours:
+> DPA, per-node encryption and verifiable deletion. And it leaves you **two semantics** (index-only vs
+> full-content) that the UI and searches must distinguish… without defining **who has write authority**
+> over the task when org and node disagree."*
 
-**El punto 2 es el que cambia el diseño**: yo había quitado a Hermes del medio *como datos* (correcto) pero
-también *como política* (incorrecto). **Datos y política son ejes distintos.**
+**Point 2 is the one that changes the design**: I had removed Hermes from the middle *as data* (correct) but
+also *as policy* (incorrect). **Data and policy are different axes.**
 
 ---
 
-## La arquitectura correcta (Smith, sobre las capas de Gonzalo)
+## The correct architecture (Smith, on Gonzalo's layers)
 
-> *1. **Capa 1**: PDB local por nodo = **autoridad de escritura de sus namespaces locales**; export completo
-> solo si el cliente lo pide.
-> 2. **Capa 2**: LUMEN expone **namespaces** (no nombres); **ACL se evalúa por namespace + rol**, nunca por
-> nombre de recurso.
-> 3. **Capa 3**: Hermes solo invoca tools LUMEN; **no transporta datos, solo intención + token de decisión**.
-> 4. **Capa 4**: cadences.app = backend de tools + actuación sobre nodos; ahí vive el **PDP**
-> (authz/cuotas/auditoría).
-> 5. **Punto de política único**: toda tool→nodo pasa por PDP; sin token válido el nodo rechaza; auditoría se
-> emite en el PDP, no en Hermes.
-> 6. **Autoridad de escritura**: cada namespace declara **owner** (nodo u org). Owner=nodo → nodo gana, org
-> solo lee/propone; owner=org → org escribe y el nodo aplica o rechaza por política local.
-> 7. **Discrepancia org↔nodo**: se resuelve por **owner del namespace**, no por jerarquía; conflicto = write
-> rechazado + evento de auditoría, **nunca merge silencioso**.
-> 8. **Usuarios/orgs/tareas**: membership de org da roles sobre namespaces org-owned; **las tareas son objetos
-> de cadences con ACL de namespace, no de nodo**.*"
+> *1. **Layer 1**: local PDB per node = **write authority over its local namespaces**; full export
+> only if the client asks.
+> 2. **Layer 2**: LUMEN exposes **namespaces** (not names); **ACL is evaluated per namespace + role**, never by
+> resource name.
+> 3. **Layer 3**: Hermes only invokes LUMEN tools; **it does not carry data, only intent + decision token**.
+> 4. **Layer 4**: cadences.app = tools backend + acting on nodes; there lives the **PDP**
+> (authz/quotas/audit).
+> 5. **Single policy point**: every tool→node goes through the PDP; without a valid token the node rejects; audit is
+> emitted at the PDP, not in Hermes.
+> 6. **Write authority**: each namespace declares an **owner** (node or org). Owner=node → node wins, org
+> only reads/proposes; owner=org → org writes and the node applies or rejects by local policy.
+> 7. **Org↔node discrepancy**: resolved by the **namespace owner**, not by hierarchy; conflict = write
+> rejected + audit event, **never a silent merge**.
+> 8. **Users/orgs/tasks**: org membership gives roles over org-owned namespaces; **tasks are cadences objects
+> with a namespace ACL, not a node ACL**.*
 
-**El concepto que resuelve todo es el #6: `owner` del namespace.** No una jerarquía, no un LWW, no un
-"cadences manda". **Cada namespace declara quién manda en él.**
+**The concept that resolves everything is #6: the namespace `owner`.** Not a hierarchy, not an LWW, not a
+"cadences rules". **Each namespace declares who is in charge of it.**
 
 ---
 
-## Lo que hay hoy (medido)
+## What exists today (measured)
 
-| Pieza | Estado |
+| Piece | Status |
 |---|---|
-| PDB con namespaces | ✅ `_globals(ns, subkey, value)` — el `ns` es un string |
-| **Owner de namespace** | ❌ **no existe** |
-| **ACL por namespace** | ❌ **no existe** |
-| **PDP / token de decisión** | ❌ **no existe** |
-| Macaroons (capacidad con scope) | ✅ `macaroon.rs`, 16 funciones |
-| `organizationId` en projects | ✅ `migrations/0010:125` |
-| `permissions` (JSON, sin ACL) | ⚠️ existe, pero no normalizado |
+| PDB with namespaces | ✅ `_globals(ns, subkey, value)` — the `ns` is a string |
+| **Namespace owner** | ❌ **does not exist** |
+| **ACL per namespace** | ❌ **does not exist** |
+| **PDP / decision token** | ❌ **does not exist** |
+| Macaroons (capability with scope) | ✅ `macaroon.rs`, 16 functions |
+| `organizationId` in projects | ✅ `migrations/0010:125` |
+| `permissions` (JSON, no ACL) | ⚠️ exists, but not normalised |
 
-Verificado ejecutando `PRAGMA table_info` sobre `~/pdb-data/lumen-pdb.db`: las tablas son `_globals`,
-`_event_routes`, `_fts*`, `_vec_embeddings*`. **No hay tabla de namespaces, ni owner, ni ACL.**
+Verified by running `PRAGMA table_info` on `~/pdb-data/lumen-pdb.db`: the tables are `_globals`,
+`_event_routes`, `_fts*`, `_vec_embeddings*`. **There is no namespaces table, no owner, no ACL.**
 
 ---
 
-## Lo que hay que construir, en orden
+## What has to be built, in order
 
-| # | pieza | capa | coste | por qué primero |
+| # | piece | layer | cost | why first |
 |---|---|---|---|---|
-| **1** | **`owner` por namespace** en la PDB (`^NS_META(ns, "owner") = "node" \| "org:<id>"`) | 1 | **bajo** | sin esto no hay autoridad de escritura |
-| **2** | **ACL por namespace + rol** (tabla ACL, no JSON) | 2 y 4 | medio | la frontera real |
-| **3** | **PDP en cadences.app**: authz + cuotas + auditoría | 4 | medio | punto único de política |
-| **4** | **Token de decisión** firmado (macaroon con scope `ns × rol × epoch`) | 3-4 | bajo (macaroon.rs ya existe) | Hermes pasa intención, no datos |
-| **5** | **`org_nodes`** con `pubkey`, `epoch`, `revoked_at` | 4 | bajo | identidad + revocación |
-| **6** | **Volcado full-content opcional** con DPA, cifrado por nodo, borrado verificable | 1→4 | **alto** | es del cliente, pero el tratamiento es tuyo |
+| **1** | **`owner` per namespace** in the PDB (`^NS_META(ns, "owner") = "node" \| "org:<id>"`) | 1 | **low** | without this there is no write authority |
+| **2** | **ACL per namespace + role** (ACL table, not JSON) | 2 and 4 | medium | the real boundary |
+| **3** | **PDP in cadences.app**: authz + quotas + audit | 4 | medium | single policy point |
+| **4** | **Signed decision token** (macaroon with scope `ns × role × epoch`) | 3-4 | low (`macaroon.rs` already exists) | Hermes passes intent, not data |
+| **5** | **`org_nodes`** with `pubkey`, `epoch`, `revoked_at` | 4 | low | identity + revocation |
+| **6** | **Optional full-content dump** with DPA, per-node encryption, verifiable deletion | 1→4 | **high** | it is the client's, but the processing is yours |
 
-**El 6 es el único caro**, y es precisamente el que Gonzalo quiere poder ofrecer. Los cinco primeros son
-cimiento barato.
+**The 6th is the only expensive one**, and it is precisely the one Gonzalo wants to be able to offer. The
+first five are cheap foundation.
 
 ---
 
-## Las dos semánticas que hay que distinguir en la UI
+## The two semantics that must be distinguished in the UI
 
-Zalo: *"te deja dos semánticas (index-only vs full-content) que la UI y las búsquedas deben distinguir."*
+Zalo: *"it leaves you two semantics (index-only vs full-content) that the UI and the searches must distinguish."*
 
-| Modo | Qué sube a cadences | Qué se puede hacer en la UI |
+| Mode | What goes up to cadences | What can be done in the UI |
 |---|---|---|
-| **`index-only`** | metadatos + índice | buscar, ver que existe, **no ver contenido** |
-| **`full-content`** (opt-in del cliente) | contenido completo | buscar, leer, revisar la tarea entera |
+| **`index-only`** | metadata + index | search, see that it exists, **not see the content** |
+| **`full-content`** (client opt-in) | full content | search, read, review the whole task |
 
-**La UI tiene que decir en cuál está cada tarea.** Si no, el usuario no sabe si lo que ve está completo o es
-solo una referencia. Y la búsqueda devuelve resultados distintos en cada modo.
+**The UI must say which one each task is in.** Otherwise the user does not know whether what they see is
+complete or just a reference. And search returns different results in each mode.
 
 ---
 
-## La decisión que sigue abierta
+## The decision still open
 
-**¿Quién es `owner` de `^KANBAN`?**
+**Who is the `owner` of `^KANBAN`?**
 
-| Si owner = **nodo** | Si owner = **org** |
+| If owner = **node** | If owner = **org** |
 |---|---|
-| El nodo manda; la org lee y propone | La org manda; el nodo aplica o rechaza |
-| Kanban autónomo, offline pleno | Gobernanza central, multi-usuario |
-| Dos usuarios no pueden editar la misma tarea | Los usuarios de la org trabajan juntos |
+| The node rules; the org reads and proposes | The org rules; the node applies or rejects |
+| Autonomous kanban, full offline | Central governance, multi-user |
+| Two users cannot edit the same task | Org users work together |
 
-**Para lo que Gonzalo quiere al final** (usuarios en orgs poniendo tareas y **revisando la información de cada
-tarea**) → **owner = org** en las tareas.
+**For what Gonzalo wants in the end** (users in orgs setting tasks and **reviewing the information of each
+task**) → **owner = org** on the tasks.
 
-Pero los namespaces **de trabajo del nodo** (memoria, patrones, trazas) → **owner = nodo**.
+But the node's **working** namespaces (memory, patterns, traces) → **owner = node**.
 
-**No es una decisión global: es por namespace.** Y ahí está la elegancia del modelo.
+**It is not a global decision: it is per namespace.** And there lies the elegance of the model.
 
 ---
 
-## Lo que no cambia
+## What does not change
 
-- **La infraestructura SaaS ya existe** (orgs, members, billing, api_keys, agents).
-- **El nodo como miembro de primera clase** sigue siendo el concepto.
-- **Hermes no es nodo de datos** — Gonzalo tiene razón y Zalo lo confirma: solo intención + token.
-- **Macaroons ya están** en el repo: la capa de capacidad no hay que inventarla.
+- **The SaaS infrastructure already exists** (orgs, members, billing, api_keys, agents).
+- **The node as a first-class member** remains the concept.
+- **Hermes is not a data node** — Gonzalo is right and Zalo confirms it: only intent + token.
+- **Macaroons already exist** in the repo: the capability layer does not have to be invented.
