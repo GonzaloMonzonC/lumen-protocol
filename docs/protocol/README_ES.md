@@ -15,7 +15,8 @@
 | [DDP-BARCO-CODIGO-REAL.md](DDP-BARCO-CODIGO-REAL.md) | Replicación de hechos — perfil de barco en código real | ES |
 | [DDP-CONFIGURABLE-PERFILES.md](DDP-CONFIGURABLE-PERFILES.md) | DDP configurable — perfiles y banco de escenarios | ES |
 | [DDP-EPOCH-CUSTODIA.md](DDP-EPOCH-CUSTODIA.md) | Cadena de custodia del epoch | ES |
-| [DDP-FLOTA-E2E.md](DDP-FLOTA-E2E.md) | DDP de punta a punta — verificación de flota | ES |
+| [DDP-FLOTA-E2E.md](DDP-FLOTA-E2E.md) | DDP end to end — fleet verification | EN |
+| [DDP-FLOTA-E2E_ES.md](DDP-FLOTA-E2E_ES.md) | DDP de punta a punta — verificación de flota | ES |
 | [DDP-INDICE_ES.md](DDP-INDICE_ES.md) | DDP de hechos — índice | ES |
 | [DDP-INDICE.md](DDP-INDICE.md) | DDP of facts — index | EN |
 | [DDP-LUMEN-SPEC.md](DDP-LUMEN-SPEC.md) | DDP de LUMEN — especificación | ES |
