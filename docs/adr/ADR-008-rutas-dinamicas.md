@@ -35,6 +35,22 @@ ENTRADA   ^HTTP("req","metodo"/"ruta"/"query"/"cuerpo")
 SALIDA    ^HTTP("res","estado"/"tipo"/"cuerpo")
 ```
 
+> **ENMIENDA (28-dic-2026): la global lleva el id de la petición.**
+> `^HTTP("req", …)` era **un solo juego de globales para todo el nodo** y el serve
+> atiende cada conexión en su hilo: dos peticiones a la vez **se pisaban** el cuerpo
+> y la respuesta (medido: `boot`+`gestiones`+`cambios`+`altas` en paralelo →
+> `cambios`/`altas` devolvían 200 con 0 bytes). Ahora:
+>
+> ```
+>                  $1 = id de petición (monótono, por proceso)
+> ENTRADA    ^HTTP(<id>,"req","metodo") (…,"ruta") (…,"query") (…,"cuerpo")
+> SALIDA     ^HTTP(<id>,"res","estado") ("tipo")   ("cuerpo")
+> ```
+>
+> El id entra en la rutina como `$1` (`D ^RUTINA(id)`) y en `$J` (job_id). Además
+> cada petición corre en un **host gemelo** (su propio `^HTTP`, sin mutex), así que
+> pueden ir en paralelo de verdad.
+
 Así una ruta la puede escribir cualquiera que sepa M, sin conocer el servidor.
 
 ## La duda de seguridad, y lo que la resolvió
