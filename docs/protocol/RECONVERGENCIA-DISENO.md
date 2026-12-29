@@ -1,231 +1,233 @@
-# Reconvergencia del split-brain — diseño
+# Split-brain reconvergence — design
 
-> 2026-11-26. Revisado por **Poli**, **Smith** y **Zalo** por separado.
-> Los tres encontraron fallos de fondo en el planteamiento inicial.
-> Este documento recoge el diseño corregido **y los fallos que se descartaron**.
+> 2026-11-26. Reviewed by **Poli**, **Smith** and **Zalo** separately.
+> All three found deep faults in the initial approach.
+> This document collects the corrected design **and the faults that were discarded**.
 
----
-
-## 0 · Qué pide el paper y qué tenemos
-
-**El paper** (los dos papers del enjambre) pide:
-
-> *"reconciliando los árboles de estado **sin conflictos** mediante marcas
-> temporales de **orden total** e inmutables"*
-
-**Lo que tenemos:** cuando la red se parte, las dos ramas coexisten con su cadena
-intacta y el conflicto se registra **con evidencia de los dos hashes**. Nunca se
-descarta nada.
-
-**Lo que falta:** que al reencontrarse, el enjambre vuelva a operar como uno.
+[Español](RECONVERGENCIA-DISENO_ES.md)
 
 ---
 
-## 1 · El error de planteamiento inicial (y quién lo destapó)
+## 0 · What the paper asks for and what we have
 
-Mi primera idea fue:
+**The paper** (the two swarm papers) asks for:
 
-> *"Separo hechos de estado: los hechos nunca se descartan, el estado converge a
-> uno. Así el enjambre vuelve a volar como uno, pero la caja negra conserva la
-> partición."*
+> *"reconciling the state trees **without conflicts** through temporal marks of
+> **total order** and immutable"*
 
-**Poli lo aceptó con una condición, y Smith lo destrozó por otra vía.**
+**What we have:** when the network splits, the two branches coexist with their chain
+intact and the conflict is recorded **with evidence of both hashes**. Nothing is ever
+discarded.
 
-### Fallo 1 — "convergencia ≠ corrección" (Smith)
-
-> *"Dos ramas reservan el mismo volumen de aire → converge perfectamente a un
-> estado con doble asignación. **No has diseñado un fallo de divergencia, has
-> diseñado una divergencia exitosa.**"*
-
-**Esto hunde la idea ingenua de "unir todo y ya converge".** Un conjunto que
-converge a un estado **incorrecto** es peor que uno que diverge, porque el fallo
-pasa desapercibido.
-
-### Fallo 2 — "elegir no borra, pero sí borra del estado" (Poli)
-
-> *"Si un hecho de la rama perdedora cambiaba el estado, ese cambio **sí
-> desaparece** del estado vigente. No del log, pero operativamente es como si no
-> hubiera ocurrido. La diferencia con el bug anterior es que ahora es **auditable
-> y reversible**, no silencioso."*
-
-**Es una mejora, no magia.** Y hay que decirlo así.
-
-### Fallo 3 — "LWW sobre seguridad es un error de categoría" (Smith)
-
-> *"Si un hecho nuevo puede revocar una asignación ya actuada, eso no es estado:
-> es historia que crece, y la acción antigua debe seguir justificada para
-> siempre."*
-
-**No se puede aplicar "el último gana" a decisiones de seguridad.** Un dron que
-ya ejecutó un viraje evasivo lo hizo; no se puede reescribir que no lo hizo.
-
-### Fallo 4 — "el veneno es AHORA" (Smith)
-
-Si `f` consulta *"el epoch máximo que conozco localmente"*, dos réplicas con
-conocimiento parcial calculan cosas distintas. **Llamar pureza a eso es un
-accidente**, no un diseño.
-
-### Fallo 5 — "un dron comprometido fabrica epoch 2^63" (Smith)
-
-Con orden total por epoch, **quien tenga la clave de un dron gana siempre**, y
-como el merge es monótono, es un **estado absorbente irreversible**.
-
-**Sin consenso no se previene. Solo se detecta.** Y eso hay que decirlo en voz alta.
+**What is missing:** that upon meeting again, the swarm operates as one again.
 
 ---
 
-## 2 · El diseño corregido
+## 1 · The initial approach error (and who uncovered it)
 
-### 2.1 Los tres planos, separados
+My first idea was:
 
-Zalo lo zanjó:
+> *"I separate facts from state: facts are never discarded, the state converges to
+> one. Thus the swarm flies as one again, but the black box keeps the partition."*
 
-> *"A 1 kHz es inviable y además es el plano equivocado. Separa planos: control
-> (1 kHz, local, **no toca escrow**) vs gobernanza (1–10 Hz, escrow solo para
-> recursos exclusivos)."*
+**Poli accepted it with one condition, and Smith destroyed it another way.**
 
-| Plano | Frecuencia | Toca escrow | Replica |
+### Fault 1 — "convergence ≠ correctness" (Smith)
+
+> *"Two branches reserve the same volume of air → it converges perfectly to a state
+> with double assignment. **You have not designed a divergence failure, you have
+> designed a successful divergence.**"*
+
+**This sinks the naive idea of "union everything and it converges".** A set that
+converges to an **incorrect** state is worse than one that diverges, because the
+failure goes unnoticed.
+
+### Fault 2 — "choosing does not erase, but it does erase from the state" (Poli)
+
+> *"If a fact of the losing branch changed the state, that change **does disappear**
+> from the current state. Not from the log, but operationally it is as if it had
+> never happened. The difference from the previous bug is that now it is **auditable
+> and reversible**, not silent."*
+
+**It is an improvement, not magic.** And it has to be said that way.
+
+### Fault 3 — "LWW over security is a category error" (Smith)
+
+> *"If a new fact can revoke an assignment already acted upon, that is not state: it
+> is history that grows, and the old action must remain justified forever."*
+
+**"Last wins" cannot be applied to security decisions.** A drone that already
+executed an evasive turn did it; it cannot be rewritten that it did not.
+
+### Fault 4 — "the poison is NOW" (Smith)
+
+If `f` queries *"the maximum epoch I know locally"*, two replicas with partial
+knowledge compute different things. **Calling that purity is an accident**, not a
+design.
+
+### Fault 5 — "a compromised drone manufactures epoch 2^63" (Smith)
+
+With total order by epoch, **whoever has a drone's key always wins**, and since the
+merge is monotonic, it is an **irreversible absorbing state**.
+
+**Without consensus it is not prevented. It is only detected.** And that has to be
+said out loud.
+
+---
+
+## 2 · The corrected design
+
+### 2.1 The three planes, separated
+
+Zalo settled it:
+
+> *"At 1 kHz it is unviable and it is also the wrong plane. Separate planes: control
+> (1 kHz, local, **does not touch escrow**) vs governance (1–10 Hz, escrow only for
+> exclusive resources)."*
+
+| Plane | Frequency | Touches escrow | Replicates |
 |---|---|---|---|
-| **Control** | 1 kHz | ❌ nunca | El estado local de vuelo |
-| **Telemetría** | 1–50 Hz | ❌ | Hechos, unión simple |
-| **Gobernanza** | 1–10 Hz | ✅ | Escrow de recursos exclusivos |
+| **Control** | 1 kHz | ❌ never | The local flight state |
+| **Telemetry** | 1–50 Hz | ❌ | Facts, simple union |
+| **Governance** | 1–10 Hz | ✅ | Escrow of exclusive resources |
 
-**El vuelo normal no transfiere propiedad.** Si hiciera falta escrow por ciclo de
-control, el diseño estaría mal.
+**Normal flight does not transfer ownership.** If escrow were needed per control
+cycle, the design would be wrong.
 
-### 2.2 Hechos tipados — sin esto no hay nada (Poli)
+### 2.2 Typed facts — without this there is nothing (Poli)
 
-> *"Si tratas todos los hechos como iguales, tendrás hechos huérfanos que nadie
-> sabe si importan. Sin tipado, la separación es cosmética."*
+> *"If you treat all facts as equal, you will have orphan facts that nobody knows
+> whether they matter. Without typing, the separation is cosmetic."*
 
-| Tipo | Convergencia | Ejemplo |
+| Type | Convergence | Example |
 |---|---|---|
-| **Idempotente** | unión | "el dron X está en (lat, lon, alt)" |
-| **Conmutativo** | unión | "la batería está al 47%" |
-| **Con revisor** | **conflicto explícito** | "el dron X reserva este volumen" |
-| **Nunca LWW** | **commit + revocación** | "el dron X cambia a modo RTH" |
+| **Idempotent** | union | "drone X is at (lat, lon, alt)" |
+| **Commutative** | union | "the battery is at 47%" |
+| **With reviewer** | **explicit conflict** | "drone X reserves this volume" |
+| **Never LWW** | **commit + revocation** | "drone X switches to RTH mode" |
 
-**Un hecho de seguridad no se sustituye: se revoca con otro hecho que lo dice.**
+**A security fact is not replaced: it is revoked with another fact that says so.**
 
-### 2.3 Propiedad por recurso, no por tiempo (Smith + Zalo)
+### 2.3 Ownership by resource, not by time (Smith + Zalo)
 
-> Smith: *"No consensúes el tiempo. **Particiona la propiedad.** Celdas con dueño
-> único; propiedad = cadena firmada de escrow."*
+> Smith: *"Do not consensus time. **Partition ownership.** Cells with a single owner;
+> ownership = signed chain of escrow."*
 >
-> Zalo: *"La celda no es territorio, es **quién puede emitir hechos sobre el
-> recurso X**. No hay propiedad de zona móvil; hay escrow sobre recursos
-> exclusivos. Un dron al cruzar no hereda zona: suelta escrow, entra, pide uno
-> nuevo."*
+> Zalo: *"The cell is not territory, it is **who can emit facts about resource X**.
+> There is no ownership of a moving zone; there is escrow over exclusive resources. A
+> drone crossing does not inherit a zone: it releases escrow, enters, asks for a new
+> one."*
 
-**Un recurso exclusivo** (volumen de aire, carril, ventana de aterrizaje) tiene
-**un solo emisor** en cada momento. Solo él puede emitir hechos sobre él.
+**An exclusive resource** (volume of air, lane, landing window) has **a single
+emitter** at any moment. Only it can emit facts about it.
 
-Eso elimina el doble uso **por construcción**, no por regla de desempate.
+That eliminates double use **by construction**, not by a tie-break rule.
 
-### 2.4 Conflictos: explícitos o nada (Smith)
+### 2.4 Conflicts: explicit or nothing (Smith)
 
-> *"Sin hecho de conflicto explícito, la unión es una pérdida silenciosa."*
+> *"Without an explicit conflict fact, the union is a silent loss."*
 
-Cuando dos ramas tienen hechos incompatibles sobre el mismo recurso:
+When two branches have incompatible facts about the same resource:
 
-1. Se emite un **hecho de conflicto** firmado
-2. El recurso entra en **cuarentena**
-3. Decide un **operador humano** (o una política declarada)
+1. A signed **conflict fact** is emitted
+2. The resource enters **quarantine**
+3. A **human operator** (or a declared policy) decides
 
-**No se resuelve implícitamente por `max`.** Nunca.
+**It is not resolved implicitly by `max`.** Never.
 
-### 2.5 Epoch acotado, no libre (Smith + Zalo)
+### 2.5 Bounded epoch, not free (Smith + Zalo)
 
-> Smith: *"Epoch causalmente justificado: `epoch = 1 + max(epoch de los sellos
-> padre que cita)`. Mata el salto arbitrario."*
+> Smith: *"Causally justified epoch: `epoch = 1 + max(epoch of the parent seals it
+> cites)`. It kills the arbitrary jump."*
 
-Y una cota adicional:
+And an additional quota:
 
-> Zalo: *"epoch > local + drift → no absorbes, marcas cuarentena."*
+> Zalo: *"epoch > local + drift → you do not absorb, you mark quarantine."*
 
-**Un salto imposible no se acepta: se pone en cuarentena y se avisa.** Es
-detectar, no prevenir — que es lo único honesto sin consenso.
+**An impossible jump is not accepted: it is put in quarantine and flagged.** It is
+detecting, not preventing — which is the only honest thing without consensus.
 
-### 2.6 Digest recalculable — la obligación que no se puede saltar
+### 2.6 Recalculable digest — the obligation that cannot be skipped
 
-> Smith: *"Poder recalcular desde cero y comparar digest entre réplicas. **Si no
-> puedes recalcular, no tienes CRDT, tienes gossip con esperanza.**"*
+> Smith: *"Being able to recalculate from scratch and compare the digest between
+> replicas. **If you cannot recalculate, you do not have a CRDT, you have gossip with
+> hope.**"*
 
-Cada nodo debe poder:
-1. Recalcular el estado desde los hechos, desde cero
-2. Publicar el digest del resultado
-3. Otro nodo compara: si difieren, hay un bug del aplicador
+Every node must be able to:
+1. Recalculate the state from the facts, from scratch
+2. Publish the digest of the result
+3. Another node compares: if they differ, there is an applier bug
 
-**Sin esto, un bug de materialización es divergencia permanente** aunque la
-función sea pura.
+**Without this, a materialisation bug is permanent divergence** even if the function
+is pure.
 
 ---
 
-## 3 · Qué es "convergencia" y qué no
+## 3 · What "convergence" is and what it is not
 
-**Convergencia** = todas las réplicas calculan el mismo estado desde los mismos
-hechos. Es matemática y se puede probar.
+**Convergence** = all replicas compute the same state from the same facts. It is
+mathematics and can be proven.
 
-**Corrección** = el estado es el adecuado. **No es lo mismo**, y Smith fue claro:
-un enjambre puede converger perfectamente a un estado donde dos drones creen ser
-dueños del mismo aire.
+**Correctness** = the state is the right one. **It is not the same**, and Smith was
+clear: a swarm can converge perfectly to a state where two drones believe they own the
+same air.
 
-| | Se prueba | Cómo |
+| | Proven | How |
 |---|---|---|
-| **Convergencia** | sí | digest igual en todas las réplicas |
-| **Corrección** | no | requiere política + operador |
+| **Convergence** | yes | same digest in all replicas |
+| **Correctness** | no | requires policy + operator |
 
-**El diseño garantiza la primera. La segunda es decisión de producto.**
+**The design guarantees the first. The second is a product decision.**
 
 ---
 
-## 4 · Qué se puede construir en semanas y qué no
+## 4 · What can be built in weeks and what cannot
 
-| | Esfuerzo |
+| | Effort |
 |---|---|
-| Tipado de hechos | **semanas** |
-| Digest recalculable entre réplicas | **semanas** |
-| Hecho de conflicto explícito | **semanas** |
-| Cota de epoch (cuarentena) | **semanas** |
-| Escrow de recursos exclusivos | meses |
-| Escrow **móvil** completo | años |
-| BFT real / consenso | **años** |
-| Verificación formal | años |
+| Typed facts | **weeks** |
+| Recalculable digest between replicas | **weeks** |
+| Explicit conflict fact | **weeks** |
+| Epoch quota (quarantine) | **weeks** |
+| Escrow of exclusive resources | months |
+| Full **mobile** escrow | years |
+| Real BFT / consensus | **years** |
+| Formal verification | years |
 
-**Lo de "semanas" es lo que da valor inmediato.** Lo de años no se toca.
-
----
-
-## 5 · La salida honesta que planteó Zalo
-
-> *"Si el split-brain ya funciona y la reconvergencia es tan difícil, quizá no hay
-> que hacerla. Quizá basta con detectar el conflicto y dejar que el operador
-> humano decida. ¿Es una salida honesta o es cobarde?"*
-
-Su respuesta:
-
-> *"Híbrido: **recursos idempotentes convergen solos**; conflictos de seguridad →
-> hecho explícito, cuarentena, decisión humana. Detectar+parar+operador es
-> correcto para lo segundo, **cobarde si lo aplicas a todo**."*
-
-**Ese es el diseño.** Y es mucho más honesto que prometer convergencia total.
+**The "weeks" ones are what gives immediate value.** The years ones are not touched.
 
 ---
 
-## 6 · Lo que ningún test da (Smith)
+## 5 · The honest way out that Zalo proposed
 
-> *"Partición **asimétrica** y larga (los tests usan simétricas); tormenta de merge
-> al curar (40 drones sincronizando a la vez, backpressure QUIC); LMDB con
-> escritor único → free list creciendo y disco llenándose; operador **bizantino**
-> con build tocado; crecimiento real a 30 días; corrupción de hardware sobre la
-> evidencia. **Solo el soak de semanas lo dice.**"*
+> *"If split-brain already works and reconvergence is so hard, perhaps it should not
+> be done. Perhaps it is enough to detect the conflict and let the human operator
+> decide. Is that an honest way out or is it cowardly?"*
 
-Nada de esto se puede demostrar hoy con lo que tengo en local. **Decirlo es parte
-del diseño.**
+His answer:
+
+> *"Hybrid: **idempotent resources converge on their own**; security conflicts →
+> explicit fact, quarantine, human decision. Detecting+stopping+operator is correct
+> for the second, **cowardly if you apply it to everything**."*
+
+**That is the design.** And it is much more honest than promising total convergence.
 
 ---
 
-## 7 · Resumen en cinco líneas (Zalo)
+## 6 · What no test gives (Smith)
+
+> *"**Asymmetric** and long partition (tests use symmetric ones); merge storm on
+> healing (40 drones syncing at once, QUIC backpressure); LMDB with a single writer →
+> free list growing and disk filling; **Byzantine** operator with a tampered build;
+> real growth to 30 days; hardware corruption over the evidence. **Only the soak of
+> weeks says it.**"*
+
+None of this can be demonstrated today with what I have locally. **Saying it is part
+of the design.**
+
+---
+
+## 7 · Summary in five lines (Zalo)
 
 ```
 - Hechos firmados grow-only, unión; estado = f(hechos, contexto citado), nunca "ahora".
@@ -237,11 +239,12 @@ del diseño.**
 
 ---
 
-## 8 · Lo que este documento NO dice
+## 8 · What this document does NOT say
 
-- **No promete consenso.** No lo hay y no es necesario para lo que se construye.
-- **No promete corrección.** Solo convergencia.
-- **No hay soak de 40 drones.** Las particiones que se prueban son las que yo
-  invento, y Smith avisa que las simétricas son las fáciles.
-- **El escrow móvil no está diseñado.** Solo el escrow de recursos exclusivos, y
-  ni eso está construido todavía.
+- **It does not promise consensus.** There is none and it is not necessary for what
+  is built.
+- **It does not promise correctness.** Only convergence.
+- **There is no soak of 40 drones.** The partitions tested are the ones I invent, and
+  Smith warns that symmetric ones are the easy ones.
+- **Mobile escrow is not designed.** Only escrow of exclusive resources, and not even
+  that is built yet.
