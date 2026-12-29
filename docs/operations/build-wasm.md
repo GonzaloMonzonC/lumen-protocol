@@ -34,9 +34,12 @@ wasm-bindgen.
 `Cargo.toml`.** Basta con excluir `minreq` del build:
 
 ```bash
-cargo build --release --target wasm32-unknown-unknown \
+cargo build --release --lib --target wasm32-unknown-unknown \
   --no-default-features --features wasm
 ```
+
+`--lib` (29-dic-2026): sin él cargo compila también los binarios del crate
+(`mvm-mcp-serve` usa `rusqlite`) y el build falla. `scripts/build_wasm.sh` ya lo pasa.
 
 Con eso, `minreq` (y toda su cadena) sale del grafo y no hace falta tocar
 ninguna dependencia. Verificado: el build limpio pasa sin parches.
