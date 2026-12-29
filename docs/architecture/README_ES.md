@@ -24,7 +24,8 @@
 | [PDB_PRIMER.md](PDB_PRIMER.md) | PDB — Process Database (MUMPS-style Hierarchical Key-Value Store) — *not* the Protein Data Bank | EN |
 | [PLAN_EVOLUCION_ES.md](PLAN_EVOLUCION_ES.md) | Plan de evolución: PDB + M-Light + MVM | ES |
 | [PLAN_EVOLUCION.md](PLAN_EVOLUCION.md) | Evolution plan: PDB + M-Light + MVM | EN |
-| [PROPUESTA-MVM-host-agentico.md](PROPUESTA-MVM-host-agentico.md) | Propuesta — la MVM como host agéntico (familia del stack) | ES |
+| [PROPUESTA-MVM-host-agentico.md](PROPUESTA-MVM-host-agentico.md) | Proposal — the MVM as an agentic host (stack family) | EN |
+| [PROPUESTA-MVM-host-agentico_ES.md](PROPUESTA-MVM-host-agentico_ES.md) | Propuesta — la MVM como host agéntico (familia del stack) | ES |
 | [RAG-EMBEDDINGS_ES.md](RAG-EMBEDDINGS_ES.md) | RAG en M-Light: de TF-IDF a búsqueda vectorial | ES |
 | [RAG-EMBEDDINGS.md](RAG-EMBEDDINGS.md) | RAG in M-Light: from TF-IDF to vector search | EN |
 | [RAG-MVM-NATIVA_ES.md](RAG-MVM-NATIVA_ES.md) | MVM nativa: el motor M-Light en Linux | ES |

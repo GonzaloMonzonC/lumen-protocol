@@ -31,6 +31,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [faq-evaluadores.md](architecture/faq-evaluadores.md) | [faq-evaluadores_ES.md](architecture/faq-evaluadores_ES.md) | ✅ Pair |
 | [MAP-FULL-DIAGNOSTICO.md](architecture/MAP-FULL-DIAGNOSTICO.md) | [MAP-FULL-DIAGNOSTICO_ES.md](architecture/MAP-FULL-DIAGNOSTICO_ES.md) | ✅ Pair |
 | [ARQUITECTURA-capas-politica-autoridad.md](architecture/ARQUITECTURA-capas-politica-autoridad.md) | [ARQUITECTURA-capas-politica-autoridad_ES.md](architecture/ARQUITECTURA-capas-politica-autoridad_ES.md) | ✅ Pair |
+| [PROPUESTA-MVM-host-agentico.md](architecture/PROPUESTA-MVM-host-agentico.md) | [PROPUESTA-MVM-host-agentico_ES.md](architecture/PROPUESTA-MVM-host-agentico_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

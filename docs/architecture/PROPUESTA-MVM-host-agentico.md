@@ -1,245 +1,256 @@
-# Propuesta — la MVM como host agéntico (familia del stack)
+# Proposal — the MVM as an agentic host (stack family)
 
-**Fecha:** 2026-10-19 · **Repo:** `lumen-protocol` @ `d0245c85`
-**Estado:** propuesta para decidir. **Nada implementado.**
+**Date:** 2026-10-19 · **Repo:** `lumen-protocol` @ `d0245c85`
+**Status:** proposal for decision. **Nothing implemented.**
+**Re-verified 2026-12-29:** still nothing implemented — `server.py`/`server_native.py`
+remain stdio (no `HTTPServer`), `mcp:call` is still HTTP (`mcp_http_request()`),
+there is no `^TOOLS_AGENTE` nor `^FAMILIA`, and `%AGENTE.m` is still in
+`build-iso-i686/` (in `.gitignore`, outside OSS).
+
+[Español](PROPUESTA-MVM-host-agentico_ES.md)
 
 ---
 
-## La pregunta
+## The question
 
-Que la MVM deje de ser "un motor que ejecuta M" y pase a ser **un host agéntico como Hermes**: un sitio donde
-un agente piensa, llama tools, recuerda y deja rastro — pero corriendo nativo, soberano y con replay.
+That the MVM stop being "an engine that runs M" and become **an agentic host like Hermes**: a place where
+an agent thinks, calls tools, remembers and leaves a trace — but running natively, sovereign and with replay.
 
 ---
 
-## Hallazgo que cambia la propuesta: **casi todo está construido**
+## Finding that changes the proposal: **almost everything is built**
 
-Antes de diseñar nada, inventario real del `host.rs` (verificado, no supuesto):
+Before designing anything, a real inventory of `host.rs` (verified, not assumed):
 
-### Devices cognitivos que YA existen
+### Cognitive devices that ALREADY exist
 
-| device | qué hace | estado |
+| device | what it does | status |
 |---|---|---|
-| `llm:call` | llamada a modelo por proveedor | ✅ |
-| `llm:tools` | **tool-calling** (formato OpenAI, devuelve JSON íntegro) | ✅ DISENO-4 |
-| `mcp:list` / `mcp:ping` / `mcp:tools` / `mcp:call` | **cliente MCP nativo**, JSON-RPC 2.0, registro en `^SYS("MCP",…)` con url/tipo/HMAC | ✅ 2026-09-09 |
-| `rag:query` / `rag:stats` | recuperación semántica | ✅ |
-| `search:text` / `search:web` | búsqueda | ✅ |
-| `ddp:agent` / `ddp:push` / `ddp:pull` / `ddp:health` | federación entre nodos | ✅ |
-| `tool:list` / `tool:describe` | catálogo de tools (`^TOOLS`, `^NS`, o `r:RTN`) | ✅ |
-| `user:ask` | preguntar al humano | ✅ |
-| `familia:accion` | ¿acciones entre agentes? | ⚠️ por verificar |
-| `sys:*`, `http:*`, `json:*`, `hw:*`, `audio:*`, `cam:*` | sistema, red, utilidades | ✅ |
-| `set:`, `kill:`, `ssh:`, `tcp:`, `img:` | varios | ✅ |
+| `llm:call` | model call per provider | ✅ |
+| `llm:tools` | **tool-calling** (OpenAI format, returns full JSON) | ✅ DISENO-4 |
+| `mcp:list` / `mcp:ping` / `mcp:tools` / `mcp:call` | **native MCP client**, JSON-RPC 2.0, registry in `^SYS("MCP",…)` with url/type/HMAC | ✅ 2026-09-09 |
+| `rag:query` / `rag:stats` | semantic retrieval | ✅ |
+| `search:text` / `search:web` | search | ✅ |
+| `ddp:agent` / `ddp:push` / `ddp:pull` / `ddp:health` | federation between nodes | ✅ |
+| `tool:list` / `tool:describe` | tool catalogue (`^TOOLS`, `^NS`, or `r:RTN`) | ✅ |
+| `user:ask` | ask the human | ✅ |
+| `familia:accion` | actions between agents? | ⚠️ to verify |
+| `sys:*`, `http:*`, `json:*`, `hw:*`, `audio:*`, `cam:*` | system, network, utilities | ✅ |
+| `set:`, `kill:`, `ssh:`, `tcp:`, `img:` | assorted | ✅ |
 
-### Lo que YA hace un agente hoy en la MVM
+### What an agent ALREADY does today in the MVM
 
-`%AGENTE.m` (fuera de OSS, en `build-iso-i686/`) implementa el bucle completo:
-`catálogo → llm:tools → ejecutar calls → devolver al LLM → repetir hasta MX`.
+`%AGENTE.m` (outside OSS, in `build-iso-i686/`) implements the full loop:
+`catalogue → llm:tools → execute calls → return to the LLM → repeat until MX`.
 
-> **Conclusión incómoda pero útil: la MVM ya es un host agéntico.** No le falta motor. Le faltan
-> **las tools cognitivas** (memoria, decisiones, kanban) y **la familia** (identidad, rastro, replay).
-
----
-
-## El bloqueante real del paso 1 (verificado)
-
-Parecía que la MVM podía enchufar las 117 tools hoy. **No exactamente, y hay que decirlo antes de prometerlo.**
-
-`mcp:call` usa `mcp_http_request()` → **transporte HTTP**. Los cuatro servidores MCP del stack son **stdio**
-(`read_message`/`write_message` por stdin/stdout). **No hablan entre ellos.**
-
-Lo que sí hay:
-- `thinking/server.py:4841` tiene un `do_POST` — **pero es del dashboard** (`/kanban/move`, `/metrics`,
-  `/health`), **no un endpoint MCP JSON-RPC**.
-- Existen `server_native.py` y `server_shm.py` por servidor — **SHM, no HTTP**.
-- La MVM **sí tiene** `http:post` completo, así que **ella** puede hacer la petición. Lo que falta es **quien la
-  reciba**.
-
-### Por tanto el paso 1 real es doble
-
-| 1a | Exponer `pdb` y `thinking` por **HTTP JSON-RPC** (un `do_POST` que reciba `tools/call`) | ~1 fichero por server |
-| 1b | Registrar en `^SYS("MCP",…,"url","http")` y probar `mcp:call` desde una rutina M | configuración |
-
-**Sin 1a, 1b no puede funcionar.** Sigue siendo barato, pero **no es "configuración y media hora"** — es un
-endpoint HTTP nuevo en cada servidor. Corrijo mi propia estimación.
-
-Nota: `poli_server.py` ya es HTTP (`:8082`), así que **hay un precedente en el repo** de server MCP por HTTP.
-Se puede copiar ese patrón en vez de inventarlo.
-
-`^TOOLS` tiene **10 utilidades de nodo** (`%SS`, `%GD`, `%WIFI`, `%NM`, `%CRON`, `%AG`, `sys:ps`, `sys:mvm`,
-`audio:info`, `cam:list`). **Ninguna es cognitiva**: no hay leer memoria, no hay registrar decisión, no hay
-kanban, no hay hablar con otra sesión.
-
-**Pero** `^TOOLS(nombre,"kind")` acepta **`"mcp:server/tool"`**. Es decir:
-
-> **Una tool de la MVM puede ser, literalmente, una tool de un servidor MCP.**
-
-Y existe `mcp:call`. Por tanto **la MVM puede usar HOY las 117 tools de Hermes** registrando los servidores en
-`^SYS("MCP",…)` y poniéndolas en `^TOOLS` con `kind = "mcp:pdb/pdb_get"`.
-
-**Eso cambia la propuesta de sitio.** No hay que portar thinking y pdb a M. Hay que **enchufarlos**.
+> **Uncomfortable but useful conclusion: the MVM already is an agentic host.** It does not lack an engine. It
+> lacks **the cognitive tools** (memory, decisions, kanban) and **the family** (identity, trace, replay).
 
 ---
 
-## El catálogo: 10 utilidades de nodo, ninguna cognitiva
+## The real blocker of step 1 (verified)
 
-`^TOOLS` tiene **10 entradas** (`%SS`, `%GD`, `%WIFI`, `%NM`, `%CRON`, `%AG`, `sys:ps`, `sys:mvm`,
-`audio:info`, `cam:list`). **Ninguna es cognitiva**: no hay leer memoria, no hay registrar decisión, no hay
-kanban, no hay hablar con otra sesión. Son `htop`, `iwconfig`, `crontab -l`.
+It seemed the MVM could plug in the 117 tools today. **Not exactly, and it must be said before promising it.**
 
-**Pero** `^TOOLS(nombre,"kind")` acepta **`"mcp:server/tool"`** (comentario en `host.rs:1932`). Es decir: una
-tool de la MVM puede ser **literalmente** una tool de un servidor MCP. Ese es el puente, y es el motivo por el
-que esta propuesta es viable cuando el transporte lo sea (ver bloqueante arriba).
+`mcp:call` uses `mcp_http_request()` → **HTTP transport**. The four MCP servers of the stack are **stdio**
+(`read_message`/`write_message` over stdin/stdout). **They do not talk to each other.**
+
+What does exist:
+- `thinking/server.py:4841` has a `do_POST` — **but it is the dashboard's** (`/kanban/move`, `/metrics`,
+  `/health`), **not a JSON-RPC MCP endpoint**.
+- `server_native.py` and `server_shm.py` exist per server — **SHM, not HTTP**.
+- The MVM **does have** full `http:post`, so **it** can make the request. What is missing is **who receives
+  it**.
+
+### So the real step 1 is twofold
+
+| 1a | Expose `pdb` and `thinking` over **HTTP JSON-RPC** (a `do_POST` that receives `tools/call`) | ~1 file per server |
+| 1b | Register in `^SYS("MCP",…,"url","http")` and test `mcp:call` from an M routine | configuration |
+
+**Without 1a, 1b cannot work.** It is still cheap, but **it is not "configuration and half an hour"** — it is
+a new HTTP endpoint in each server. I correct my own estimate.
+
+Note: `poli_server.py` is already HTTP (`:8082`), so **there is a precedent in the repo** of an MCP server
+over HTTP. That pattern can be copied instead of invented.
+
+`^TOOLS` has **10 node utilities** (`%SS`, `%GD`, `%WIFI`, `%NM`, `%CRON`, `%AG`, `sys:ps`, `sys:mvm`,
+`audio:info`, `cam:list`). **None is cognitive**: no reading memory, no recording a decision, no kanban, no
+talking to another session.
+
+**But** `^TOOLS(name,"kind")` accepts **`"mcp:server/tool"`**. That is:
+
+> **An MVM tool can be, literally, a tool of an MCP server.**
+
+And `mcp:call` exists. Therefore **the MVM can use TODAY the 117 Hermes tools** by registering the servers in
+`^SYS("MCP",…)` and putting them in `^TOOLS` with `kind = "mcp:pdb/pdb_get"`.
+
+**That changes where the proposal sits.** Thinking and pdb do not have to be ported to M. They have to be
+**plugged in**.
 
 ---
 
-## Arquitectura propuesta: 3 capas
+## The catalogue: 10 node utilities, none cognitive
+
+`^TOOLS` has **10 entries** (`%SS`, `%GD`, `%WIFI`, `%NM`, `%CRON`, `%AG`, `sys:ps`, `sys:mvm`,
+`audio:info`, `cam:list`). **None is cognitive**: no reading memory, no recording a decision, no kanban, no
+talking to another session. They are `htop`, `iwconfig`, `crontab -l`.
+
+**But** `^TOOLS(name,"kind")` accepts **`"mcp:server/tool"`** (comment in `host.rs:1932`). That is: an MVM
+tool can be **literally** a tool of an MCP server. That is the bridge, and it is the reason this proposal is
+viable once the transport is (see blocker above).
+
+---
+
+## Proposed architecture: 3 layers
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│ CAPA 3 · Familia (identidad y rastro)                   │
-│   agente_id, linaje, certificado, replay                │  ← NUEVO
+│ LAYER 3 · Family (identity and trace)                   │
+│   agente_id, lineage, certificate, replay               │  ← NEW
 ├─────────────────────────────────────────────────────────┤
-│ CAPA 2 · Catálogo cognitivo (^TOOLS_AGENTE)             │
-│   kind = "m:…" | "mcp:server/tool" | "d:device:action"  │  ← YA SOPORTADO
+│ LAYER 2 · Cognitive catalogue (^TOOLS_AGENTE)           │
+│   kind = "m:…" | "mcp:server/tool" | "d:device:action"  │  ← ALREADY SUPPORTED
 ├─────────────────────────────────────────────────────────┤
-│ CAPA 1 · Motor (lo que ya hay)                          │
-│   %AGENTE.m + llm:tools + mcp:call + rag + ddp          │  ✅ EXISTE
+│ LAYER 1 · Engine (what already exists)                  │
+│   %AGENTE.m + llm:tools + mcp:call + rag + ddp          │  ✅ EXISTS
 └─────────────────────────────────────────────────────────┘
 ```
 
-**El trabajo está arriba, no abajo.** La capa 1 está hecha; la 2 es configuración; la 3 es lo único nuevo.
+**The work is at the top, not the bottom.** Layer 1 is done; layer 2 is configuration; layer 3 is the only
+new thing.
 
 ---
 
-## Capa 2 — el catálogo agéntico (lo que se propone)
+## Layer 2 — the agentic catalogue (what is proposed)
 
-Un `^TOOLS_AGENTE` que mezcla las tres fuentes, **con el criterio de P0-1**: pocas, las que se usan.
+A `^TOOLS_AGENTE` that mixes the three sources, **with the P0-1 criterion**: few, the ones that are used.
 
-| # | tool | kind | por qué |
+| # | tool | kind | why |
 |---|---|---|---|
-| 1 | `memoria_get` | `mcp:pdb/pdb_get` | leer estado |
-| 2 | `memoria_has` | `mcp:pdb/pdb_has` | comprobar |
-| 3 | `memoria_set` | `mcp:pdb/pdb_set` | escribir estado |
-| 4 | `memoria_buscar` | `mcp:pdb/pdb_vec_search` | recuperación semántica |
-| 5 | `decidir` | `mcp:thinking/decision_log` | dejar constancia |
-| 6 | `suponer` | `mcp:thinking/assume` | supuestos explícitos |
-| 7 | `trabajo_abrir` | `mcp:thinking/work_start` | abrir trabajo |
-| 8 | `trabajo_cerrar` | `mcp:thinking/work_done` | cerrar |
-| 9 | `trabajo_ver` | `mcp:thinking/work_log` | ver |
-| 10 | `senal` | `mcp:thinking/state_snapshot` | diagnóstico |
-| 11 | `par` | `mcp:thinking/agent_message` | hablar con otro agente |
-| 12 | `buzon` | `mcp:thinking/agent_inbox` | recibir |
-| 13 | `nodo_estado` | `m:%SS` | sistema (nativo, más rápido) |
+| 1 | `memoria_get` | `mcp:pdb/pdb_get` | read state |
+| 2 | `memoria_has` | `mcp:pdb/pdb_has` | check |
+| 3 | `memoria_set` | `mcp:pdb/pdb_set` | write state |
+| 4 | `memoria_buscar` | `mcp:pdb/pdb_vec_search` | semantic retrieval |
+| 5 | `decidir` | `mcp:thinking/decision_log` | record it |
+| 6 | `suponer` | `mcp:thinking/assume` | explicit assumptions |
+| 7 | `trabajo_abrir` | `mcp:thinking/work_start` | open work |
+| 8 | `trabajo_cerrar` | `mcp:thinking/work_done` | close |
+| 9 | `trabajo_ver` | `mcp:thinking/work_log` | see |
+| 10 | `senal` | `mcp:thinking/state_snapshot` | diagnostics |
+| 11 | `par` | `mcp:thinking/agent_message` | talk to another agent |
+| 12 | `buzon` | `mcp:thinking/agent_inbox` | receive |
+| 13 | `nodo_estado` | `m:%SS` | system (native, faster) |
 | 14 | `nodo_globals` | `m:%GD` | globals |
-| 15 | `web` | `d:search:web` | buscar (device nativo) |
-| 16 | `rag` | `d:rag:query` | memoria semántica local |
-| 17 | `humano` | `d:user:ask` | preguntar |
+| 15 | `web` | `d:search:web` | search (native device) |
+| 16 | `rag` | `d:rag:query` | local semantic memory |
+| 17 | `humano` | `d:user:ask` | ask |
 
-**17 tools, misma cifra que P0-1.** Coherencia: el agente Hermes y el agente MVM ven **el mismo catálogo
-conceptual** — unos por MCP directo, otros por `mcp:call`.
+**17 tools, same figure as P0-1.** Coherence: the Hermes agent and the MVM agent see **the same conceptual
+catalogue** — some over MCP directly, others via `mcp:call`.
 
-> **Nombres en español** (`decidir`, `suponer`, `par`) vs los nombres técnicos del MCP. **A decidir:** mantener
-> `decision_log` para que el mismo prompt valga en los dos hosts, o nombrar en español porque el MVM es soberano.
-> **Recomiendo mantener los nombres técnicos**: un catálogo que se llama igual en los dos hosts permite
-> portar rutinas y prompts entre ellos sin traducción.
+> **Spanish names** (`decidir`, `suponer`, `par`) vs the technical MCP names. **To decide:** keep
+> `decision_log` so the same prompt works in both hosts, or name in Spanish because the MVM is sovereign.
+> **I recommend keeping the technical names**: a catalogue named the same in both hosts allows porting
+> routines and prompts between them without translation.
 
 ---
 
-## Capa 3 — la familia (lo único realmente nuevo)
+## Layer 3 — the family (the only really new thing)
 
-Aquí está el valor y también el riesgo. **Qué significa "ser familia":**
+Here is the value and also the risk. **What "being family" means:**
 
-### 3.1 Identidad verificable
+### 3.1 Verifiable identity
 
 ```
-^FAMILIA(<agente_id>,"clave_publica")   ; firma sus certificados
-^FAMILIA(<agente_id>,"linaje")          ; de qué agente desciende
+^FAMILIA(<agente_id>,"clave_publica")   ; signs its certificates
+^FAMILIA(<agente_id>,"linaje")          ; which agent it descends from
 ^FAMILIA(<agente_id>,"host")            ; "mvm:nodo-X" | "hermes:pc-desarrollo"
-^FAMILIA(<agente_id>,"capacidades")     ; qué tools ve (el catálogo de la capa 2)
+^FAMILIA(<agente_id>,"capacidades")     ; which tools it sees (the layer 2 catalogue)
 ```
 
-Un agente de la familia **se identifica y firma**. Eso es lo que hoy no tenemos: mis decisiones no van firmadas,
-y las de `%AGENTE` tampoco.
+A family agent **identifies itself and signs**. That is what we do not have today: my decisions are not
+signed, and neither are `%AGENTE`'s.
 
-### 3.2 Certificado de decisión (del estudio `15`)
+### 3.2 Decision certificate (from study `15`)
 
-Cada decisión deja:
+Each decision leaves:
 ```
 { agente_id, entradas, versión_reglas, versión_modelo,
   respuestas_llm_cacheadas, digest_estado, gas_used, firma }
 ```
 
-**Requisito que el `19` marca como no resuelto:** el **contrato de caché LLM** (clave = prompt + modelo +
-versión). Sin eso no hay replay. **Es el bloqueante real de la capa 3.**
+**Requirement the `19` marks as unresolved:** the **LLM cache contract** (key = prompt + model + version).
+Without that there is no replay. **It is the real blocker of layer 3.**
 
 ### 3.3 Replay
 
-`lumen replay <certificado>` re-ejecuta y compara digest. Si coincide, la decisión está probada.
+`lumen replay <certificate>` re-runs and compares the digest. If it matches, the decision is proven.
 
-**Depende de:** determinismo del MVM (existe), caché LLM (no existe), aritmética decimal (por verificar).
+**Depends on:** MVM determinism (exists), LLM cache (does not exist), decimal arithmetic (to verify).
 
 ---
 
-## Plan de ejecución por ROI
+## Execution plan by ROI
 
-| # | paso | coste | gana | bloqueado por |
+| # | step | cost | wins | blocked by |
 |---|---|---|---|---|
-| **1a** | **endpoint HTTP JSON-RPC** en `pdb` y `thinking` (patrón de `poli_server.py`) | **bajo-medio** — 1 fichero por server | desbloquea todo lo demás | nada |
-| **1b** | Registrar en `^SYS("MCP",…)` + probar `mcp:call` desde M | bajo — config | **la MVM ve las tools cognitivas** | 1a |
-| **2** | `^TOOLS_AGENTE` con las 17 (capa 2) | bajo — datos | catálogo podado y coherente con P0-1 | 1b |
-| **3** | Traer `%AGENTE.m` al repo OSS (hoy en `.gitignore`) | bajo | el bucle deja de ser invisible | decisión tuya (IPs privadas) |
-| 4 | `^FAMILIA` con identidad + firma | medio | agentes identificables | — |
-| 5 | Contrato de caché LLM | **alto** | habilita replay | diseño nuevo |
-| 6 | Replay + digest | alto | el producto del estudio `15` | paso 5 |
+| **1a** | **HTTP JSON-RPC endpoint** in `pdb` and `thinking` (`poli_server.py` pattern) | **low-medium** — 1 file per server | unblocks everything else | nothing |
+| **1b** | Register in `^SYS("MCP",…)` + test `mcp:call` from M | low — config | **the MVM sees the cognitive tools** | 1a |
+| **2** | `^TOOLS_AGENTE` with the 17 (layer 2) | low — data | pruned catalogue coherent with P0-1 | 1b |
+| **3** | Bring `%AGENTE.m` to the OSS repo (today in `.gitignore`) | low | the loop stops being invisible | your decision (private IPs) |
+| 4 | `^FAMILIA` with identity + signature | medium | identifiable agents | — |
+| 5 | LLM cache contract | **high** | enables replay | new design |
+| 6 | Replay + digest | high | the product of study `15` | step 5 |
 
-**El paso 1a es la llave.** Sin endpoint HTTP no hay `mcp:call`, y sin `mcp:call` la MVM no ve ninguna tool
-cognitiva. Es el único sitio donde esta propuesta puede morir — y se verifica en una tarde, no en un mes.
-
----
-
-## Lo que NO propongo (y por qué)
-
-- **No reimplementar thinking/pdb en M.** Ya existe `mcp:call`. Portar 117 tools a M sería meses de trabajo
-  para tener dos implementaciones que divergen. (Excepción: las 10 de nodo, que ya son nativas y deben seguir.)
-- **No tocar P0-1.** Sigue en pie: 117 → 52 en el prompt de Hermes.
-- **No empezar por el replay.** Es lo más vistoso del estudio `15` y lo más caro. Sin caché LLM no existe, y
-  la caché sin identidad no sirve.
-- **No meter el catálogo MCP entero en `^TOOLS`.** Sería repetir el error de las 117: el valor está en las 17.
+**Step 1a is the key.** Without an HTTP endpoint there is no `mcp:call`, and without `mcp:call` the MVM sees
+no cognitive tool. It is the only place where this proposal can die — and it is verified in an afternoon, not
+in a month.
 
 ---
 
-## Riesgos
+## What I do NOT propose (and why)
 
-| riesgo | probabilidad | mitigación |
+- **Do not reimplement thinking/pdb in M.** `mcp:call` already exists. Porting 117 tools to M would be
+  months of work to end up with two implementations that diverge. (Exception: the 10 node ones, which are
+  already native and must stay.)
+- **Do not touch P0-1.** It stands: 117 → 52 in Hermes's prompt.
+- **Do not start with replay.** It is the flashiest of study `15` and the most expensive. Without an LLM
+  cache it does not exist, and the cache without identity is useless.
+- **Do not put the whole MCP catalogue into `^TOOLS`.** It would repeat the mistake of the 117: the value is
+  in the 17.
+
+---
+
+## Risks
+
+| risk | probability | mitigation |
 |---|---|---|
-| **`mcp:call` es HTTP y los servers son stdio** | **CONFIRMADO** — no es riesgo, es el bloqueante | paso 1a: endpoint HTTP. `poli_server.py` es el precedente |
-| HMAC mal configurado → 401 silencioso | media | `mcp:ping` primero (initialize), como dice el propio comentario |
-| El determinismo no se sostiene con LLM real | alta | es exactamente el motivo del contrato de caché (paso 5) |
-| Dos catálogos divergen (`^TOOLS_AGENTE` vs MCP `agent`) | media | generar ambos de una sola fuente de verdad |
-| `%AGENTE.m` fuera de OSS = el hallazgo no es reproducible por terceros | **alta** | paso 3: publicarlo o documentarlo |
+| **`mcp:call` is HTTP and the servers are stdio** | **CONFIRMED** — not a risk, it is the blocker | step 1a: HTTP endpoint. `poli_server.py` is the precedent |
+| HMAC badly configured → silent 401 | medium | `mcp:ping` first (initialize), as the comment itself says |
+| Determinism does not hold with a real LLM | high | that is exactly the reason for the cache contract (step 5) |
+| Two catalogues diverge (`^TOOLS_AGENTE` vs MCP `agent`) | medium | generate both from a single source of truth |
+| `%AGENTE.m` outside OSS = the finding is not reproducible by third parties | **high** | step 3: publish it or document it |
 
 ---
 
-## Lo que este documento corrige de mi propia propuesta
+## What this document corrects from my own proposal
 
-Dos cosas que dije y no eran verdad, verificadas antes de commitear:
+Two things I said and were not true, verified before committing:
 
-1. **«`^TOOLS` está podado por diseño, refuerza P0-1»** → Falso. Son 10 utilidades de nodo, ninguna cognitiva.
-   No son precedente de nada. *(corregido también en `P0-1-vs-estudio-juego.md`)*
-2. **«El paso 1 es media hora de configuración»** → Falso. `mcp:call` es HTTP y los servers son stdio: hace
-   falta un endpoint HTTP nuevo. Sigue siendo barato, pero **no es configuración.**
+1. **"`^TOOLS` is pruned by design, reinforces P0-1"** → False. They are 10 node utilities, none cognitive.
+   They are not a precedent for anything. *(also corrected in `P0-1-vs-estudio-juego.md`)*
+2. **"Step 1 is half an hour of configuration"** → False. `mcp:call` is HTTP and the servers are stdio: a
+   new HTTP endpoint is needed. Still cheap, but **it is not configuration.**
 
 ---
 
-## La decisión que necesito
+## The decision I need
 
-1. **¿Empezamos por el paso 1a** (endpoint HTTP JSON-RPC mínimo en `pdb`, copiando `poli_server.py`)?
-   Es el que decide si todo esto es real o teórico — y hoy está **sin verificar**.
-2. **¿Nombres en español o los técnicos del MCP?** Recomiendo los técnicos, para que el catálogo sea el mismo en
-   los dos hosts.
-3. **¿`%AGENTE.m` se publica en OSS?** Hoy está en `.gitignore` junto al taller de ISO. Sin él, "la MVM es un
-   host agéntico" no lo puede verificar nadie desde fuera.
+1. **Do we start with step 1a** (minimal HTTP JSON-RPC endpoint in `pdb`, copying `poli_server.py`)?
+   It is the one that decides whether all this is real or theoretical — and today it is **unverified**.
+2. **Spanish names or the technical MCP ones?** I recommend the technical ones, so the catalogue is the
+   same in both hosts.
+3. **Does `%AGENTE.m` get published in OSS?** Today it is in `.gitignore` next to the ISO workshop. Without
+   it, "the MVM is an agentic host" cannot be verified by anyone from outside.
 
-**Nada de este documento está implementado. El paso 1 no requiere escribir código de producto.**
+**None of this document is implemented. Step 1 does not require writing product code.**
