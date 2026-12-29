@@ -1,40 +1,42 @@
-# Cota de epoch — lo que la custodia sola no puede parar
+# Epoch quota — what custody alone cannot stop
 
-> 2026-11-26. Cuarta y última pieza de "semanas" del diseño de reconvergencia.
-> Código: `lumen-nodo/src/cota_epoch.rs` + `epoch::verificar_con_cota`
+> 2026-11-26. Fourth and last "weeks" piece of the reconvergence design.
+> Code: `lumen-nodo/src/cota_epoch.rs` + `epoch::verificar_con_cota`
+
+[Español](COTA-DE-EPOCH_ES.md)
 
 ---
 
-## 1 · El ataque, tal como lo describió Smith
+## 1 · The attack, as Smith described it
 
-> *"Cualquiera con la clave de un dron fabrica `epoch = 2^63`, y como el merge es
-> monótono, ese sello es **estado absorbente irreversible** — no puedes deshacerlo
-> sin violar 'nunca se borra'."*
+> *"Anyone with a drone's key manufactures `epoch = 2^63`, and since the merge is
+> monotonic, that seal is an **irreversible absorbing state** — you cannot undo it
+> without violating 'never delete'."*
 
-## 2 · Por qué la custodia no basta
+## 2 · Why custody is not enough
 
-La cadena de custodia (`epoch.rs`) exige que **cada salto esté firmado**. Impide
-inventar un salto de 3 a 1000 sin firmar los 997 intermedios.
+The chain of custody (`epoch.rs`) demands **each jump be signed**. It prevents
+inventing a jump from 3 to 1000 without signing the 997 intermediate ones.
 
-**Pero un nodo comprometido puede firmarlos todos.** Tiene la clave.
+**But a compromised node can sign them all.** It has the key.
 
-Verificado en test:
+Verified in a test:
 
 ```
 atacante firma 100 saltos validos
 [OK] la custodia los acepta: Valido      ← EL AGUJERO
 ```
 
-**Las firmas son válidas. La custodia no tiene nada que objetar.**
+**The signatures are valid. Custody has nothing to object to.**
 
-## 3 · La cota
+## 3 · The quota
 
-Una segunda comprobación independiente: **¿es creíble este salto total?**
+A second independent check: **is this total jump credible?**
 
-| Ataque | Lo para |
+| Attack | What stops it |
 |---|---|
-| Salto sin firmar | custodia |
-| **1000 saltos firmados por un nodo comprometido** | **la cota** |
+| Unsigned jump | custody |
+| **1000 jumps signed by a compromised node** | **the quota** |
 
 ```
 [OK] la cota lo detecta y NO lo absorbe
@@ -42,16 +44,16 @@ Una segunda comprobación independiente: **¿es creíble este salto total?**
      o un nodo comprometido. NO se absorbe: requiere revision
 ```
 
-## 4 · Cuarentena, no rechazo
+## 4 · Quarantine, not rejection
 
-El veredicto **no es "inválido"**: es **"no se absorbe, requiere revisión"**.
+The verdict **is not "invalid"**: it is **"not absorbed, requires review"**.
 
-Esa distinción importa. Un salto grande puede ser:
-- Un dron reinstalado tras perder la configuración (legítimo)
-- Un nodo comprometido (ataque)
+That distinction matters. A large jump can be:
+- A drone reinstalled after losing its configuration (legitimate)
+- A compromised node (attack)
 
-**No se puede saber cuál.** Así que la rama se aparta y **el nodo sigue operando
-con la buena**:
+**You cannot know which.** So the branch is set aside and **the node keeps operating
+with the good one**:
 
 ```
 [OK] la rama atacante queda apartada
@@ -59,74 +61,73 @@ con la buena**:
 [OK] un operador puede liberarla tras revisar
 ```
 
-## 5 · El texto del motivo dice lo que se sabe, no lo que se supone
+## 5 · The reason text says what is known, not what is assumed
 
 ```
 epoch 0 -> 5000: salto de 5000, cota 1 — puede ser reinstalacion legitima
 o un nodo comprometido. NO se absorbe: requiere revision
 ```
 
-**No dice "ataque".** No se puede saber. Dice las dos posibilidades y deja la
-decisión a quien tiene contexto.
+**It does not say "attack".** It cannot be known. It says both possibilities and
+leaves the decision to whoever has context.
 
-## 6 · Y un detalle que evita un ataque de CPU
+## 6 · And a detail that avoids a CPU attack
 
-**La cota se comprueba ANTES de verificar las firmas.**
+**The quota is checked BEFORE verifying the signatures.**
 
-Si no, un atacante podría mandar un epoch enorme con 10.000 saltos firmados y
-obligar al nodo a verificar 10.000 firmas Ed25519 antes de rechazarlo. En la NAS
-eso son **3,5 ms por firma**: 35 segundos de CPU por mensaje.
+If not, an attacker could send a huge epoch with 10,000 signed jumps and force the
+node to verify 10,000 Ed25519 signatures before rejecting it. On the NAS that is
+**3.5 ms per signature**: 35 seconds of CPU per message.
 
-Comprobar la cota primero cuesta **una resta**. Es la diferencia entre un ataque
-de denegación y nada.
+Checking the quota first costs **one subtraction**. It is the difference between a
+denial-of-service attack and nothing.
 
-## 7 · Es configurable, porque el número depende del despliegue
+## 7 · It is configurable, because the number depends on the deployment
 
-| Despliegue | Cota razonable |
+| Deployment | Reasonable quota |
 |---|---:|
-| Dron que no se toca nunca | **1** (por defecto) |
-| Dron que se reinstala a menudo | 5-10 |
-| Flota con mantenimiento frecuente | 20+ |
+| Drone that is never touched | **1** (default) |
+| Drone that is reinstalled often | 5-10 |
+| Fleet with frequent maintenance | 20+ |
 
 ```
 [OK] cota 1  -> cuarentena (salto de 8)
 [OK] cota 10 -> aceptado (salto de 8)
 ```
 
-## 8 · Lo que esto NO hace
+## 8 · What this does NOT do
 
-**No previene el ataque.** Smith fue explícito:
+**It does not prevent the attack.** Smith was explicit:
 
-> *"Sin consenso, un dron comprometido es dueño del cielo. Lo único honesto es
-> **detectar**, no prevenir."*
+> *"Without consensus, a compromised drone owns the sky. The only honest thing is to
+> **detect**, not prevent."*
 
-Un nodo comprometido **puede** seguir escribiendo hechos válidos con la clave que
-tiene. La cota detecta el **salto de epoch**, que es la vía para hacerse con el
-control del estado. Las demás vías necesitan:
-- **Escrow** (un solo emisor por recurso) — meses
-- **Consenso / BFT** — años
+A compromised node **can** keep writing valid facts with the key it has. The quota
+detects the **epoch jump**, which is the way to take control of the state. The other
+ways need:
+- **Escrow** (a single emitter per resource) — months
+- **Consensus / BFT** — years
 
-## 9 · Estado del diseño
+## 9 · Design state
 
-| Pieza | Estado |
+| Piece | Status |
 |---|---|
-| **Tipado de hechos** | ✅ |
-| **Digest recalculable** | ✅ |
-| **Hecho de conflicto explícito** | ✅ |
-| **Cota de epoch (cuarentena)** | ✅ |
-| Propiedad por recurso (escrow) | ⬜ meses |
+| **Typed facts** | ✅ |
+| **Recalculable digest** | ✅ |
+| **Explicit conflict fact** | ✅ |
+| **Epoch quota (quarantine)** | ✅ |
+| Per-resource ownership (escrow) | ⬜ months |
 
-**Las cuatro piezas de "semanas" están completas. 279 tests verdes.**
+**The four "weeks" pieces are complete. 279 tests green.**
 
-## 10 · Lo que queda para cerrar la reconvergencia
+## 10 · What is left to close reconvergence
 
-Las piezas están, pero **no están cableadas entre sí**:
+The pieces are there, but **they are not wired to each other**:
 
-- **`recibir_hechos` no llama a `verificar_con_cota`.** La función está probada;
-  falta usarla al recibir.
-- **El hub no emite hechos de conflicto automáticamente.** Igual: probado, sin
-  cablear.
-- **La cuarentena no se persiste.** Hoy vive en memoria de un `Cuarentena`; si el
-  nodo reinicia, se olvida — el mismo error que corregimos con los conflictos.
+- **`recibir_hechos` does not call `verificar_con_cota`.** The function is tested; it
+  needs to be used at reception.
+- **The hub does not emit conflict facts automatically.** Same: tested, not wired.
+- **Quarantine is not persisted.** Today it lives in a `Cuarentena`'s memory; if the
+  node restarts, it is forgotten — the same mistake we fixed with conflicts.
 
-**Eso es fontanería, no diseño.** Y es lo siguiente que toca.
+**That is plumbing, not design.** And it is what comes next.

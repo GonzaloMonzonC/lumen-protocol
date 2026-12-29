@@ -11,7 +11,8 @@
 | [CABLEADO-RECONVERGENCIA.md](CABLEADO-RECONVERGENCIA.md) | Cableado — las cuatro piezas ahora se llaman | ES |
 | [CIERRE-RECONVERGENCIA.md](CIERRE-RECONVERGENCIA.md) | Cierre de la reconvergencia — y el bug que apareció al cerrarla | ES |
 | [CONSULTA-zalo-lisa-transporte.md](CONSULTA-zalo-lisa-transporte.md) | Consulta a Zalo y Lisa — formato canónico y transporte entre nodos | ES |
-| [COTA-DE-EPOCH.md](COTA-DE-EPOCH.md) | Cota de epoch — lo que la custodia sola no puede parar | ES |
+| [COTA-DE-EPOCH.md](COTA-DE-EPOCH.md) | Epoch quota — what custody alone cannot stop | EN |
+| [COTA-DE-EPOCH_ES.md](COTA-DE-EPOCH_ES.md) | Cota de epoch — lo que la custodia sola no puede parar | ES |
 | [DDP-BARCO-CODIGO-REAL.md](DDP-BARCO-CODIGO-REAL.md) | Replicación de hechos — perfil de barco en código real | ES |
 | [DDP-CONFIGURABLE-PERFILES.md](DDP-CONFIGURABLE-PERFILES.md) | DDP configurable — perfiles y banco de escenarios | ES |
 | [DDP-EPOCH-CUSTODIA.md](DDP-EPOCH-CUSTODIA.md) | Chain of custody of the epoch | EN |
