@@ -30,7 +30,8 @@
 | [DEVICES-NUEVOS-2026-12.md](DEVICES-NUEVOS-2026-12.md) | New devices (December 2026) | ES |
 | [DEVICES-PLANTILLA.md](DEVICES-PLANTILLA.md) | Template for documenting a device | EN |
 | [DEVICES-PLANTILLA_ES.md](DEVICES-PLANTILLA_ES.md) | Plantilla de documentación de un device | ES |
-| [DIGEST-RECALCULABLE.md](DIGEST-RECALCULABLE.md) | Digest recalculable — detectar que dos réplicas materializaron distinto | ES |
+| [DIGEST-RECALCULABLE.md](DIGEST-RECALCULABLE.md) | Recalculable digest — detecting that two replicas materialised differently | EN |
+| [DIGEST-RECALCULABLE_ES.md](DIGEST-RECALCULABLE_ES.md) | Digest recalculable — detectar que dos réplicas materializaron distinto | ES |
 | [FLOTA-EN-RECEPCION.md](FLOTA-EN-RECEPCION.md) | Fleet verification at the hub reception | EN |
 | [FLOTA-EN-RECEPCION_ES.md](FLOTA-EN-RECEPCION_ES.md) | Verificación de flota en la recepción del hub | ES |
 | [FLOTA-REPLICANDO.md](FLOTA-REPLICANDO.md) | Flota replicando — barcos que escriben y convergen en un hub | ES |

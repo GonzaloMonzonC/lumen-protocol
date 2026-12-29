@@ -1,37 +1,39 @@
-# Digest recalculable — detectar que dos réplicas materializaron distinto
+# Recalculable digest — detecting that two replicas materialised differently
 
-> 2026-11-26. Segunda pieza del diseño de reconvergencia.
-> Código: `lumen-nodo/src/digest.rs`
+> 2026-11-26. Second piece of the reconvergence design.
+> Code: `lumen-nodo/src/digest.rs`
+
+[Español](DIGEST-RECALCULABLE_ES.md)
 
 ---
 
-## 1 · Por qué existe
+## 1 · Why it exists
 
-Smith, en la revisión del diseño:
+Smith, in the design review:
 
-> *"Poder recalcular desde cero y comparar digest entre réplicas. **Si no puedes
-> recalcular, no tienes CRDT, tienes gossip con esperanza.**"*
+> *"Being able to recalculate from scratch and compare the digest between replicas.
+> **If you cannot recalculate, you do not have a CRDT, you have gossip with hope.**"*
 
-El problema: aunque la función de convergencia sea pura, **el código que la
-aplica puede tener un bug**. Un aplicador malo produce divergencia permanente y
-silenciosa — dos nodos con los mismos hechos y estados distintos, sin enterarse.
+The problem: even if the convergence function is pure, **the code that applies it
+can have a bug**. A bad applier produces permanent, silent divergence — two nodes
+with the same facts and different states, without noticing.
 
-Con un digest, se detecta en el acto.
+With a digest, it is detected on the spot.
 
-## 2 · Las tres reglas que lo hacen determinista
+## 2 · The three rules that make it deterministic
 
-1. **Se ordenan los hechos antes de derivar.** Por `(nodo, serie, seq,
-   instance_id)`. El orden de llegada **no puede** cambiar el resultado: en una
-   red los paquetes llegan desordenados.
-2. **Se usa `BTreeMap`, no `HashMap`.** Un `HashMap` recorre en orden distinto en
-   cada ejecución y el digest cambiaría solo.
-3. **El tipo del hecho entra en el digest**, para que un cambio de regla de
-   convergencia se vea.
+1. **The facts are sorted before deriving.** By `(nodo, serie, seq, instance_id)`.
+   The arrival order **cannot** change the result: in a network packets arrive out
+   of order.
+2. **`BTreeMap` is used, not `HashMap`.** A `HashMap` iterates in a different order
+   on each run and the digest would change by itself.
+3. **The fact's type goes into the digest**, so that a change of convergence rule
+   is visible.
 
-**No se usa `ts`** — los relojes de los nodos no están sincronizados. Lo dijo
-Smith: *"el veneno es AHORA"*.
+**`ts` is not used** — node clocks are not synchronised. Smith said it: *"the
+poison is NOW"*.
 
-## 3 · Lo que se comprobó
+## 3 · What was checked
 
 ```
 [OK] mismo conjunto en orden distinto -> MISMO digest
@@ -41,30 +43,30 @@ Smith: *"el veneno es AHORA"*.
 [OK] el digest senala la clave concreta: ["clave-3"]
 ```
 
-Y algo que el test destapó y **conviene tener claro**:
+And something the test uncovered and **which is worth being clear about**:
 
 ```
 [OK] perder un hecho NO vigente NO cambia el estado (correcto)
 ```
 
-**Borrar un hecho intermedio no altera el estado.** Para el estado es correcto:
-solo cuenta el vigente. Pero significa que **el digest no detecta la pérdida de un
-hecho intermedio** — y eso **no es un fallo**: para eso está la cadena de hashes.
+**Deleting an intermediate fact does not alter the state.** For the state it is
+correct: only the current one counts. But it means that **the digest does not
+detect the loss of an intermediate fact** — and that **is not a failure**: that is
+what the hash chain is for.
 
-| Pregunta | Quién la responde |
+| Question | Who answers it |
 |---|---|
-| ¿Falta un hecho intermedio? | **Cadena de hashes** |
-| ¿Dos réplicas calcularon lo mismo? | **Digest** |
-| ¿Está este hecho concreto? | **Merkle** |
+| Is an intermediate fact missing? | **Hash chain** |
+| Did two replicas compute the same? | **Digest** |
+| Is this concrete fact there? | **Merkle** |
 
-**Tres comprobaciones distintas, tres mecanismos distintos.** Confundirlas es
-cómo se acaba con un sistema que dice "todo bien" sin haber comprobado lo que
-importa.
+**Three different checks, three different mechanisms.** Confusing them is how you
+end up with a system that says "all good" without having checked what matters.
 
-## 4 · El diagnóstico dice QUÉ clave falla
+## 4 · The diagnosis says WHICH key fails
 
-No basta con *"divergen"*. Si el diagnóstico no señala la clave, el bug es
-indepurable.
+*"They diverge"* is not enough. If the diagnosis does not point at the key, the bug
+is undebuggable.
 
 ```
 claves distintas: ["clave-3"]
@@ -72,31 +74,31 @@ solo en buena:    []
 solo en mala:     []
 ```
 
-Con eso, un operador sabe exactamente dónde mirar.
+With that, an operator knows exactly where to look.
 
-## 5 · Lo que este digest NO resuelve
+## 5 · What this digest does NOT solve
 
-- **No compara el conjunto de hechos.** Dos nodos tras una partición tienen
-  hechos distintos y **digests distintos**, y eso es correcto: no han fusionado
-  todavía. Distinguir "divergencia por bug" de "divergencia por partición" exige
-  comparar también los hechos, y eso lo hará la reconvergencia.
-- **No resuelve conflictos.** Deriva un estado con una regla simple
-  (último por orden canónico). La regla completa del diseño (epoch, conflicto
-  explícito, cuarentena) se construye encima.
-- **No detecta hechos intermedios perdidos.** Para eso, la cadena.
+- **It does not compare the set of facts.** Two nodes after a partition have
+  different facts and **different digests**, and that is correct: they have not
+  merged yet. Telling "divergence by bug" from "divergence by partition" requires
+  comparing the facts too, and that will be done by reconvergence.
+- **It does not resolve conflicts.** It derives a state with a simple rule (last by
+  canonical order). The full design rule (epoch, explicit conflict, quarantine) is
+  built on top.
+- **It does not detect lost intermediate facts.** For that, the chain.
 
-## 6 · Estado del diseño
+## 6 · Design state
 
-| Pieza | Estado |
+| Piece | Status |
 |---|---|
-| **Tipado de hechos** | ✅ |
-| **Digest recalculable** | ✅ |
-| Hecho de conflicto explícito | ⬜ |
-| Cota de epoch (cuarentena) | ⬜ |
-| Propiedad por recurso (escrow) | ⬜ meses |
+| **Typed facts** | ✅ |
+| **Recalculable digest** | ✅ |
+| Explicit conflict fact | ⬜ |
+| Epoch quota (quarantine) | ⬜ |
+| Per-resource ownership (escrow) | ⬜ months |
 
-**252 tests en `lumen-nodo`, todos verdes.**
+**252 tests in `lumen-nodo`, all green.**
 
-Con tipado y digest, la reconvergencia ya tiene sobre qué apoyarse: sabe **qué
-clase de hecho** es cada uno, y sabe **cómo detectar** que dos nodos calcularon
-distinto. Lo que falta es la fusión en sí.
+With typing and digest, reconvergence already has something to lean on: it knows
+**what class of fact** each one is, and it knows **how to detect** that two nodes
+computed differently. What is missing is the merge itself.
