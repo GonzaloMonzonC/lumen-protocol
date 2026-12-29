@@ -732,22 +732,26 @@ impl LmdbStore {
     }
 
     /// Enumeración cruda (byte-order con saltos) + re-orden canónico. Sin caché.
+    ///
+    /// 29-dic-2026: usa `db.prefix_iter` (UN cursor, avance secuencial) en vez
+    /// de `get_greater_than` en bucle (que re-creaba el cursor y hacia seek
+    /// desde la raíz del B-tree en CADA hijo). Medido: $O 2o nivel sobre
+    /// ^INMJSON(K,N) 707 ms -> ver medicion al commit.
     fn enumerate_children(&self, pfx: &[u8]) -> Result<Vec<Subscript>, String> {
         let rtxn = self.env.read_txn().map_err(|e| map_err("read_txn(cand)", e))?;
         let mut out: Vec<Subscript> = Vec::new();
-        let mut seek = pfx.to_vec();
-
-        loop {
-            let item = self
-                .db
-                .get_greater_than(&rtxn, seek.as_slice())
-                .map_err(|e| map_err("cand(next)", e))?;
+        let mut seen_para: Option<Vec<u8>> = None; // ultimo sub ya anotado (bytes)
+        let mut it = match self.db.prefix_iter(&rtxn, pfx) {
+            Ok(it) => it,
+            Err(e) => return Err(map_err("cand(prefix_iter)", e)),
+        };
+        while let Some(item) = it.next() {
             let (k, _v) = match item {
-                Some(kv) => kv,
-                None => break,
+                Ok(kv) => kv,
+                Err(e) => return Err(map_err("cand(next)", e)),
             };
-            if !k.starts_with(pfx) || k.len() <= pfx.len() {
-                break;
+            if k.len() <= pfx.len() {
+                continue;
             }
             let rest = &k[pfx.len()..];
             if rest[0] == 0xFF {
@@ -761,16 +765,14 @@ impl LmdbStore {
                 Some(v) => v,
                 None => break,
             };
-            out.push(sub);
-            // saltar el subárbol del sub: P + bytes-del-sub + 0xFF (su nodo máx.)
-            let mut jump = pfx.to_vec();
-            jump.extend_from_slice(&rest[..boundary]);
-            jump.push(0xFF);
-            // Garantía de avance ESTRICTO (anti-bucle): si el salto no supera
-            // la clave actual (encoding inesperado → jump = prefijo de k),
-            // seek = k → get_greater_than(k) da la siguiente clave estricta.
-            // Cualquier caso degenerado = avance + dedup final, nunca ∞.
-            seek = if jump.as_slice() > k { jump } else { k.to_vec() };
+            // El iterador es secuencial: los hijos llegan agrupados (el byte-order
+            // mantiene juntos los del mismo primer sub), asi que basta deduplicar
+            // contra el ultimo anotado en vez de saltar el subarbol con un seek.
+            let clave = rest[..boundary].to_vec();
+            if seen_para.as_deref() != Some(clave.as_slice()) {
+                seen_para = Some(clave);
+                out.push(sub);
+            }
         }
         // Orden canónico M + dedup (el byte-order no vale para strings-prefijo)
         out.sort_by(|a, b| a.canonical_cmp(b));
