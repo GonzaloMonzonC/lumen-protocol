@@ -2994,18 +2994,22 @@ pub fn run_slice(&mut self, gas: u64) -> Execution {
             }
             "$J" | "$JUSTIFY" => {
                 let value = self.eval_expr(args.first().map_or("", String::as_str), line)?;
-                let length = self.eval_expr(args.get(1).map_or("0", String::as_str), line)?.as_number() as usize;
-                if args.len() >= 3 {
-                    // With decimal places: $J(number, length, decimal)
-                    let decimal = self.eval_expr(args.get(2).map_or("0", String::as_str), line)?.as_number() as usize;
-                    let num = value.as_number();
-                    let formatted = format!("{:.*}", decimal, num);
-                    Ok(Value::cadena(format!("{:>width$}", formatted, width = length)))
+                // 29-dic-2026: el `format!("{:>width$}", s, width = n)` PANICABA en
+                // rustc 1.95 con n >= 65536 ("Formatting argument out of range":
+                // la std de Rust limita el width a u16; medido: 65535 OK, 65536
+                // panico). Ahora el relleno se hace a mano y con tope: nunca
+                // panica. Un width absurdo (> tope) devuelve el texto tal cual.
+                let length = self.eval_expr(args.get(1).map_or("0", String::as_str), line)?.as_number();
+                let length = if length.is_finite() && length > 0.0 { length as usize } else { 0 };
+                let texto = if args.len() >= 3 {
+                    // Con decimales: $J(numero, ancho, decimal)
+                    let decimal = self.eval_expr(args.get(2).map_or("0", String::as_str), line)?.as_number();
+                    let decimal = if decimal.is_finite() && decimal > 0.0 { (decimal as usize).min(20) } else { 0 };
+                    format!("{:.*}", decimal, value.as_number())
                 } else {
-                    // String/right-justify: $J(value, length)
-                    let string = value.as_string();
-                    Ok(Value::cadena(format!("{:>width$}", string, width = length)))
-                }
+                    value.as_string()
+                };
+                Ok(Value::cadena(pad_izq(&texto, length)))
             }
             "$V" | "$VIEW" => Ok(Value::Number(0.0)),
             // ── LLM Device functions ──────────────────────────
@@ -4053,6 +4057,25 @@ fn partir_local_ref(atom: &str, vars: &BTreeMap<String, Value>) -> Option<(Strin
         .map(|raw| sub_canonico(raw.trim(), vars))
         .collect();
     Some((name.to_string(), subs))
+}
+
+/// Justifica a la derecha rellenando con espacios hasta `width` (estilo $JUSTIFY).
+/// Hecho a mano: `format!("{:>width$}")` paniquea en rustc 1.95 con width >= 65536
+/// ("Formatting argument out of range" — la std de Rust limita el width a u16).
+/// Si el texto ya es mas largo que width se devuelve tal cual (no se trunca).
+/// Tope de seguridad: un width > $J_MAX_WIDTH se ignora (devuelve el texto).
+fn pad_izq(texto: &str, width: usize) -> String {
+    const J_MAX_WIDTH: usize = 1 << 20; // 1 MiB de relleno: de sobra, y no revienta
+    let n = texto.chars().count();
+    if width <= n || width > J_MAX_WIDTH {
+        return texto.to_string();
+    }
+    let mut out = String::with_capacity(texto.len() + (width - n));
+    for _ in 0..(width - n) {
+        out.push(' ');
+    }
+    out.push_str(texto);
+    out
 }
 
 /// Orden canonico de subindices: numeros ascendentes y despues textos.
