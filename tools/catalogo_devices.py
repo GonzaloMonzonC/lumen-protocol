@@ -21,6 +21,8 @@ PAT = re.compile(r'"([a-z]{2,8}:[a-z0-9_:]{2,24})"')
 RUIDO = {
     "ab:cd", "nombre:accion", "ns:subs", "dev:action", "sys:noexiste",
     "name:version", "query:idx", "query:scan", "index:build", "index:stats",
+    # ejemplo del test de ext:nativas (suma.dll) — no es un device del motor
+    "suma:suma", "suma:longitud",
 }
 
 DESCRIPCIONES = {
@@ -30,6 +32,18 @@ DESCRIPCIONES = {
     "llm:probe": "comprueba si un proveedor responde",
     "user:ask": "pide una respuesta a una persona; también cede el turno",
     "rag:query": "busca en el corpus (BM25) y devuelve trozos",
+    "rag:docs": "lista los documentos del corpus (id, trozos, fecha, estado)",
+    "json:set": "modifica un campo de un JSON (por ruta con puntos/indices)",
+    "json:del": "borra un campo de un JSON",
+    "pdb:json": "lee un global y lo devuelve como JSON escapado por Rust",
+    "pdb:jsonv": "lee un global como valor JSON (num/bool) sin escapar",
+    "pdb:jsonarr": "dump de ^NS(i,n) como array JSON",
+    "shell:exec": "ejecuta un binario del sistema (allowlist ^CONFIG(\"shell_allow\")), con timeout en segundos; @stdin manda el arg por stdin",
+    "py:call": "llama a un Python CALIENTE por tarjeta (proceso reutilizado, LUMEN SHM) — $DEVICE(\"py:call\",tarjeta,metodo,query,cuerpo,[timeout])",
+    "py:status": "estado de las tarjetas py:call (procesos vivos)",
+    "ext:call": "llama a una funcion de una libreria nativa C/C++ ($DEVICE(\"ext:call\",\"lib:fun\",args...))",
+    "ext:list": "manifiesto de una libreria nativa (funciones)",
+    "ext:info": "librerias nativas cargadas",
     "rag:search": "búsqueda documental (alias de rag:query)",
     "rag:index:build": "construye el índice invertido del corpus",
     "rag:index:stats": "estado del índice: state, n_index, deriva",

@@ -7,6 +7,66 @@ lives in `git log` and the GitHub Releases.
 ## [sin publicar]
 
 ### Added
+
+- **M-Light — `py:call`: Python CALIENTE por tarjeta sobre LUMEN SHM (cero copia).**
+  Sustituye a `shell:exec` (que arranca Python en CADA llamada → 1,32 s por
+  petición, medido). El proceso Python se reutiliza (anillos SPSC en mmap,
+  32 MB por defecto), watchdog 10 min sin uso, si muere se relanza.
+  Tarjeta: `^CONFIG("py_call") = "inmo=<bin>|<script>|…|<shm MB>"`.
+  Firma: `$DEVICE("py:call", "<tarjeta>", "<metodo>", "<query>", "<cuerpo>", [timeout])`;
+  `$DEVICE("py:status")`.
+- **M-Light — `ext:*`: librerías nativas C/C++ desde M (fases 0-1).**
+  La unidad pública es LA LIBRERÍA: `^CONFIG("ext_<lib>") = <ruta .dll/.so>` y las
+  funciones se resuelven de ella (libloading). Contrato C puro con args y punteros:
+  número→`long`, cadena→`const char*`, lista→`const long*`; dispatch por aridad 0..4.
+  `$DEVICE("ext:call","<lib>:<fun>",args…)`, `ext:list`, `ext:info`.
+  Allowlist `^CONFIG("ext_allow")` (sin ella, deshabilitado). Ver `docs/IDEA-EXTENSIONES-C.md`.
+- **M-Light — `json:set` / `json:del`**: modificar un JSON desde M (lo hace serde:
+  rutas con puntos/índices). Los necesitan los POST de inmo (demanda-estado, cambio-estado).
+- **M-Light — `pdb:json` / `pdb:jsonv` / `pdb:jsonarr`**: leer un global y devolverlo
+  como JSON **escapado por Rust** (en M no hay forma de escapar bien: `$TR` es 1-a-1
+  y un bucle char-a-char agotó la memoria, 61 KB → 65 MB, medido 25-dic).
+  `pdb:json` → `{"ok":true,"ns":…,"valor":"…"}`; `"crudo"` como último arg = sin escapar.
+- **M-Light — `shell:exec` con `@stdin`**: ese argumento va por STDIN en vez de por la
+  línea de comandos (límite ~32 KB en Windows; un lote de 120 externos = 68 KB). 
+  `MAX_SALIDA` 200 KB → 32 MB (cortaba `/boot` a medias).
+- **M-Light — `$ZDATE`, `$ZCONVERT`, `$ZTR`** (funciones MUMPS/InterSystems clásicas que
+  usan las rutinas).
+- **lumen-mvm — `serve --solo-rutas`**: nodo de DATOS (sin gateway): bloquea `/v1/*`,
+  `/mcp`, `/foro`, `/relay`, `/panel`, `/flota` (404) y permite escuchar en LAN sin
+  gateway token (ADR-002 se mantiene para el gateway: el nodo de datos no lo es).
+- **lumen-mvm — CORS en `serve`** (`Access-Control-Allow-*` + preflight OPTIONS),
+  lista `CORS_ORIGENES`.
+- **lumen-mvm — host GEMELO por petición** (`MemoryHost::gemelo()`: clona el store,
+  sin reabrir LMDB) y **id de petición en `^HTTP(<id>,…)` + `$J`**.
+- **lumen-mvm — tope por ruta** 5000 → 60 000 → 180 000 ms (boot 21 s, cruce 10 s,
+  carga de un lote 71 s no cabían).
+
+### Changed
+
+- **M-Light — `Value::String(Arc<String>)`** (era `String`): clone de un Value deja de
+  copiar la cadena. Con el atajo de concatenación `X = X _ resto` (que SACA el Arc del
+  map con `vars.remove`, para que `make_mut` no copie): medido en el asus,
+  **TW4 491 ms → 243 ms** (era 35,6 s antes de los atajos), `estado` 218 ms, `boot` 5,1 s.
+  Ojo: `Arc<str>` (inmutable) lo empeoró a 19,8 s — por eso `Arc<String>`.
+- **M-Light — `$O`: tope de la cache de hijos 32 → 65536** (scan 1,55-2,3× más rápido),
+  `enumerate_children` con **un cursor** (`prefix_iter`) en vez de `get_greater_than` en bucle.
+- **M-Light — `^HTTP` vive SOLO en RAM** (no en LMDB): un cuerpo de respuesta de 33 s → ms.
+- **M-Light — `$JUSTIFY`: tope de widths grandes** (65536, el de la std de Rust — paniqueaba).
+- **M-Light — `$E(s, inicio, fin)` con inicio>fin**: devolvía 1 carácter en vez de vacío.
+- **M-Light — `$$FUNC` local dentro de `D ^RUTINA`**: el rewriting lo dejaba sin el
+  sufijo `^RUTINA` (976ETIQ → 976ETIQ^RUTINA).
+
+### Docs
+
+- `docs/protocol/DEVICES-CATALOGO.md`: regenerado — **114 devices, 0 sin documentar**
+  (antes 92 devices, 45 sin doc). Descripciones añadidas para los devices nuevos.
+- `docs/protocol/DEVICES-NUEVOS-2026-12.md`: firma, salida, errores y uso de los
+  devices de diciembre (json:set/del, pdb:json*, shell:exec, py:call, ext:*, file:*).
+- `docs/IDEA-EXTENSIONES-C.md`: diseño de las extensiones nativas C/C++.
+
+### Fixes
+
 - **M-Light — `gpu:upload` acepta un ARRAY NATIVO de M (`Value::Array`), sin JSON.**
   El cuello del device no era el kernel sino `serde_json` (471 ms a 10⁶ floats).
   Si M pasa un array (no texto), se recorre tal cual y se elimina la
