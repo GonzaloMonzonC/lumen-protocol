@@ -50,6 +50,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [DEVICE-mcp-run.md](protocol/DEVICE-mcp-run.md) | [DEVICE-mcp-run_ES.md](protocol/DEVICE-mcp-run_ES.md) | ✅ Pair |
 | [DDP-SPLIT-BRAIN-DISENO.md](protocol/DDP-SPLIT-BRAIN-DISENO.md) | [DDP-SPLIT-BRAIN-DISENO_ES.md](protocol/DDP-SPLIT-BRAIN-DISENO_ES.md) | ✅ Pair |
 | [DDP-CONFIGURABLE-PERFILES.md](protocol/DDP-CONFIGURABLE-PERFILES.md) | [DDP-CONFIGURABLE-PERFILES_ES.md](protocol/DDP-CONFIGURABLE-PERFILES_ES.md) | ✅ Pair |
+| [DDP-BARCO-CODIGO-REAL.md](protocol/DDP-BARCO-CODIGO-REAL.md) | [DDP-BARCO-CODIGO-REAL_ES.md](protocol/DDP-BARCO-CODIGO-REAL_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

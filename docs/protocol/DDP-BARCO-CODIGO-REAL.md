@@ -1,21 +1,23 @@
-# Replicación de hechos — perfil de barco en código real
+# Fact replication — boat profile in real code
 
-> 2026-11-24. Lleva el prototipo a producción: **firma Ed25519 real, perfil
-> desde fichero, cadena de hashes real.**
-> Código en `implementations/rust/lumen-nodo/src/replicacion.rs`.
+> 2026-11-24. Takes the prototype to production: **real Ed25519 signature, profile from
+> file, real hash chain.**
+> Code in `implementations/rust/lumen-nodo/src/replicacion.rs`.
+
+[Español](DDP-BARCO-CODIGO-REAL_ES.md)
 
 ---
 
-## 1 · Qué se ha construido
+## 1 · What has been built
 
-| Pieza | Antes (prototipo Python) | Ahora (Rust) |
+| Piece | Before (Python prototype) | Now (Rust) |
 |---|---|---|
-| Firma | hash simulado | **Ed25519 real** (`ed25519-dalek`) |
-| Perfil | diccionario Python | **fichero JSON** validado |
-| Cadena | hash propio | **`cadena::hash_muestra`**, el módulo real |
-| Identidad | nombre en texto | **clave pública Ed25519** |
+| Signature | simulated hash | **real Ed25519** (`ed25519-dalek`) |
+| Profile | Python dictionary | **validated JSON file** |
+| Chain | own hash | **`cadena::hash_muestra`**, the real module |
+| Identity | text name | **Ed25519 public key** |
 
-## 2 · El perfil, ahora es un fichero
+## 2 · The profile is now a file
 
 `implementations/rust/lumen-nodo/perfiles/`:
 
@@ -31,19 +33,19 @@
 }
 ```
 
-Cuatro ficheros: `barco.json`, `enjambre.json`, `ledger.json`, `config.json`.
-**Todos cargan y validan** (test `todos_los_perfiles_json_cargan_y_validan`).
+Four files: `barco.json`, `enjambre.json`, `ledger.json`, `config.json`.
+**All load and validate** (test `todos_los_perfiles_json_cargan_y_validan`).
 
-`validar()` rechaza combinaciones incoherentes: ventana sin horas, interés sin
-lista de series, firma por bloque con tamaño 0, etc.
+`validar()` rejects incoherent combinations: window without hours, interest without a
+series list, per-block signature with size 0, etc.
 
-## 3 · Banco de escenarios: barco, con criptografía real
+## 3 · Scenario bench: boat, with real cryptography
 
 ```
 cargo test --release --test banco_barco -- --nocapture
 ```
 
-Resultado sobre **21.600 muestras** (6 h a 1 Hz):
+Result over **21,600 samples** (6 h at 1 Hz):
 
 ```
 [OK] el hub recibe todas las muestras        -> 21600 de 21600
@@ -59,13 +61,13 @@ escritura de 21600 muestras firmadas: 239,0 ms
 firmas Ed25519 reales: 216
 ```
 
-**El número que hace viable el caso de uso: 216 firmas Ed25519 para 21.600
-muestras.** Con firma por hecho serían 21.600 firmas; el barco no puede.
-Con firma por bloque de 100, sí.
+**The number that makes the use case feasible: 216 Ed25519 signatures for 21,600
+samples.** With per-fact signing it would be 21,600 signatures; the boat cannot. With
+per-block signing of 100, it can.
 
-## 4 · Decisiones que se ven ahora en código
+## 4 · Decisions that are now visible in code
 
-### 4.1 El nodo va DENTRO de la identidad del hecho
+### 4.1 The node goes INSIDE the fact identity
 
 ```rust
 pub fn identidad(&self) -> (String, String, u64) {
@@ -73,24 +75,25 @@ pub fn identidad(&self) -> (String, String, u64) {
 }
 ```
 
-Sin el nodo, dos barcos con `seq=0` colisionan y uno se pierde. Fue el fallo
-que apareció al ejecutar el prototipo.
+Without the node, two boats with `seq=0` collide and one is lost. That was the failure
+that appeared when running the prototype.
 
-### 4.2 El contenido firmado usa separador, no concatenación
+### 4.2 The signed content uses a separator, not concatenation
 
 ```rust
 format!("{}\x1f{}\x1f{}...", nodo, serie, seq, ...)
 ```
 
-Con concatenación simple, `("ab","c")` y `("a","bc")` dan los mismos bytes y la
-misma firma. Con `\x1f` no. Hay test: `el_separador_evita_colisiones_de_concatenacion`.
+With simple concatenation, `("ab","c")` and `("a","bc")` give the same bytes and the
+same signature. With `\x1f` they do not. There is a test:
+`el_separador_evita_colisiones_de_concatenacion`.
 
-### 4.3 La compactación no se come el último hecho
+### 4.3 Compaction does not eat the last fact
 
-Regla heredada del prototipo: si se tira el último hecho de una serie, el nodo
-queda sin estado. Verificado en el banco: `seq=21599` sobrevive.
+Rule inherited from the prototype: if the last fact of a series is thrown away, the
+node is left without state. Verified in the bench: `seq=21599` survives.
 
-## 5 · Verificado
+## 5 · Verified
 
 ```
 cargo test                        → 140 tests + los nuevos, todos verdes
@@ -98,7 +101,8 @@ cargo test --test banco_barco     → 3 tests, 8 criterios OK
 cargo test --test perfiles_json   → 4 perfiles cargan y validan
 ```
 
-Tests nuevos en `replicacion.rs`:
+New tests in `replicacion.rs`:
+
 - `los_cuatro_perfiles_son_validos`
 - `un_perfil_incoherente_se_rechaza`
 - `el_perfil_va_y_vuelve_por_json`
@@ -106,29 +110,29 @@ Tests nuevos en `replicacion.rs`:
 - `un_impostor_no_puede_firmar_como_el_barco`
 - `el_separador_evita_colisiones_de_concatenacion`
 
-## 6 · Lo que AÚN falta (siguiente tramo)
+## 6 · What is STILL missing (next stretch)
 
-Sigue sin estar, y no lo disimulo:
+It is still not there, and I do not hide it:
 
-1. **Transporte por `lumen-znet`.** El banco construye la serie en memoria y la
-   "recibe" en el mismo proceso. Falta mandarla por el cable y verificar al
-   llegar. `lumen-znet` ya funciona; lo que falta es el pegamento.
-2. **Persistencia.** Los hechos viven en un `Vec`. Falta escribirlos en la PDB
-   (tabla `_hechos`) para que sobrevivan al reinicio.
-3. **Compactación real sobre disco.** Hoy está probada en memoria.
-4. **Verificación de flota completa.** `verificar_firma` usa la clave del barco;
-   falta el paso de comprobar que esa clave está firmada por la raíz del armador
-   (`identidad::verificar_miembro`, que ya existe).
-5. **Split-brain.** Sin probar.
+1. **Transport over `lumen-znet`.** The bench builds the series in memory and
+   "receives" it in the same process. It needs sending over the wire and verifying on
+   arrival. `lumen-znet` already works; what is missing is the glue.
+2. **Persistence.** The facts live in a `Vec`. They need writing to the PDB (table
+   `_hechos`) so they survive a restart.
+3. **Real compaction on disk.** Today it is tested in memory.
+4. **Full fleet verification.** `verificar_firma` uses the boat's key; the step of
+   checking that key is signed by the shipowner root is missing
+   (`identidad::verificar_miembro`, which already exists).
+5. **Split-brain.** Untested.
 
-## 7 · Orden propuesto
+## 7 · Proposed order
 
-1. Persistir hechos en PDB (tabla `_hechos` con índice `(nodo, serie, seq)`).
-2. Transporte real por `lumen-znet`.
-3. Verificación de flota de punta a punta.
-4. Compactación sobre disco.
+1. Persist facts in PDB (table `_hechos` with index `(nodo, serie, seq)`).
+2. Real transport over `lumen-znet`.
+3. Fleet verification end to end.
+4. Compaction on disk.
 5. Split-brain.
 
-Los puntos 1 y 2 son los que convierten esto en algo usable. El 3 es el que
-hace que valga para el paper: **probar que el dato viene de un barco de mi flota,
-no solo que alguien con una clave lo firmó.**
+Points 1 and 2 are what turn this into something usable. Point 3 is what makes it
+worth it for the paper: **proving that the datum comes from a boat of my fleet, not
+just that someone with a key signed it.**
