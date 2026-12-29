@@ -29,4 +29,13 @@
 | [RAG-MVM-NATIVA.md](RAG-MVM-NATIVA.md) | Native MVM: the M-Light engine on Linux | EN |
 | [ROADMAP_MLIGHT_ES.md](ROADMAP_MLIGHT_ES.md) | ROADMAP_MLIGHT | ES |
 | [ROADMAP_MLIGHT.md](ROADMAP_MLIGHT.md) | ROADMAP_MLIGHT | EN |
+| [DEVICE-GPU-MVM.md](DEVICE-GPU-MVM.md) | DEVICE `gpu:*` — GPU compute from M-Light (Vulkan) | EN |
+| [DEVICE-GPU-MVM_ES.md](DEVICE-GPU-MVM_ES.md) | DEVICE `gpu:*` — cómputo en GPU desde M-Light | ES |
+| [EXTENSIBILIDAD-MVM_ES.md](EXTENSIBILIDAD-MVM_ES.md) | EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1) | ES |
+| [m-light.md](m-light.md) | M-Light (MVM) — the engine that decides | EN |
+| [m-light_ES.md](m-light_ES.md) | M-Light (MVM) — el motor que decide | ES |
+| [que-es-lumen.md](que-es-lumen.md) | What is LUMEN | EN |
+| [que-es-lumen_ES.md](que-es-lumen_ES.md) | Qué es LUMEN | ES |
+| [rag-rendimiento.md](rag-rendimiento.md) | RAG performance — what is measured, with figures | EN |
+| [rag-rendimiento_ES.md](rag-rendimiento_ES.md) | Rendimiento del RAG — lo medido, con cifras | ES |
 | [spec-m-agent.md](spec-m-agent.md) | Spec M-Agent v0.3 — lenguaje M + modelo de ejecución LUMEN | ES |
