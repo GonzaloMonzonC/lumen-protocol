@@ -1,121 +1,122 @@
-# Flota replicando — barcos que escriben y convergen en un hub
+# Fleet replicating — boats that write and converge on a hub
 
-> 2026-11-24. Primer escenario completo del paper: N barcos escriben su bitácora
-> **y la replican por QUIC** a un hub que verifica y guarda.
-> Código: `src/bin/sim_flota.rs` · Orquestador: `experimentos/flota/flota_replicando.py`
+> 2026-11-24. First full scenario of the paper: N boats write their logbook
+> **and replicate it over QUIC** to a hub that verifies and stores.
+> Code: `src/bin/sim_flota.rs` · Orchestrator: `experimentos/flota/flota_replicando.py`
+
+[Español](FLOTA-REPLICANDO_ES.md)
 
 ---
 
-## 1 · Qué se prueba
+## 1 · What is tested
 
-Cada barco es un **proceso real** que:
+Each boat is a **real process** that:
 
-1. Escribe su bitácora en su LMDB, firmada, con el `Escritor` que respeta el perfil (lote 64).
-2. Abre una conexión QUIC+TLS 1.3 al hub, con pin de huella.
-3. Le manda cada hecho como mensaje DDP.
-4. Manda `FIN` para que el hub sepa que ha terminado.
+1. Writes its logbook to its LMDB, signed, with the `Escritor` that respects the
+   profile (batch 64).
+2. Opens a QUIC+TLS 1.3 connection to the hub, with fingerprint pin.
+3. Sends each fact as a DDP message.
+4. Sends `FIN` so the hub knows it is done.
 
-El hub acepta, verifica (cadena, firmas, flota) y guarda en su propio LMDB.
+The hub accepts, verifies (chain, signatures, fleet) and stores in its own LMDB.
 
-## 2 · Resultados medidos
+## 2 · Measured results
 
-| Barcos | Muestras | Esperados | Aceptados | Rechazados | Resultado |
+| Boats | Samples | Expected | Accepted | Rejected | Result |
 |---:|---:|---:|---:|---:|---|
-| 3 | 50 | 150 | **150** | 0 | ✅ converge |
-| 4 | 30 | 120 | **120** | 0 | ✅ converge |
-| 5 | 20 | 100 | **100** | 0 | ✅ converge |
-| 8 | 50 | 400 | **400** | 0 | ✅ converge |
-| **10** | 50 | 500 | **500** | 0 | ✅ **converge** |
-| 20 | 100 | 2000 | 190 | 0 | ❌ hub aceptó solo 2 |
+| 3 | 50 | 150 | **150** | 0 | ✅ converges |
+| 4 | 30 | 120 | **120** | 0 | ✅ converges |
+| 5 | 20 | 100 | **100** | 0 | ✅ converges |
+| 8 | 50 | 400 | **400** | 0 | ✅ converges |
+| **10** | 50 | 500 | **500** | 0 | ✅ **converges** |
+| 20 | 100 | 2000 | 190 | 0 | ❌ hub accepted only 2 |
 
-**Hasta 10 barcos simultáneos, cero pérdidas.** A 20 falla — y no es pérdida de
-datos: es que el hub **no llega a aceptar** las conexiones.
+**Up to 10 simultaneous boats, zero losses.** At 20 it fails — and it is not data
+loss: the hub **does not get to accept** the connections.
 
-## 3 · El límite encontrado, y de qué es
+## 3 · The limit found, and what it belongs to
 
-**No es del protocolo de replicación. Es del servidor de prueba.**
+**It is not the replication protocol's. It is the test server's.**
 
-`QuicEndpoint::accept()` hace `accept_bi()`, que espera a que el cliente **abra
-un stream**. Y atiende **una conexión por llamada**, de forma bloqueante.
+`QuicEndpoint::accept()` does `accept_bi()`, which waits for the client **to open a
+stream**. And it serves **one connection per call**, blocking.
 
-Con 20 barcos a la vez:
+With 20 boats at once:
 
-1. Los barcos tardan ~2 s en escribir su bitácora antes de conectar.
-2. El hub espera en `accept()` por el primero.
-3. Los que llegan mientras el hub está ocupado reciben `ConnectionRefused`.
-4. El reintento del orquestador los reenvía, pero ocupan turno.
-5. A partir de ~15 se encalla: el hub espera conexiones que ya se rindieron.
+1. The boats take ~2 s to write their logbook before connecting.
+2. The hub waits in `accept()` for the first.
+3. Those arriving while the hub is busy get `ConnectionRefused`.
+4. The orchestrator's retry resends them, but they take turns.
+5. From ~15 onwards it stalls: the hub waits for connections that have given up.
 
-**Esto NO invalida la replicación.** Los 10 barcos que sí conectaron mandaron
-todo, sin un rechazo. Lo que falta es un servidor que acepte conexiones **en
-paralelo**, no de una en una.
+**This does NOT invalidate replication.** The 10 boats that did connect sent
+everything, without a rejection. What is missing is a server that accepts
+connections **in parallel**, not one at a time.
 
-## 4 · Los tres bugs que salieron por el camino
+## 4 · The three bugs that came up along the way
 
-Los tres eran míos, en el binario de simulación. Los tres son lecciones que
-valen para el código real:
+All three were mine, in the simulation binary. All three are lessons worth keeping
+for the real code:
 
-### 4.1 `pump()` devuelve `(enviados, recibidos)`
+### 4.1 `pump()` returns `(sent, received)`
 
-No `(leídos, mensajes)`. Confundir el primer valor cortaba la conexión **siempre**,
-porque el hub nunca tiene nada que enviar → 0.
+Not `(read, messages)`. Confusing the first value cut the connection **always**,
+because the hub never has anything to send → 0.
 
 ```
 antes:  recibidos=0   leidos=0
 ahora:  recibidos=50  aceptados=50
 ```
 
-### 4.2 No hay forma de detectar el fin del envío
+### 4.2 There is no way to detect the end of sending
 
-`pump()` devuelve 0 tanto si "no hay datos" como en EOF. El hub no puede saber
-cuándo un barco ha terminado.
+`pump()` returns 0 both on "no data" and on EOF. The hub cannot know when a boat has
+finished.
 
-**Solución: el barco manda `FIN` explícito.** Un mensaje más, y el protocolo
-deja de depender de adivinar.
+**Solution: the boat sends an explicit `FIN`.** One more message, and the protocol
+stops depending on guessing.
 
-### 4.3 El duplicado de un reintento no es pérdida
+### 4.3 A retry's duplicate is not a loss
 
-Un barco que reintenta reenvía sus hechos. El hub los ve como **duplicados**
-(mismo hash), no como aceptados. Comparar "aceptados == esperados" daba falsos
-fallos.
+A boat that retries resends its facts. The hub sees them as **duplicates** (same
+hash), not as accepted. Comparing "accepted == expected" gave false failures.
 
-La comprobación correcta: **aceptados + duplicados == esperados**, y rechazados == 0.
+The correct check: **accepted + duplicates == expected**, and rejected == 0.
 
-## 5 · Lo que esto demuestra
+## 5 · What this shows
 
-**El circuito completo funciona:** un barco escribe firmado, viaja por QUIC con
-TLS, el hub verifica la cadena y la pertenencia, y lo guarda. Sin perder nada.
+**The whole circuit works:** a boat writes signed, travels over QUIC with TLS, the
+hub verifies the chain and the belonging, and stores it. Without losing anything.
 
-**Y aguanta 10 a la vez.** Para el escenario del paper (una flota de barcos
-replicando), eso es un resultado real, no una simulación en memoria.
+**And it holds 10 at a time.** For the paper's scenario (a fleet of boats
+replicating), that is a real result, not an in-memory simulation.
 
-## 6 · Lo que falta para escalar
+## 6 · What is missing to scale
 
-1. **Servidor QUIC que acepte en paralelo.** Hoy `accept()` es secuencial de
-   diseño. Es la pieza que bloquea pasar de 10 barcos.
-2. **Reintento con backoff en el propio nodo**, no en el orquestador.
-3. **El hub debería guardar mientras recibe**, no al final de cada conexión.
-4. **Verificación de flota en la recepción**: hoy el hub verifica cadena y
-   firmas, pero no comprueba el certificado contra la raíz del armador porque
-   los barcos de simulación no llevan certificado.
+1. **QUIC server that accepts in parallel.** Today `accept()` is sequential by
+   design. It is the piece that blocks going beyond 10 boats.
+2. **Retry with backoff in the node itself**, not in the orchestrator.
+3. **The hub should store while receiving**, not at the end of each connection.
+4. **Fleet verification at reception**: today the hub verifies chain and
+   signatures, but does not check the certificate against the shipowner root because
+   the simulation boats carry no certificate.
 
 ---
 
-## 9 · Escala final alcanzada (26-nov-2026)
+## 9 · Final scale reached (2026-11-26)
 
-Tras el servidor QUIC paralelo, la aceptación de certificados y el crecimiento
-automático de LMDB:
+After the parallel QUIC server, the certificate acceptance and the automatic growth
+of LMDB:
 
-| Barcos | Muestras/barco | Hechos | Aceptados | Rechazados |
+| Boats | Samples/boat | Facts | Accepted | Rejected |
 |---:|---:|---:|---:|---:|
-| 20 | 12.000 | 240.000 | **240.000** | 0 |
-| 40 | 6.000 | 240.000 | **240.000** | 0 |
-| **40** | **12.000** | **480.000** | **480.000** | **0** |
+| 20 | 12,000 | 240,000 | **240,000** | 0 |
+| 40 | 6,000 | 240,000 | **240,000** | 0 |
+| **40** | **12,000** | **480,000** | **480,000** | **0** |
 
-**480.000 hechos de 40 barcos a la vez, sin una sola pérdida.**
+**480,000 facts from 40 boats at once, without a single loss.**
 
-Requiere `LUMEN_LMDB_MAPSIZE_MB` de al menos 1024 (o el crecimiento automático,
-que sube el mapa al llenarse). Con 64 MB y sin crecimiento, el hub fallaba al
-guardar y **parecía** una pérdida de red: era `MDB_MAP_FULL`. Ver
+Requires `LUMEN_LMDB_MAPSIZE_MB` of at least 1024 (or automatic growth, which raises
+the map when it fills). With 64 MB and no growth, the hub failed when storing and
+**looked like** a network loss: it was `MDB_MAP_FULL`. See
 [`MAP-FULL-DIAGNOSTICO.md`](../architecture/MAP-FULL-DIAGNOSTICO.md).
-
