@@ -1,101 +1,102 @@
-# Devices nuevos (diciembre 2026)
+# New devices (December 2026)
 
-Devices añadidos al motor entre el 25 y el 29 de diciembre de 2026. Formato según
-`DEVICES-PLANTILLA.md`. El catálogo completo y auto-generado está en
-`DEVICES-CATALOGO.md`.
+Devices added to the engine between 25 and 29 December 2026. Format per
+`DEVICES-PLANTILLA.md`. The full auto-generated catalogue is in `DEVICES-CATALOGO.md`.
 
-## Datos: JSON sin escapar a mano
+[Español](DEVICES-NUEVOS-2026-12_ES.md)
 
-En M no hay forma de escapar JSON bien: `$TR` es 1-a-1 (spec MUMPS) y un bucle
-char-a-char agotó la memoria en pruebas (61 KB → 65 MB). Estos devices hacen el
-escape/modificación en Rust (serde).
+## Data: JSON without escaping by hand
 
-### `json:set` — pone un campo en un JSON
+In M there is no way to escape JSON well: `$TR` is 1-to-1 (MUMPS spec) and a
+char-by-char loop ran out of memory in tests (61 KB → 65 MB). These devices do the
+escape/modification in Rust (serde).
+
+### `json:set` — sets a field in a JSON
 
     W $DEVICE("json:set", JSON, "estado_demanda", "Activa")
 
-| argumento | tipo | qué es |
+| argument | type | what it is |
 |---|---|---|
-| `JSON` | texto | el documento JSON |
-| `ruta` | texto | campo (`"a"`) o ruta con puntos/índices (`"a.b[2]"`) |
-| `valor` | texto | `"true"`/`"false"` → bool · `"null"` → null · número → number · si no → string |
+| `JSON` | text | the JSON document |
+| `ruta` | text | field (`"a"`) or path with dots/indices (`"a.b[2]"`) |
+| `valor` | text | `"true"`/`"false"` → bool · `"null"` → null · number → number · otherwise → string |
 
-**Devuelve** el JSON nuevo. Si el JSON de entrada no parsea o la ruta no existe:
-cadena vacía (**falla en silencio** — comprobar el resultado no vacío).
+**Returns** the new JSON. If the input JSON does not parse or the path does not
+exist: empty string (**fails silently** — check for a non-empty result).
 
-**OJO**: no crea arrays ni claves intermedias; el índice debe existir.
+**NOTE**: it does not create arrays or intermediate keys; the index must exist.
 
-**Dónde se usa**: rutinas `DEMSTSRV`, `CAMBIOEST` (inmo).
+**Where it is used**: routines `DEMSTSRV`, `CAMBIOEST` (inmo).
 
-### `json:del` — quita un campo
+### `json:del` — removes a field
 
     W $DEVICE("json:del", JSON, "campo")
 
-**Devuelve** el JSON sin ese campo (lo deja en `null`). Vacío si falla.
+**Returns** the JSON without that field (it sets it to `null`). Empty if it fails.
 
-## Datos: leer globals como JSON
+## Data: reading globals as JSON
 
-### `pdb:json` — un global como cadena JSON escapada
+### `pdb:json` — a global as an escaped JSON string
 
     W $DEVICE("pdb:json", "NS", "sub1", ["sub2", …])
 
-**Devuelve** `{"ok":true,"ns":"NS","valor":"…"}` donde `valor` es la cadena
-**escapada por Rust** (`\"`, `\\`), lista para meter entre comillas.
-Con hijos y sin valor, concatena los subnodos (`$O`).
-Con `"crudo"` como último argumento devuelve el valor sin escapar.
+**Returns** `{"ok":true,"ns":"NS","valor":"…"}` where `valor` is the string
+**escaped by Rust** (`\"`, `\\`), ready to put between quotes.
+With children and no value, it concatenates the subnodes (`$O`).
+With `"crudo"` as the last argument it returns the value unescaped.
 
-**Dónde se usa**: `RAGSRV` (inmo) para escapar el texto de los trozos.
+**Where it is used**: `RAGSRV` (inmo) to escape the chunk text.
 
 ### `pdb:jsonv` / `pdb:jsonarr`
 
-`pdb:jsonv` — lee un global como valor JSON (número/bool) sin escapar.
-`pdb:jsonarr` — dump de `^NS(i,n)` como array JSON (`{"n":N,"…":[…]}`).
-Usado en `DEMSRV`/`INMSRV`.
+`pdb:jsonv` — reads a global as a JSON value (number/bool) without escaping.
+`pdb:jsonarr` — dump of `^NS(i,n)` as a JSON array (`{"n":N,"…":[…]}`).
+Used in `DEMSRV`/`INMSRV`.
 
-## Sistema: ejecutar binarios
+## System: running binaries
 
-### `shell:exec` — ejecuta un binario del sistema
+### `shell:exec` — runs a system binary
 
     W $DEVICE("shell:exec", "python", "script.py", "arg1")
 
-**Requiere** `^CONFIG("shell_allow")` (lista de binarios permitidos; sin ella
-**deshabilitado** — falla cerrado). El primer argumento puede ir con ruta
-(absoluta en Windows); el `.exe` se ignora al comparar con la allowlist.
-Timeout en **segundos** (1..120).
+**Requires** `^CONFIG("shell_allow")` (list of allowed binaries; without it
+**disabled** — fails closed). The first argument may carry a path
+(absolute on Windows); the `.exe` is ignored when comparing with the allowlist.
+Timeout in **seconds** (1..120).
 
-`@stdin` como argumento: ese argumento se pasa por STDIN en vez de por la línea
-de comandos (límite ~32 KB en Windows; roto = POST vacío). Se usa para cuerpos
-grandes (lotes de 120 externos = 68 KB).
+`@stdin` as an argument: that argument is passed via STDIN instead of the command
+line (limit ~32 KB on Windows; broken = empty POST). Used for large bodies
+(batches of 120 externals = 68 KB).
 
-**Salida**: tope 32 MB (antes 200 KB, cortaba `/boot` a medias).
+**Output**: cap 32 MB (before 200 KB, it cut `/boot` in half).
 
-**Coste medido**: 1,32 s por llamada (arranca Python cada vez) → por eso existe
-`py:call`.
+**Measured cost**: 1.32 s per call (it starts Python every time) → that is why
+`py:call` exists.
 
-### `py:call` — Python caliente por tarjeta (LUMEN SHM)
+### `py:call` — hot Python per card (LUMEN SHM)
 
     W $DEVICE("py:call", "inmo", "carga", query, cuerpo, 115)
 
-| argumento | qué es |
+| argument | what it is |
 |---|---|
-| `tarjeta` | nombre de la tarjeta — configurada en `^CONFIG("py_call")` |
-| `metodo` | modo/ruta a atender |
-| `query` | query de la petición |
-| `cuerpo` | cuerpo (puede ser grande; va por SHM) |
-| `timeout` | opcional, segundos |
+| `tarjeta` | card name — configured in `^CONFIG("py_call")` |
+| `metodo` | mode/path to serve |
+| `query` | request query |
+| `cuerpo` | body (may be large; goes over SHM) |
+| `timeout` | optional, seconds |
 
-**Tarjeta**: `^CONFIG("py_call") = "inmo=<bin>|<script>|…|<shm MB>"`, p. ej.
+**Card**: `^CONFIG("py_call") = "inmo=<bin>|<script>|…|<shm MB>"`, e.g.
 `inmo=C:\…\python.exe|C:\LUMEN\inmo\inmo_puente.py|32`.
 
-**Cómo funciona**: se arranca el proceso Python al primer uso y **se reutiliza**
-(anillos SPSC en mmap, 32 MB por defecto, sin arranque por petición). Watchdog:
-10 min sin uso → se apaga; si muere, se relanza.
+**How it works**: the Python process is started on first use and **reused**
+(SPSC rings in mmap, 32 MB by default, no startup per request). Watchdog:
+10 min without use → it shuts down; if it dies, it is relaunched.
 
-`py:status` — estado de las tarjetas (procesos vivos).
+`py:status` — state of the cards (live processes).
 
-**Dónde se usa**: las 11 rutas inmo (`BOOTSRV`, `CARGASRV`, `CRUCESRV`, …).
+**Where it is used**: the 11 inmo routes (`BOOTSRV`, `CARGASRV`, `CRUCESRV`, …).
 
-## Sistema: extensiones nativas C/C++
+## System: native C/C++ extensions
 
 ### `ext:call` / `ext:list` / `ext:info`
 
@@ -103,17 +104,17 @@ grandes (lotes de 120 externos = 68 KB).
     W $DEVICE("ext:list", "suma")                  → manifiesto (funciones)
     W $DEVICE("ext:info")                          → librerías cargadas
 
-**Registro**: `^CONFIG("ext_<lib>") = <ruta del .dll/.so>`; las funciones se
-resuelven de la librería (no se declaran una a una).
-**Contrato**: C puro — número→`long` (i64), cadena→`const char*`, lista→`const long*`;
-dispatch por aridad 0..4.
-**Seguridad**: allowlist `^CONFIG("ext_allow")` (sin ella, deshabilitado).
+**Registry**: `^CONFIG("ext_<lib>") = <path to the .dll/.so>`; the functions are
+resolved from the library (they are not declared one by one).
+**Contract**: pure C — number→`long` (i64), string→`const char*`, list→`const long*`;
+dispatch by arity 0..4.
+**Security**: allowlist `^CONFIG("ext_allow")` (without it, disabled).
 
-Ver `docs/research/IDEA-EXTENSIONES-C.md`.
+See `docs/research/IDEA-EXTENSIONES-C.md`.
 
-## Ficheros: `file:*`
+## Files: `file:*`
 
 `file:exists`, `file:size`, `file:leer`, `file:leer_json`, `file:escribir`,
-`file:append`, `file:borrar`, `file:listar` — lo que en M clásico era
-OPEN/USE/READ/WRITE/CLOSE. Puente para pasar arrays grandes al device gpu
+`file:append`, `file:borrar`, `file:listar` — what in classic M was
+OPEN/USE/READ/WRITE/CLOSE. Bridge for passing large arrays to the gpu device
 (`file:gpu_upload` / `file:gpu_download`).

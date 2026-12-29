@@ -27,7 +27,8 @@
 | [DDP_LLM_ACCESS.md](DDP_LLM_ACCESS.md) | DDP API — Routines + Data Access for LLMs | EN |
 | [DEVICE-MCP-RUN.md](DEVICE-MCP-RUN.md) | El device `mcp:run` — ejecutar herramientas desde M | ES |
 | [DEVICES-CATALOGO.md](DEVICES-CATALOGO.md) | Catálogo de devices del motor | ES |
-| [DEVICES-NUEVOS-2026-12.md](DEVICES-NUEVOS-2026-12.md) | Devices nuevos (diciembre 2026) | ES |
+| [DEVICES-NUEVOS-2026-12.md](DEVICES-NUEVOS-2026-12.md) | New devices (December 2026) | EN |
+| [DEVICES-NUEVOS-2026-12_ES.md](DEVICES-NUEVOS-2026-12_ES.md) | Devices nuevos (diciembre 2026) | ES |
 | [DEVICES-PLANTILLA.md](DEVICES-PLANTILLA.md) | Template for documenting a device | EN |
 | [DEVICES-PLANTILLA_ES.md](DEVICES-PLANTILLA_ES.md) | Plantilla de documentación de un device | ES |
 | [DIGEST-RECALCULABLE.md](DIGEST-RECALCULABLE.md) | Recalculable digest — detecting that two replicas materialised differently | EN |
