@@ -45,4 +45,5 @@
 | [PROPUESTA-transporte-entre-nodos.md](PROPUESTA-transporte-entre-nodos.md) | Propuesta — transporte entre nodos LUMEN (no HTTP pelado) | ES |
 | [RECONVERGENCIA-DISENO.md](RECONVERGENCIA-DISENO.md) | Reconvergencia del split-brain — diseño | ES |
 | [REVISION-cadena-decisiones.md](REVISION-cadena-decisiones.md) | Revisión de la cadena de decisiones — Poli, Astrid, Smith y Zalo | ES |
-| [TIPADO-DE-HECHOS.md](TIPADO-DE-HECHOS.md) | Tipado de hechos — la pieza que hace real la reconvergencia | ES |
+| [TIPADO-DE-HECHOS.md](TIPADO-DE-HECHOS.md) | Typed facts — the piece that makes reconvergence real | EN |
+| [TIPADO-DE-HECHOS_ES.md](TIPADO-DE-HECHOS_ES.md) | Tipado de hechos — la pieza que hace real la reconvergencia | ES |

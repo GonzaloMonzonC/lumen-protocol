@@ -1,29 +1,31 @@
-# Tipado de hechos — la pieza que hace real la reconvergencia
+# Typed facts — the piece that makes reconvergence real
 
-> 2026-11-26. Primera pieza implementada del diseño de reconvergencia.
-> Código: `lumen-nodo/src/replicacion.rs` (`TipoHecho`), formato **v3**.
+> 2026-11-26. First implemented piece of the reconvergence design.
+> Code: `lumen-nodo/src/replicacion.rs` (`TipoHecho`), format **v3**.
+
+[Español](TIPADO-DE-HECHOS_ES.md)
 
 ---
 
-## 1 · Por qué hace falta
+## 1 · Why it is needed
 
-Poli, en la revisión del diseño:
+Poli, in the design review:
 
-> *"Si tratas todos los hechos como iguales, tendrás hechos huérfanos que nadie
-> sabe si importan. **Sin tipado, la separación es cosmética.**"*
+> *"If you treat all facts as equal, you will have orphan facts that nobody knows
+> whether they matter. **Without typing, the separation is cosmetic.**"*
 
-Todos los hechos pesaban lo mismo: telemetría, una reserva de espacio aéreo y un
-cambio de modo de vuelo se trataban igual. La reconvergencia no puede decidir qué
-hacer con un hecho si no sabe **qué clase de hecho es**.
+All facts weighed the same: telemetry, an airspace reservation and a flight-mode
+change were treated alike. Reconvergence cannot decide what to do with a fact if it
+does not know **what kind of fact it is**.
 
-## 2 · Los cuatro tipos
+## 2 · The four types
 
-| Tipo | Convergencia | Ejemplo |
+| Type | Convergence | Example |
 |---|---|---|
-| **`Idempotente`** | unión simple, el nuevo sustituye | *"la batería está al 47%"* |
-| **`Conmutativo`** | unión, el orden da igual | contadores, horas de vuelo |
-| **`RecursoExclusivo`** | **conflicto explícito** | *"reservo este volumen de aire"* |
-| **`ConRevision`** | **commit + revocación** | *"cambio a modo RTH"* |
+| **`Idempotente`** | simple union, the new one replaces | *"the battery is at 47%"* |
+| **`Conmutativo`** | union, the order does not matter | counters, flight hours |
+| **`RecursoExclusivo`** | **explicit conflict** | *"I reserve this volume of air"* |
+| **`ConRevision`** | **commit + revocation** | *"switch to RTH mode"* |
 
 ```rust
 TipoHecho::Idempotente.converge_solo()       // true
@@ -32,37 +34,37 @@ TipoHecho::RecursoExclusivo.converge_solo()  // false
 TipoHecho::ConRevision.converge_solo()       // false
 ```
 
-**Un recurso exclusivo y una decisión de seguridad no convergen solos.** Si lo
-hicieran, el sistema convergería a un estado **incorrecto** — lo que Smith llamó
-*"una divergencia exitosa"*.
+**An exclusive resource and a security decision do not converge on their own.** If
+they did, the system would converge to an **incorrect** state — what Smith called
+*"a successful divergence"*.
 
-## 3 · La decisión que importa: el tipo va FIRMADO
+## 3 · The decision that matters: the type is SIGNED
 
-**El tipo forma parte del contenido canónico del hecho v3.** Si no fuera así,
-alguien podría convertir un hecho de telemetría en uno de seguridad **sin
-invalidar la firma**, y la regla de convergencia le obedecería.
+**The type is part of the canonical content of the v3 fact.** If it were not, someone
+could turn a telemetry fact into a security one **without invalidating the
+signature**, and the convergence rule would obey it.
 
-Test que lo demuestra:
+The test that shows it:
 
 ```
 [OK] cambiar el tipo de v3 INVALIDA la firma
 ```
 
-Es la pieza de seguridad de todo el diseño. Sin ella, el tipado sería decorativo.
+It is the security piece of the whole design. Without it, typing would be decorative.
 
-## 4 · Por qué versión 3 y no añadir al v2
+## 4 · Why version 3 and not adding to v2
 
-Los hechos v1 y v2 **ya están firmados** sin el campo tipo. Añadirlo al contenido
-firmado del v2 habría invalidado **todos los hechos existentes**.
+The v1 and v2 facts **are already signed** without the type field. Adding it to the
+signed content of v2 would have invalidated **all existing facts**.
 
-| Versión | Instancia | Epoch | Tipo |
+| Version | Instance | Epoch | Type |
 |---|:---:|:---:|:---:|
 | v1 | — | — | — |
 | v2 | ✅ | ✅ | — |
 | **v3** | ✅ | ✅ | ✅ |
 
-**Los v1 y v2 se siguen leyendo y verificando.** No se re-firman (eso destruiría
-la inmutabilidad).
+**v1 and v2 are still read and verified.** They are not re-signed (that would destroy
+immutability).
 
 ```
 [OK] hecho v1 sigue verificando
@@ -70,37 +72,37 @@ la inmutabilidad).
 [OK] v1 y v2 conviven en el mismo store
 ```
 
-## 5 · Formato en disco
+## 5 · On-disk format
 
-Se añade **un campo** al final de la línea:
+**One field** is added at the end of the line:
 
 ```
 v2:   valor|prev_hash|firma|ts|clave|instancia|epoch
 v3:   valor|prev_hash|firma|ts|clave|instancia|epoch|tipo
 ```
 
-`desde_texto` acepta 5, 7 u 8 campos según la versión. **Cero migración.**
+`desde_texto` accepts 5, 7 or 8 fields depending on the version. **Zero migration.**
 
-## 6 · Lo que sigue faltando
+## 6 · What is still missing
 
-El tipado es **una de las cinco piezas** del diseño:
+Typing is **one of the five pieces** of the design:
 
-| Del diseño | Estado |
+| From the design | Status |
 |---|---|
-| **Tipado de hechos** | ✅ **hecho** |
-| Digest recalculable entre réplicas | ⬜ |
-| Hecho de conflicto explícito | ⬜ |
-| Cota de epoch (cuarentena) | ⬜ |
-| Propiedad por recurso (escrow) | ⬜ meses |
+| **Typed facts** | ✅ **done** |
+| Recalculable digest between replicas | ⬜ |
+| Explicit conflict fact | ⬜ |
+| Epoch quota (quarantine) | ⬜ |
+| Per-resource ownership (escrow) | ⬜ months |
 
-**El tipado solo no hace la reconvergencia.** Hace que se *pueda* hacer: sin él,
-el resto no tendría sobre qué decidir.
+**Typing alone does not do reconvergence.** It makes it *possible*: without it, the
+rest would have nothing to decide on.
 
-## 7 · Lo que esto NO cambia
+## 7 · What this does NOT change
 
-- **No hay reconvergencia todavía.** Los tipos se guardan, pero nadie los usa aún
-  para fusionar dos ramas.
-- **No hay escrow.** `RecursoExclusivo` marca que un hecho necesita conflicto
-  explícito, pero el mecanismo de propiedad no está construido.
-- **El split-brain sigue igual de bien:** las dos ramas coexisten y no se
-  descarta nada. El tipado no toca eso.
+- **There is no reconvergence yet.** The types are stored, but nobody uses them yet
+  to merge two branches.
+- **There is no escrow.** `RecursoExclusivo` marks that a fact needs an explicit
+  conflict, but the ownership mechanism is not built.
+- **Split-brain is just as well:** the two branches coexist and nothing is discarded.
+  Typing does not touch that.
