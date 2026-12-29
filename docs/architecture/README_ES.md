@@ -15,7 +15,8 @@
 | [AGENT_USE_CASES_ES.md](AGENT_USE_CASES_ES.md) | Casos de uso A2A: agentes que comparten Namespaces entre nodos | ES |
 | [COGNITIVE_OS_ES.md](COGNITIVE_OS_ES.md) | LUMEN Cognitive OS — Arquitectura Completa | ES |
 | [COGNITIVE_OS.md](COGNITIVE_OS.md) | LUMEN Cognitive OS — Complete Architecture | EN |
-| [DEMO-DE-VOZ.md](DEMO-DE-VOZ.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
+| [DEMO-DE-VOZ.md](DEMO-DE-VOZ.md) | Voice demo — the cognitive loop speaking: voice director, pronunciation dictionary, deterministic report (what is measured) | EN |
+| [DEMO-DE-VOZ_ES.md](DEMO-DE-VOZ_ES.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
 | [EXTENSIBILIDAD-MVM.md](EXTENSIBILIDAD-MVM.md) | EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1) | ES |
 | [M-LIGHT-WASM-JS_ES.md](M-LIGHT-WASM-JS_ES.md) | M-Light en JavaScript/WASM: la API del motor en el navegador (lo que usa lumen-wasm) | ES |
 | [MAP-FULL-DIAGNOSTICO.md](MAP-FULL-DIAGNOSTICO.md) | The "flow control" was not flow control: it was `MDB_MAP_FULL` | EN |

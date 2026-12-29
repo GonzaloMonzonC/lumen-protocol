@@ -1,198 +1,200 @@
-# Demo de voz: el bucle cognitivo hablando
+# Voice demo: the cognitive loop, speaking
 
-> `https://lumen-wasm.cadences.app/demo/voz/` es la implementación de referencia de una
-> idea concreta: **el mismo motor que razona decide qué se dice y por qué camino**, y una
-> capa de voz lo pronuncia con pausas medidas. No es un chatbot con voz encima: la rutina
-> M es la que busca, decide y escribe la respuesta; la voz solo la lee.
+> `https://lumen-wasm.cadences.app/demo/voz/` is the reference implementation of a
+> concrete idea: **the same engine that reasons decides what is said and by which path**,
+> and a voice layer pronounces it with measured pauses. It is not a chatbot with voice
+> bolted on: the M routine is what searches, decides and writes the answer; the voice
+> just reads it.
 >
-> Este documento recoge lo que está **medido** en esa demo (14-dic-2026). Lo que no se ha
-> medido no se afirma.
+> This document collects what is **measured** in that demo (2026-12-14). What has not been
+> measured is not claimed.
 
-## Qué hay en el bucle
+[Español](DEMO-DE-VOZ_ES.md)
+
+## What is in the loop
 
 ```
-pregunta → rutina M (voz.m) → RAG en el navegador (corpus.json → ^RAG)
-        → modelo (frontera del nodo → cadena free) → ^VOZ("out")
-        → director de voz → motor de habla
+question → M routine (voz.m) → RAG in the browser (corpus.json → ^RAG)
+        → model (node frontier → free chain) → ^VOZ("out")
+        → voice director → speech engine
 ```
 
-Tres decisiones que definen el resto:
+Three decisions that define the rest:
 
-1. **Todo el razonamiento vive en la rutina M**, no en JavaScript. El host solo pinta,
-   habla y guarda memoria. Cambiar el comportamiento de la demo es editar `voz.m`.
-2. **La voz no inventa nada**: lee `^VOZ("out")` después de limpiarla (sin citas de trozo,
-   sin unidades raras, sin la firma del nodo).
-3. **Se dice por qué camino se fue** (`^VOZ("via")`): `rag+modelo`, `foco+modelo`,
-   `mapa+modelo`, `regla`, `sin-documentar`, `rag-sin-modelo`. El chip lo enseña.
+1. **All the reasoning lives in the M routine**, not in JavaScript. The host only paints,
+   speaks and stores memory. Changing the demo's behaviour is editing `voz.m`.
+2. **The voice invents nothing**: it reads `^VOZ("out")` after cleaning it (no chunk
+   citations, no odd units, no node signature).
+3. **It says which path it took** (`^VOZ("via")`): `rag+modelo`, `foco+modelo`,
+   `mapa+modelo`, `regla`, `sin-documentar`, `rag-sin-modelo`. The chip shows it.
 
-## El director de voz
+## The voice director
 
-Portado de las ideas de `gen_director_audio.py` (los audiolibros). Lo que se pudo traer:
+Ported from the ideas of `gen_director_audio.py` (the audiobooks). What could be brought over:
 
-| idea del audiolibro | en el navegador |
+| audiobook idea | in the browser |
 |---|---|
-| pausas reales entre segmentos (0,35 s de silencio medido) | temporizadores: 520 ms entre párrafos, 420 ms tras un título, 260 ms entre puntos de lista |
-| prosodia por personaje (narradora −6 %, máquina −4 %) | `rate`/`pitch` por tipo de bloque; la primera frase de cada bloque entra un 5 % más lenta |
-| dos voces (narración y máquina del libro) | las citas `« »` se leen con **otra voz** distinta de la principal |
-| `fix_tts`: números a palabras, siglas expandidas | `paraElOido()` + diccionario de pronunciación |
-| énfasis palabra a palabra (SSML) | **no se puede**: `speechSynthesis` no acepta SSML |
+| real pauses between segments (0.35 s of measured silence) | timers: 520 ms between paragraphs, 420 ms after a title, 260 ms between list points |
+| prosody per character (narrator −6 %, machine −4 %) | `rate`/`pitch` per block type; the first sentence of each block enters 5 % slower |
+| two voices (narration and the book's machine) | `« »` quotes are read with **another voice** than the main one |
+| `fix_tts`: numbers to words, acronyms expanded | `paraElOido()` + pronunciation dictionary |
+| word-by-word emphasis (SSML) | **not possible**: `speechSynthesis` does not accept SSML |
 
-Dentro de un bloque las frases se encolan de golpe (encadenarlas con `onend` mete ~0,2 s
-por frase y se nota); entre bloques sí hay silencio.
+Within a block the sentences are queued at once (chaining them with `onend` adds ~0.2 s
+per sentence and it shows); between blocks there is silence.
 
-## El problema de la rampa (y el truco `eco`)
+## The ramp problem (and the `eco` trick)
 
-En Windows, **cada locución nueva arranca el dispositivo de audio** y una rampa de
-~100-200 ms se come el principio: se pierde media palabra. Medido de oído por Gonzalo,
-no en laboratorio.
+On Windows, **every new utterance starts the audio device** and a ~100-200 ms ramp eats
+the beginning: half a word is lost. Measured by ear by Gonzalo, not in a lab.
 
-Lo que **no** funcionó o no bastó: subir el `max_tokens`, cambiar de voz, encolar de
-golpe, un `…` delante.
+What did **not** work or was not enough: raising `max_tokens`, changing voice, queueing
+at once, a `…` in front.
 
-Lo que **sí** funciona, y es la solución del proyecto: el audio se sintetiza en el
-servidor (Aura-2) y se le mete **400 ms de silencio delante** — la rampa se come el
-silencio. Es lo mismo que hacen los audiolibros, por eso allí no se pierde nada.
+What **does** work, and is the project's solution: the audio is synthesised on the server
+(Aura-2) and **400 ms of silence** is put **in front** — the ramp eats the silence. It is
+the same as the audiobooks do, which is why nothing is lost there.
 
-Como truco cuando se usa la voz del navegador (sin red), existe el modo `eco`: se repite
-el arranque de la frase para que la rampa se coma la **copia**. Palabras cortas enteras
-(«El El digest…»), largas por sus 4 primeras letras.
+As a trick when using the browser voice (no network), there is the `eco` mode: the start
+of the sentence is repeated so the ramp eats the **copy**. Whole short words («El El
+digest…»), long ones by their first 4 letters.
 
-> **Aviso de método:** este defecto **no se reproduce en Chrome headless**. Se montó un
-> banco que cuenta palabras por eventos `boundary` y da 21/21 en todos los modos, con y
-> sin separación. La rampa es de audio/render: el juez es el oído.
+> **Method warning:** this defect **does not reproduce in headless Chrome**. A bench was
+> set up that counts words by `boundary` events and gives 21/21 in all modes, with and
+> without separation. The ramp is audio/render: the judge is the ear.
 
-## Diccionario de pronunciación
+## Pronunciation dictionary
 
-`demo/voz/pronunciacion.json`: cómo se **dice** cada término del corpus. 49 entradas
-curadas. No lo decide un script porque no se puede: `RAG` se dice *rag* (palabra) y `PDB`
-se dice *pe-de-be* (letras), y eso es criterio.
+`demo/voz/pronunciacion.json`: how each term of the corpus is **said**. 49 curated
+entries. A script cannot decide it: `RAG` is said *rag* (a word) and `PDB` is said
+*pe-de-be* (letters), and that is judgement.
 
-`tools/diccionario_voz.py` recorre el corpus y **propone** candidatos con frecuencia y
-contexto (889 términos con ≥2 apariciones, clasificados en SIGLA / CAMEL / DIGITO /
-SEPARADO). Entre ellos salen falsos positivos —`NO`, `GET`, `SET`, `VERIFICADO`, `MB`—
-que es exactamente la razón de que el diccionario sea curado y no automático.
+`tools/diccionario_voz.py` walks the corpus and **proposes** candidates with frequency and
+context (889 terms with ≥2 occurrences, classified as ACRONYM / CAMEL / DIGIT /
+SEPARATED). False positives come out — `NO`, `GET`, `SET`, `VERIFICADO`, `MB` — which is
+exactly why the dictionary is curated and not automatic.
 
-Reglas de la casa:
+House rules:
 
-- siglas pronunciables como palabra → se dejan en palabra (`RAG`, `NAS`, `QUIC`, `MUMPS`);
-- siglas que no → se deletrean (`PDB`, `MVM`, `LLM`, `MCP`, `DDP`, `WASM`);
-- nombres propios, a la española (`Neferu` → *Neferú*, `Vallmoll` → *Vallmol*).
+- acronyms pronounceable as a word → left as a word (`RAG`, `NAS`, `QUIC`, `MUMPS`);
+- acronyms that are not → spelled out (`PDB`, `MVM`, `LLM`, `MCP`, `DDP`, `WASM`);
+- proper names, Spanish-style (`Neferu` → *Neferú*, `Vallmoll` → *Vallmol*).
 
-El reemplazo es **por token** y solo afecta a lo que va a la voz: en pantalla se respeta
-el original. Se aplica igual al motor del navegador y al mp3.
+The replacement is **per token** and only affects what goes to the voice: on screen the
+original is respected. It is applied the same to the browser engine and to the mp3.
 
-Correcciones hechas de oído (no por gusto): `JSON` → *yeison*, `SQL` → *ese ku ele*,
+Corrections made by ear (not by taste): `JSON` → *yeison*, `SQL` → *ese ku ele*,
 `WASM` → *uve doble a ese eme*.
 
-## Unidades y texto para el oído
+## Units and text for the ear
 
-Lo que se escribe y lo que se dice **no son lo mismo**:
+What is written and what is said **are not the same**:
 
-| se escribe | se dice |
+| written | said |
 |---|---|
 | `5254 ms` | 5254 milisegundos |
 | `4 MB` · `2 GB` · `500 kg` · `3 km` | 4 megas · 2 gigas · 500 kilos · 3 kilómetros |
 | `30 €` · `40 %` | 30 euros · 40 por ciento |
-| `2.5` | 2,5 (se dice *coma*) |
+| `2.5` | 2,5 (said *coma*) |
 | `etc.` · `p. ej.` · `nº 3` · `A vs B` | etcétera · por ejemplo · número 3 · frente a |
 
-Y se quitan para el oído (no para la pantalla): `()`, `[]`, comillas angulares y URLs.
-El sintetizador se queda **muy pausado** en `(` y en `»`.
+And they are removed for the ear (not for the screen): `()`, `[]`, angle quotes and URLs.
+The synthesiser **lingers** on `(` and `»`.
 
-## La firma del nodo
+## The node signature
 
-El nodo añade al final del texto:
+The node adds at the end of the text:
 
 ```
 — modelo: deepseek-flash · 5254 ms (llamada 1003 ms · pacing 0 ms · PDB 795 ms)
 ```
 
-Es un dato del nodo, no de la respuesta: `sinFirma()` la corta antes de pintar, de hablar
-y de registrar. **Cuidado**: esa firma acaba en `)`, y un detector de frases cortadas que
-mire solo el último carácter concluirá que la respuesta está completa. Le pasó a esta
-demo: las respuestas se quedaban a media palabra y el sistema no lo notaba.
+It is a node datum, not the answer's: `sinFirma()` cuts it before painting, speaking and
+recording. **Careful**: that signature ends in `)`, and a cut-sentence detector that looks
+only at the last character will conclude the answer is complete. It happened to this demo:
+answers stayed half a word short and the system did not notice.
 
-## Respuestas cortadas
+## Cut answers
 
-El tope de tokens manda (400/800/700 según longitud) y una respuesta larga se corta a
-media frase. La demo lo **detecta** (no acaba en `. ! ? … » " ) ]`, ya sin la firma) y
-pide al modelo que **continúe desde el corte**, con el mismo motor que respondió, hasta
-dos veces. Al empalmar se quita el solape (trozo repetido o la palabra duplicada:
-«bien el» + «el pragmatismo» → «bien el pragmatismo»). El chip dice `continuada ×N`.
+The token cap rules (400/800/700 by length) and a long answer is cut mid-sentence. The
+demo **detects** it (does not end in `. ! ? … » " ) ]`, already without the signature) and
+asks the model to **continue from the cut**, with the same engine that answered, up to
+twice. On splicing, the overlap is removed (repeated chunk or duplicated word: «bien el»
++ «el pragmatismo» → «bien el pragmatismo»). The chip says `continuada ×N`.
 
-## El informe (determinista)
+## The report (deterministic)
 
-Cada turno se registra (`lw_voz_log`, 50 turnos) con: pregunta, respuesta íntegra, vía,
-tono, modelo, latencia total y del modelo, llamadas, error, html, voz y locuciones, y los
-trozos citados con su % respecto al mejor de **ese** turno.
+Each turn is recorded (`lw_voz_log`, 50 turns) with: question, whole answer, path, tone,
+model, total and model latency, calls, error, html, voice and utterances, and the cited
+chunks with their % relative to the best of **that** turn.
 
-`/demo/voz/informe.html` lo convierte en un **acta** con tres niveles —resumen, medio,
-extenso— imprimible y descargable en Markdown. **Ningún modelo redacta el informe**: si
-un dato no está en el registro, no se dice.
+`/demo/voz/informe.html` turns it into an **act** with three levels — summary, medium,
+extensive — printable and downloadable as Markdown. **No model writes the report**: if a
+datum is not in the record, it is not said.
 
-### La síntesis narrativa (rutina MVM, opcional)
+### Narrative synthesis (MVM routine, optional)
 
-El resultado sigue siendo determinista; encima hay un botón **«redactar síntesis»** que
-es lo único que llama a un modelo, y **solo al pulsarlo** (al cargar, cero peticiones).
+The result remains deterministic; on top there is a **«redactar síntesis»** button which
+is the only thing that calls a model, and **only when pressed** (on load, zero requests).
 
-- La página calcula los agregados (turnos, vías, documentos citados, incidencias,
-  latencia) y los pasa en `^INF("datos")`.
-- La rutina **`informe.m`** (nombre `INF`) corre en el MVM (wasm), arma el prompt y lo
-  pide por `$DEVICE("llm:call",…)`; deja `^INF("sintesis")` y `^INF("via")`.
-- El prompt prohíbe inventar cifras, documentos o citas: «si algún dato no está en la
-  lista, no lo menciones ni lo estimes».
-- El JS **solo pinta** lo que devuelve la rutina, con la nota de que es del modelo. Si
-  no responde, lo dice y el acta determinista sigue valiendo.
-- Va en sesión propia (`X-Lumen-Session: informe-<ts>`) para que el historial de la
-  demo no se cuele en el acta. El worker reenvía esa cabecera y admite el preflight.
-- Medido: `_t_sintesis` 11/11 (cero llamadas al cargar, datos = registro, una llamada al
-  pulsar, el texto cita el documento citado) y `_t_informe` 20/20.
+- The page computes the aggregates (turns, paths, cited documents, incidents, latency) and
+  passes them in `^INF("datos")`.
+- The routine **`informe.m`** (name `INF`) runs in the MVM (wasm), builds the prompt and
+  asks for it by `$DEVICE("llm:call",…)`; it leaves `^INF("sintesis")` and `^INF("via")`.
+- The prompt forbids inventing figures, documents or quotes: «if some datum is not in the
+  list, do not mention it or estimate it».
+- The JS **only paints** what the routine returns, with the note that it is from the
+  model. If it does not answer, it says so and the deterministic act still stands.
+- It goes in its own session (`X-Lumen-Session: informe-<ts>`) so the demo's history does
+  not slip into the act. The worker forwards that header and allows the preflight.
+- Measured: `_t_sintesis` 11/11 (zero calls on load, data = record, one call when pressed,
+  the text cites the cited document) and `_t_informe` 20/20.
 
-Y un fallo que salió al medirlo: `esDocumentada()` usaba `/rag|document/i` y contaba
-`sin-documentar` como documentado —el «% con documentación» salía al 100 %—; ahora
-excluye «sin-documentar» y cuenta `rag`/`foco`/`mapa`.
+And a failure that came out when measuring it: `esDocumentada()` used `/rag|document/i`
+and counted `sin-documentar` as documented — the «% with documentation» came out at
+100 %; now it excludes «sin-documentar» and counts `rag`/`foco`/`mapa`.
 
-## El núcleo (`demo/voz/core/`)
+## The core (`demo/voz/core/`)
 
-La lógica de la demo está extraída en `lumen-wasm/demo/voz/core/`: ES modules sin DOM con
-dependencias inyectadas (`almacen`, `memoria`, `cadena`, `motor`, `voz`, `sesion`, y la
-fachada `crearNucleo`). `index.html` solo hace de interfaz (pintar, modal, asistente,
-perfiles) y baja de ~2.394 a ~1.345 líneas. Cada módulo acepta un almacén y un `fetch`
-de mentira, así que el núcleo corre también en Node: `corpus/_t_nucleo.mjs` lo prueba sin
-navegador (23/23). El informe usa la misma forma: determinismo y datos en el JS, y la
-rutina M (`informe.m`) corre en el MVM.
+The demo's logic is extracted in `lumen-wasm/demo/voz/core/`: ES modules without DOM with
+injected dependencies (`almacen`, `memoria`, `cadena`, `motor`, `voz`, `sesion`, and the
+`crearNucleo` facade). `index.html` only acts as interface (painting, modal, assistant,
+profiles) and drops from ~2,394 to ~1,345 lines. Each module accepts a fake store and
+`fetch`, so the core also runs in Node: `corpus/_t_nucleo.mjs` tests it without a browser
+(23/23). The report uses the same shape: determinism and data in the JS, and the M routine
+(`informe.m`) runs in the MVM.
 
-## Perfiles: la rutina es el perfil
+## Profiles: the routine is the profile
 
-La demo trae **ocho rutinas de fábrica** en `demo/voz/rutinas/` y un desplegable
-con dos grupos: **De fábrica** (esos ocho) y **Tuyos** (los que guardes en
-`localStorage`). Elegir uno carga su `.m` en el editor, se compila y se prueba en
-seco antes de usarlo. Los de fábrica no se borran; se editan y se restauran.
+The demo brings **seven factory routines** in `demo/voz/rutinas/` and a dropdown with two
+groups: **De fábrica** (those seven) and **Tuyos** (the ones you save in `localStorage`).
+Choosing one loads its `.m` into the editor, compiles it and tests it dry before using it.
+The factory ones are not deleted; they are edited and restored.
+[Updated 2026-12-29: the profiles are made-up people with names.]
 
-| id | quién es | qué cambia respecto a la de fábrica |
+| id | who it is | what changes respect to the factory one |
 |---|---|---|
-| `explica` | neutro | la original: qué es, cómo funciona, para qué sirve |
-| `cto` | Marta, CTO | orden de decisión (¿sirve?, ¿riesgo?, ¿cómo?); **pregunta** |
-| `operaciones` | Paco, planta industrial | turnos, caídas, pide el número concreto |
-| `dev-top` | Iván, ingeniero senior | el cómo, el límite y el fallo conocido |
-| `negocio` | Jorge, comercial | casos y cifras; si no hay, lo dice claro |
-| `curioso` | Diego, 15 años | **traduce toda sigla**; analogías, frases cortas |
-| `periodista` | Laura | titular de dos frases + quién está detrás |
-| `competidor` | busca el punto débil | «si no hay nada en contra, lo digo» |
+| `explica` | neutral | the original: what it is, how it works, what it is for |
+| `vera` | Vera Lloret, purchasing auditor | 2nd critical round: reviews its answer against the chunks and removes the unsupported |
+| `aurelio` | Aurelio Samper, architect at 20 years | demands file, function or figure with its source in brackets |
+| `candela` | Candela Ríos, technology journalist | headline in 2 sentences + literal quote with date |
+| `damian` | Damián Puga, workshop foreman | talks shop: does not leave any acronym untranslated |
+| `rita` | Rita Sandoval, CTO of a rival startup | 2nd search with failure lenses: says what plays against |
+| `nacho` | Nacho Beltrán, chief engineer of a ship | paints a form (`user:ask form:`) and answers for that case |
 
-**Un perfil no es un parámetro: es un fichero M.** El host no sabe de perfiles; coge
-`rutinas/<id>.m` y lo pone en el editor. Cada rutina decide cuántas veces llama al
-modelo, si devuelve HTML, o si pregunta al usuario. `rutinas/index.json` es solo el
-índice del desplegable (`id`, `nombre`, `desc`).
+**A profile is not a parameter: it is an M file.** The host knows nothing about profiles; it
+takes `rutinas/<id>.m` and puts it in the editor. Each routine decides how many times it
+calls the model, whether it returns HTML, or whether it asks the user.
+`rutinas/index.json` is only the dropdown's index (`id`, `nombre`, `desc`).
 
-El harness (`corpus/_t_rutinas.mjs`, 21 checks) exige a todas: compilan, escriben
-`^VOZ("out")` y `^VOZ("via")`, y no inventan. Lo demás —persona, tono, reglas— es
-libre. Ocho rutinas = ocho ficheros; ninguna línea de JS cambia entre ellos.
+The harness (`corpus/_t_rutinas.mjs`, 21 checks) demands of all of them: they compile,
+they write `^VOZ("out")` and `^VOZ("via")`, and they invent nothing. The rest —persona,
+tone, rules— is free. Seven routines = seven files; not a line of JS changes between them.
 
-### Preguntar al usuario (`user:ask`) — y la trampa de `""=0`
+### Asking the user (`user:ask`) — and the `""=0` trap
 
-`$DEVICE("user:ask", "pregunta")` abre un **modal** y espera: el motor cede, la
-página pregunta, tú respondes, y la rutina sigue con el texto en la variable.
+`$DEVICE("user:ask", "pregunta")` opens a **modal** and waits: the engine yields, the page
+asks, you answer, and the routine carries on with the text in the variable.
 
 ```m
  I NF=0 D
@@ -200,26 +202,24 @@ página pregunta, tú respondes, y la rutina sigue con el texto en la variable.
  . I ASK1'="" S Q=Q_" (contexto del CTO: "_ASK1_")"
 ```
 
-Funciona en wasm por **dos** caminos: `m_execute_async(…, llm_cb, user_cb)` (el
-bucle está en Rust y llama a `user_cb(id, pregunta)`, que es lo que usa la demo de
-voz), o el loop manual `m_execute_resume` + `m_user_pending()` + `m_user_inject`
-(el patrón de ECOS `/play`, `askUserModal`, que da control total sobre el modal).
+It works in wasm by **two** paths: `m_execute_async(…, llm_cb, user_cb)` (the loop is in
+Rust and calls `user_cb(id, pregunta)`, which is what the voice demo uses), or the manual
+loop `m_execute_resume` + `m_user_pending()` + `m_user_inject` (the ECOS `/play` pattern,
+`askUserModal`, which gives total control over the modal).
 
-**La trampa, medida:** la guarda no puede ser `I ASK1=0`. En M-Light `""=0` es
-**falso** (no es MUMPS clásico), así que con la variable vacía el `IF` nunca entra
-y el modal no se abre — en silencio. Vale `I ASK1=""`, `I ASK1'=""` o `I +ASK1=0`.
-Con `I ASK1=0` el banco salía verde en el `out` y el `user:ask` no llegaba a
-llamarse: solo un banco que cuente **cuántas preguntas** lo caza.
+**The trap, measured:** the guard cannot be `I ASK1=0`. In M-Light `""=0` is **false**
+(not classic MUMPS), so with the variable empty the `IF` never enters and the modal does
+not open — silently. `I ASK1=""`, `I ASK1'=""` or `I +ASK1=0` work. With `I ASK1=0` the
+bench came out green in the `out` and `user:ask` was never called: only a bench that
+counts **how many questions** catches it.
 
-Y tras la cesión se **re-ejecuta el prólogo** de la rutina: lo que tenga que
-sobrevivir a un `user:ask` o a un `llm:call` va en `^VOZ(...)`, no en una
-`NEW` local.
+And after the yield the routine's **prologue is re-executed**: what has to survive a
+`user:ask` or an `llm:call` goes in `^VOZ(...)`, not in a local `NEW`.
 
-### Formularios: `user:ask` con varias preguntas y widgets
+### Forms: `user:ask` with several questions and widgets
 
-Si el texto del `user:ask` empieza por `form:` y a continuación va un JSON, la
-página abre un **formulario** (no la pregunta de una línea) y devuelve **los
-campos en JSON**:
+If the `user:ask` text starts with `form:` followed by a JSON, the page opens a **form**
+(not the one-line question) and returns **the fields in JSON**:
 
 ```m
  S ESQ="form:{""title"":""antes de responder"",""fields"":[{""id"":""tam"",""label"":""¿Tamaño?"",""type"":""select"",""options"":[""1-10"",""11-50"",""51-200"",""+200""]},{""id"":""presu"",""label"":""Presupuesto"",""type"":""range"",""min"":0,""max"":5000,""default"":500}]}"
@@ -227,53 +227,53 @@ campos en JSON**:
  ; R = {"tam":"11-50","presu":500}  -> se mete en el prompt tal cual
 ```
 
-El esquema admite `title`, `sub` y `fields[]` con `id`, `label`, `type`,
-`options`, `default`, `placeholder`, `required`, `pattern`, `min`, `max`, `step`.
-Tipos: `text`, `textarea`, `select`, `radio`, `checkbox`, `range` (con valor
-visible). `required` vacío o `pattern` que no casa bloquean el envío y marcan el
-campo. «Saltar» devuelve los valores por defecto (siempre hay respuesta, nunca
-cuelga). Lo resuelve `demo/voz/form-modal.js` (7 checks en `corpus/_t_form.mjs`).
+The schema accepts `title`, `sub` and `fields[]` with `id`, `label`, `type`, `options`,
+`default`, `placeholder`, `required`, `pattern`, `min`, `max`, `step`. Types: `text`,
+`textarea`, `select`, `radio`, `checkbox`, `range` (with visible value). `required` empty
+or `pattern` that does not match block sending and mark the field. «Saltar» returns the
+defaults (there is always an answer, it never hangs). It is resolved by
+`demo/voz/form-modal.js` (7 checks in `corpus/_t_form.mjs`).
 
-El CTO lo usa en su primera vuelta: una sola llamada al device pide tamaño,
-dónde y presupuesto. El texto libre (sin `form:`) sigue siendo el modal de antes.
+The CTO uses it in its first round: a single device call asks size, where and budget. Free
+text (without `form:`) is still the modal from before.
 
-### Los datos del que pregunta se guardan: no se re-preguntan
+### The asker's data is stored: it is not asked again
 
-Un perfil no le pregunta a nadie «¿cuánto factura tu empresa?» para hablar de
-documentación. El CTO pregunta **solo lo que aún no sabe**, y lo que responde el
-usuario se queda en las **notas** (`^VOZ("nota",1..nNotas)`, que el host guarda
-cuando la rutina escribe `^VOZ("notaNueva")` y re-inyecta en cada turno):
+A profile does not ask anyone «how much does your company bill?» to talk about
+documentation. The CTO asks **only what it does not yet know**, and what the user answers
+stays in the **notes** (`^VOZ("nota",1..nNotas)`, which the host stores when the routine
+writes `^VOZ("notaNueva")` and re-injects on each turn):
 
 ```
 nota:  cto|tam=+200|donde=cpd|presu=2000
 ```
 
-- Si las tres claves están en alguna nota `cto|…`, **no abre el formulario**:
-  las mete en el prompt como «datos ya sabidos».
-- Si falta alguna, pregunta (y con la respuesta guarda la nota `cto|…`).
-- Si el usuario dice «cambia mi tamaño», «otra vez lo del presupuesto» o
-  «vuelve a preguntar» (`REASK`), sí pregunta.
-- Si hay datos sabidos, la rutina los añade al prompt (`datos ya sabidos: …`)
-  para que la respuesta use el contexto sin volver a pedirlo.
+- If the three keys are in some note `cto|…`, it **does not open the form**: it puts them
+  in the prompt as «datos ya sabidos».
+- If any is missing, it asks (and with the answer it stores the note `cto|…`).
+- If the user says «cambia mi tamaño», «otra vez lo del presupuesto» or «vuelve a
+  preguntar» (`REASK`), then it does ask.
+- If there are known data, the routine adds them to the prompt (`datos ya sabidos: …`) so
+  the answer uses the context without asking again.
 
-Banco: `_t_rutinas.mjs` — 1ª vez pregunta, con notas no pregunta, con «cambia mi
-tamaño» sí (25/25). Las rutinas siguen siendo **ficheros sueltos** en
-`demo/voz/rutinas/*.m` que el host baja del servidor (`rutinas/index.json`); el
-perfil es el fichero, no un parámetro.
+Bench: `_t_rutinas.mjs` — 1st time it asks, with notes it does not ask, with «cambia mi
+tamaño» it does (25/25). The routines are still **loose files** in `demo/voz/rutinas/*.m`
+that the host downloads from the server (`rutinas/index.json`); the profile is the file,
+not a parameter.
 
-### «¿Qué te parece LUMEN?» — las preguntas de opinión no van al RAG
+### «¿Qué te parece LUMEN?» — opinion questions do not go to the RAG
 
-Síntoma: preguntas «qué te parece LUMEN» y el perfil contesta «fase 1 a medias,
-no hay fase 2, si se pierde el corpus…» o «el wasm está 37 commits por detrás»,
-crítico y exagerado con cualquier perfil.
+Symptom: questions «qué te parece LUMEN» and the profile answers «fase 1 a medias, no hay
+fase 2, si se pierde el corpus…» or «el wasm está 37 commits por detrás», critical and
+exaggerated with any profile.
 
-Causa: la búsqueda trae **avisos técnicos con fecha** — `research/ddp-escenarios-estudio`
-(«Estudio previo… 2026-11-24: hoy solo existe la mitad de la fase 1») y
-`adr/ADR-009` («el .wasm publicado está viejo… 37 commits») — y el modelo los lee
-como **estado de hoy**. No es un fallo del perfil: es la búsqueda (la pregunta es
-de opinión, no de documentación).
+Cause: the search brings **technical notes with dates** —
+`research/ddp-escenarios-estudio` («Estudio previo… 2026-11-24: hoy solo existe la mitad
+de la fase 1») and `adr/ADR-009` («el .wasm publicado está viejo… 37 commits») — and the
+model reads them as **today's state**. It is not a profile failure: it is the search (the
+question is opinion, not documentation).
 
-Arreglo en la rutina, antes del `rag:query`:
+Fix in the routine, before `rag:query`:
 
 ```m
  S QM=$TR(Q,"abcdefghijklmnopqrstuvwxyz","ABCDEFGHIJKLMNOPQRSTUVWXYZ")
@@ -284,88 +284,91 @@ Arreglo en la rutina, antes del `rag:query`:
  I 'OPIN S R=$DEVICE("rag:query",Q,,4,,0)
 ```
 
-- `via` pasa a `opinion` (chip en la página: «opinión · sin buscar en la
-  documentación»), `ctx` vacío, no se avisa de «no está documentado».
-- **Sigue buscando** en preguntas normales: el banco lo comprueba (`ctx > 200`).
-- Y una regla extra en el prompt de los trozos: un estudio/ADR/etc. habla de su
-  fecha, no de hoy; no generalizarlo a todo LUMEN.
+- `via` becomes `opinion` (chip on the page: «opinión · sin buscar en la documentación»),
+  `ctx` empty, no «no está documentado» warning.
+- It **keeps searching** on normal questions: the bench checks it (`ctx > 200`).
+- And an extra rule in the chunks prompt: a study/ADR/etc. speaks of its date, not of
+  today; do not generalise it to all of LUMEN.
 
-Banco: `_t_rutinas.mjs` — `opinion: via=opinion y sin trozos` +
-`pregunta normal: sigue buscando` (25/25).
+Bench: `_t_rutinas.mjs` — `opinion: via=opinion y sin trozos` + `pregunta normal: sigue
+buscando` (25/25).
 
-**Las sugerencias del modal** («secciones del documento» + preguntas del modelo)
-llaman a la frontera y pueden tardar ~20 s: mientras tanto el hint lo dice y el
-botón no se bloquea (pone «otra vez»). Si la frontera falla, caen a las secciones
-del documento sin error visible.
+**The modal's suggestions** («secciones del documento» + questions from the model) call the
+frontier and can take ~20 s: meanwhile the hint says so and the button is not blocked (it
+says «otra vez»). If the frontier fails, they fall back to the document's sections with no
+visible error.
 
-## Límites conocidos
 
-- **Latencia**: 6-14 s por respuesta en la cadena free; el primer turno tras cargar ha
-  llegado a 30 s (arranque del wasm + corpus). Con la **frontera** ya hay streaming real
-  (ver «/live» abajo): el primer trozo llega a ~1,3–2,9 s según el TTFT del modelo. La
-  cadena free NO tiene streaming: si se cae a ella, la respuesta llega entera.
-- **Endpoint de voz con límite por IP**: una respuesta son 3-4 peticiones (una por
-  bloque) más la precarga; se serializan con 700 ms de separación y un 429 se reintenta
-  (máx. 4 intentos por bloque) en vez de degradar a la voz del navegador.
-- **Un solo nodo** en la frontera; si cae, todo va a la cadena free.
-- **La rampa** sigue estando en la voz del navegador: el modo `eco` la mitiga, no la
-  elimina.
-- **iOS Safari (iPhone)**: el `speechSynthesis` exige **un gesto en el mismo tick**:
-  si el `speak()` llega tras un `await` (la respuesta, que viene de la red) o tras un
-  `setTimeout`, el permiso caduca y **no suena** — se oía el relleno («a ver, déjame
-  mirarlo…», que va en el clic) y luego nada. Arreglo en `core/voz.js`: `esIOS`,
-  `armarSesionVoz()` (un `speak(' ')` silencioso dentro del gesto — la «sesión
-  confiable» de easy-speech; se re-arma en cada `pointerdown`/`keydown`) y
-  `hablarNavegador` **arranca síncrono en iOS** (sin el `setTimeout(60)` que usa en
-  escritorio). En `/live`, además, el micro y la voz pelean por la sesión de audio:
-  con el reconocedor abierto (`continuous`) la voz no suena, así que **en iOS el
-  micro se suelta mientras suena la voz y se reanuda al terminar** (`pausaMicro`;
-  `onHablando`). Consecuencia: en iOS el barge-in por voz no existe (queda el botón
-  «Parar voz»); en Chrome/Edge/Android sigue igual. VoiceOver (lector de pantalla)
-  lee `#resp` por `aria-live` — eso no depende del TTS y por eso sí se oye.
-  Banco: `_t_ios_voz.mjs` (iPhone simulado con UA + `ontouchend`, voz y reconocedor
-  de mentira): 5/5 en prod.
+## Known limits
 
-## Lo que NO se ha hecho (y por qué)
+- **Latency**: 6-14 s per answer on the free chain; the first turn after loading has
+  reached 30 s (wasm boot + corpus). With the **frontier** there is already real
+  streaming (see «/live» below): the first chunk arrives at ~1.3–2.9 s depending on the
+  model's TTFT. The free chain has NO streaming: if it falls to it, the answer arrives
+  whole.
+- **Voice endpoint rate-limited per IP**: one answer is 3-4 requests (one per block) plus
+  the preload; they are serialised with 700 ms apart and a 429 is retried (max 4 attempts
+  per block) instead of degrading to the browser voice.
+- **A single node** at the frontier; if it falls, everything goes to the free chain.
+- **The ramp** is still there in the browser voice: `eco` mode mitigates it, does not
+  eliminate it.
+- **iOS Safari (iPhone)**: `speechSynthesis` demands **a gesture in the same tick**: if
+  the `speak()` arrives after an `await` (the answer, from the network) or after a
+  `setTimeout`, the permission expires and **it does not sound** — the filler was heard
+  («a ver, déjame mirarlo…», which goes on the click) and then nothing. Fix in `core/voz.js`:
+  `esIOS`, `armarSesionVoz()` (a silent `speak(' ')` inside the gesture — easy-speech's
+  «reliable session»; it re-arms on every `pointerdown`/`keydown`) and `hablarNavegador`
+  **starts synchronously on iOS** (without the `setTimeout(60)` used on desktop). In
+  `/live`, too, the mic and the voice fight over the audio session: with the recogniser
+  open (`continuous`) the voice does not sound, so **on iOS the mic is released while the
+  voice sounds and resumed at the end** (`pausaMicro`; `onHablando`). Consequence: on iOS
+  voice barge-in does not exist (the «Parar voz» button remains); on
+  Chrome/Edge/Android it stays the same. VoiceOver (screen reader) reads `#resp` by
+  `aria-live` — that does not depend on TTS and therefore it does sound.
+  Bench: `_t_ios_voz.mjs` (simulated iPhone with UA + `ontouchend`, fake voice and
+  recogniser): 5/5 in prod.
 
-- ~~**Streaming/live**~~: **HECHO** (L1, 14–15 dic 2026). Ver «/live» abajo.
-- **Síntesis narrativa del informe**: ya hecha (rutina `informe.m` + botón, ver arriba). El
-  core está extraído (`demo/voz/core/`, I4) y `/live` lo usa; el informe aún no vive
-  dentro de `/live`.
+## What has NOT been done (and why)
 
-## /live — hablar mientras llega (L1)
+- ~~**Streaming/live**~~: **DONE** (L1, 14–15 Dec 2026). See «/live» below.
+- **Narrative synthesis of the report**: already done (routine `informe.m` + button, see
+  above). The core is extracted (`demo/voz/core/`, I4) and `/live` uses it; the report
+  does not yet live inside `/live`.
 
-`/demo/voz/live/` usa el **mismo core** (`demo/voz/core/`) con la misma rutina `voz.m` y
-la misma memoria; lo único que cambia es que la respuesta se pide con `stream:true` y se
-pinta y se habla **según llega**.
+## /live — talking while it arrives (L1)
 
-- **Nodo** (`lumen-mvm`): `handle_chat` recibe el socket; con `stream:true` pide al
-  upstream con `llm_call_stream_json` (`minreq::send_lazy` + `leer_sse`) y reemite por
-  SSE con `flush` por delta (`sse_cabecera` una vez al primer delta, `sse_delta`,
-  `sse_fin` + `[DONE]`; al final, como delta, el pie «— modelo: …»). Caída al siguiente
-  proveedor solo si aún no se emitió nada. Medido: 317 deltas en un turno, primero a
-  5,6 s y último a 7,5 s (antes de recortar el arranque).
-- **Worker**: `stream:true` → devuelve el cuerpo SSE del nodo tal cual (nada de `r.json()`).
+`/demo/voz/live/` uses the **same core** (`demo/voz/core/`) with the same routine `voz.m`
+and the same memory; the only thing that changes is that the answer is requested with
+`stream:true` and is painted and spoken **as it arrives**.
+
+- **Node** (`lumen-mvm`): `handle_chat` receives the socket; with `stream:true` it asks
+  the upstream with `llm_call_stream_json` (`minreq::send_lazy` + `leer_sse`) and
+  re-emits over SSE with a `flush` per delta (`sse_cabecera` once on the first delta,
+  `sse_delta`, `sse_fin` + `[DONE]`; at the end, as a delta, the footer «— modelo: …»).
+  Fall to the next provider only if nothing has been emitted yet. Measured: 317 deltas in
+  one turn, first at 5.6 s and last at 7.5 s (before trimming the boot).
+- **Worker**: `stream:true` → returns the node's SSE body as is (no `r.json()`).
 - **Core**: `cadena.responderFlujo(prompt, {tope, paso, alTrozo, primerByteMs, atascoMs,
-  totalMs})` lee el SSE con `getReader()` y llama a `alTrozo(delta, acumulado)`;
-  `sesion.preguntar(entrada, {alTrozo, tiemposFlujo})` lo usa. Si la frontera falla antes
-  del primer byte (HTTP != 200, red, o límite de tiempo) **cae a la cadena free** como el
-  camino normal; si corta a mitad devuelve lo recibido marcando el corte.
-  Tiempos máximos por defecto: 45 s cabeceras · 30 s de atasco · 150 s totales (un nodo
-  colgado ya no deja la página en «preguntando…»).
-- **Arranque medido** (log del nodo, 14-dic): con `lumen-ds-memory-plus` el `pre` era
-  `memoria=2611 ms` de los que `expansion=2513 ms` (`reescribe_consulta` = una llamada
-  entera al modelo antes de la principal) → primer delta 4,2 s. Ahora la reescritura pide
-  `reasoning_effort:"none"`: **543 ms** (y desaparece el `finish=length` vacío que daba
-  «expansión fallida»), `pre` 633 ms, primer delta ~1,3–2,9 s según el TTFT. Las
-  reescrituras se cachean por pregunta en el nodo (2.ª vez: 0 ms).
-- **Página**: pinta cada delta; la **voz** solo recibe frases COMPLETAS (`hablarHasta` con
-  `encolar`, `sinMuletilla`) y la cola al cerrar; lo ya oído se pinta en blanco, lo que
-  falta atenuado y un cursor ▍ mientras suena (estilo «live captions»);
-  `#estado` dice la fase (pensando… / hablando… / escribiendo…). `?simple=1` usa
-  `lumen-ds-memory` (sin expansión); `?dicho=…` pregunta sola al cargar.
-- **Bancos**: `_t_live` 9 · `_t_live_fondo` 16 (TTS simulado con duración por frase,
-  capturas, dictado sin acentos, parar voz, entrada vacía, triple clic = 1 petición,
-  móvil) · `_t_live_mas` 21 (deep link, voz apagada, modelo pedido, XSS por SSE, frontera
-  429 → free, clic durante el stream, nodo colgado → corta por `primerByteMs` y contesta
-  por free en 4,4 s) · `_t_nucleo` 34 (Node, con flujos de mentira).
+  totalMs})` reads the SSE with `getReader()` and calls `alTrozo(delta, acumulado)`;
+  `sesion.preguntar(entrada, {alTrozo, tiemposFlujo})` uses it. If the frontier fails
+  before the first byte (HTTP != 200, network, or timeout) it **falls to the free chain**
+  as the normal path; if it cuts mid-way it returns what was received marking the cut.
+  Default maximum times: 45 s headers · 30 s stall · 150 s total (a hung node no longer
+  leaves the page in «preguntando…»).
+- **Measured boot** (node log, 14 Dec): with `lumen-ds-memory-plus` the `pre` was
+  `memoria=2611 ms` of which `expansion=2513 ms` (`reescribe_consulta` = a whole model
+  call before the main one) → first delta 4.2 s. Now the rewrite asks for
+  `reasoning_effort:"none"`: **543 ms** (and the empty `finish=length` that gave
+  «expansión fallida» disappears), `pre` 633 ms, first delta ~1.3–2.9 s depending on the
+  TTFT. The rewrites are cached per question in the node (2nd time: 0 ms).
+- **Page**: paints each delta; the **voice** only receives COMPLETE sentences
+  (`hablarHasta` with `encolar`, `sinMuletilla`) and the queue on close; what has already
+  been heard is painted in white, what is missing dimmed and a ▍ cursor while it sounds
+  («live captions» style); `#estado` says the phase (pensando… / hablando… /
+  escribiendo…). `?simple=1` uses `lumen-ds-memory` (no expansion); `?dicho=…` asks on
+  load by itself.
+- **Benches**: `_t_live` 9 · `_t_live_fondo` 16 (simulated TTS with per-sentence
+  duration, captures, dictation without accents, stop voice, empty input, triple click =
+  1 request, mobile) · `_t_live_mas` 21 (deep link, voice off, requested model, XSS by
+  SSE, frontier 429 → free, click during the stream, hung node → cuts by `primerByteMs`
+  and answers by free in 4.4 s) · `_t_nucleo` 34 (Node, with fake flows).

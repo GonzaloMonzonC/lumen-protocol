@@ -15,7 +15,8 @@
 | [AGENT_USE_CASES_ES.md](AGENT_USE_CASES_ES.md) | Casos de uso A2A: agentes que comparten Namespaces entre nodos | ES |
 | [COGNITIVE_OS_ES.md](COGNITIVE_OS_ES.md) | LUMEN Cognitive OS — Arquitectura Completa | ES |
 | [COGNITIVE_OS.md](COGNITIVE_OS.md) | LUMEN Cognitive OS — Complete Architecture | EN |
-| [DEMO-DE-VOZ.md](DEMO-DE-VOZ.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
+| [DEMO-DE-VOZ.md](DEMO-DE-VOZ.md) | Voice demo — the cognitive loop speaking: voice director, pronunciation dictionary, deterministic report (what is measured) | EN |
+| [DEMO-DE-VOZ_ES.md](DEMO-DE-VOZ_ES.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
 | [EXTENSIBILIDAD-MVM.md](EXTENSIBILIDAD-MVM.md) | EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1) | ES |
 | [faq-evaluadores.md](faq-evaluadores.md) | Frequently asked questions from someone evaluating LUMEN | EN |
 | [faq-evaluadores_ES.md](faq-evaluadores_ES.md) | Preguntas frecuentes de quien evalúa LUMEN | ES |
