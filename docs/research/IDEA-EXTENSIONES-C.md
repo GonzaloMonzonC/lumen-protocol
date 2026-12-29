@@ -1,5 +1,9 @@
 # Extensiones nativas C/C++ en el MVM — diseño (28-dic-2026)
 
+> **Estado: fases 0 y 1 ✅ hechas** (el device `ext:*` existe: `ext:call`,
+> `ext:list`, `ext:info` en `lumen-m-light/src/ext.rs`). Pendientes: fase 2 (un
+> gap real medible) y fase 3 (`ext:info` en `/estado` y el panel). Ver «Plan».
+
 ## Qué es
 
 Que el MVM pueda **cargar librerías nativas (`.dll`/`.so`) y llamar sus funciones
@@ -148,10 +152,13 @@ Si el nodo es ARM y la librería da binario ARM (lo normal), se copia y ya.
 - **Fase 0** (este documento) — ✅.
 - **Fase 1** — device mínimo: `ext:call` + `ext:info` + `ext:list` con una
   librería trivial (`suma`) compilada y una rutina M que la llame. Sin tocar lo
-  existente.
+  existente. — **✅ hecho (28-dic-2026)**: los tres `ext:call` / `ext:list` /
+  `ext:info` están en `lumen-m-light/src/ext.rs` (device `ext` en `host.rs`),
+  con allowlist `^CONFIG("ext_allow")` y ruta `^CONFIG("ext_<lib>")`. NO
+  compila en wasm (dlopen) → `#[cfg(not(target_arch = "wasm32"))]`.
 - **Fase 2** — UN gap real y medible (sugerencia: OpenBLAS o CUDA para el bucle
-  del cruce).
-- **Fase 3** — `ext:info` en el `/estado` del nodo y en el panel.
+  del cruce). **pendiente**.
+- **Fase 3** — `ext:info` en el `/estado` del nodo y en el panel. **pendiente**.
 
 ## Tabla de decisiones (28-dic-2026)
 
