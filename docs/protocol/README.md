@@ -43,7 +43,8 @@
 | [HECHO-DE-CONFLICTO_ES.md](HECHO-DE-CONFLICTO_ES.md) | Hecho de conflicto — de detección en memoria a evidencia persistente | ES |
 | [LEDGER.md](LEDGER.md) | The LUMEN ledger — facts that can be proven | EN |
 | [lumen-universal-protocol-strategy.md](lumen-universal-protocol-strategy.md) | LUMEN Universal Protocol Strategy | EN |
-| [MERKLE-PRUEBA-INCLUSION.md](MERKLE-PRUEBA-INCLUSION.md) | Prueba de inclusión (Merkle) — demostrar un hecho sin entregar el registro | ES |
+| [MERKLE-PRUEBA-INCLUSION.md](MERKLE-PRUEBA-INCLUSION.md) | Inclusion proof (Merkle) — proving a fact without handing over the record | EN |
+| [MERKLE-PRUEBA-INCLUSION_ES.md](MERKLE-PRUEBA-INCLUSION_ES.md) | Prueba de inclusión (Merkle) — demostrar un hecho sin entregar el registro | ES |
 | [NODO-REAL-FLOTA-E2E.md](NODO-REAL-FLOTA-E2E.md) | The real node verifies the fleet end to end | EN |
 | [NODO-REAL-FLOTA-E2E_ES.md](NODO-REAL-FLOTA-E2E_ES.md) | El nodo real verifica flota de punta a punta | ES |
 | [PARTICION-DIAGNOSTICO.md](PARTICION-DIAGNOSTICO.md) | Partición y reconvergencia: estado real | ES |

@@ -1,22 +1,24 @@
-# Prueba de inclusión (Merkle) — demostrar un hecho sin entregar el registro
+# Inclusion proof (Merkle) — proving a fact without handing over the record
 
-> 2026-11-26. Última pieza que faltaba para el escenario de criptomoneda.
-> Código: `lumen-nodo/src/merkle.rs`
+> 2026-11-26. Last piece missing for the cryptocurrency scenario.
+> Code: `lumen-nodo/src/merkle.rs`
+
+[Español](MERKLE-PRUEBA-INCLUSION_ES.md)
 
 ---
 
-## 1 · El problema que resuelve
+## 1 · The problem it solves
 
-La cadena de hashes prueba **completitud**: que no falta ningún hecho. Pero para
-comprobarlo hay que tener **la serie entera**.
+The hash chain proves **completeness**: that no fact is missing. But to check it you
+have to have **the whole series**.
 
-- Un barco con 21.600 hechos: viable.
-- Un ledger con un millón de hechos: **no**.
+- A boat with 21,600 facts: feasible.
+- A ledger with a million facts: **not**.
 
-Merkle añade **prueba de inclusión**: demostrar que UN hecho está en el registro
-**sin entregar el registro**.
+Merkle adds **inclusion proof**: showing that ONE fact is in the record **without
+handing over the record**.
 
-## 2 · Medido con los hechos reales del barco
+## 2 · Measured with the boat's real facts
 
 ```
 21.600 hechos firmados y encadenados:
@@ -27,107 +29,108 @@ Merkle añade **prueba de inclusión**: demostrar que UN hecho está en el regis
   la prueba verifica en    676 µs
 ```
 
-**Demostrar que el hecho 12.345 está en el registro cuesta 975 bytes en vez de
-1,38 MB.** Y se verifica en menos de un milisegundo.
+**Proving that fact 12,345 is in the record costs 975 bytes instead of 1.38 MB.** And
+it verifies in under a millisecond.
 
-## 3 · Es logarítmico, no lineal
+## 3 · It is logarithmic, not linear
 
-| Hechos | Tamaño de la prueba |
+| Facts | Proof size |
 |---:|---:|
 | 100 | ~7 hashes (~455 B) |
-| 21.600 | **15 hashes (975 B)** |
-| 1.000.000 | ~20 hashes (~1,3 KB) |
+| 21,600 | **15 hashes (975 B)** |
+| 1,000,000 | ~20 hashes (~1.3 KB) |
 
-El doble de hechos suma **un hash** a la prueba. Esa es la propiedad que hace
-viable un ledger: la prueba no crece con el registro.
+Doubling the facts adds **one hash** to the proof. That is the property that makes a
+ledger feasible: the proof does not grow with the record.
 
-## 4 · Lo que se comprobó que NO se puede hacer
+## 4 · What was checked that CANNOT be done
 
-| Ataque | Resultado |
+| Attack | Result |
 |---|---|
-| Cambiar el hecho y probarlo | ❌ no verifica |
-| Cambiar un hash hermano del camino | ❌ no verifica |
-| Borrar un hecho del medio | ❌ la raíz cambia |
-| Probar un hecho posterior contra la raíz original | ❌ no verifica |
-| Reordenar la serie | ❌ raíz distinta |
-| Usar una prueba de otro árbol | ❌ no vale |
-| Índice fuera de rango | no da prueba |
+| Change the fact and prove it | ❌ does not verify |
+| Change a sibling hash on the path | ❌ does not verify |
+| Delete a fact from the middle | ❌ the root changes |
+| Prove a later fact against the original root | ❌ does not verify |
+| Reorder the series | ❌ different root |
+| Use a proof from another tree | ❌ not valid |
+| Index out of range | no proof |
 
-## 5 · Una decisión de seguridad que conviene explicar
+## 5 · A security decision worth explaining
 
-**Con número impar de nodos, el último sube tal cual. NO se duplica.**
+**With an odd number of nodes, the last one goes up as is. It is NOT duplicated.**
 
-Bitcoin sí duplica el último nodo, y eso permitió el **CVE-2012-2459**: dos
-conjuntos distintos de transacciones producían la **misma raíz**, así que un
-atacante podía colar un bloque distinto que validaba igual.
+Bitcoin does duplicate the last node, and that allowed **CVE-2012-2459**: two
+different sets of transactions produced the **same root**, so an attacker could slip
+in a different block that validated the same.
 
-Esta implementación no duplica, y hay un test que lo demuestra: 5 hojas y
-5+duplicado dan raíces **distintas**.
+This implementation does not duplicate, and there is a test that shows it: 5 leaves
+and 5+duplicate give **different** roots.
 
-También se usa un **separador `\x1f`** entre los dos hijos de un nodo interno.
-Sin él, `hash("ab" + "c")` y `hash("a" + "bc")` colisionarían.
+A **`\x1f` separator** is also used between the two children of an internal node.
+Without it, `hash("ab" + "c")` and `hash("a" + "bc")` would collide.
 
-## 6 · Lo que Merkle NO prueba
+## 6 · What Merkle does NOT prove
 
-Esto importa tanto como lo que sí prueba. **Merkle prueba inclusión, no autoría.**
+This matters as much as what it does prove. **Merkle proves inclusion, not
+authorship.**
 
-| Pregunta | Quién la responde |
+| Question | Who answers it |
 |---|---|
-| ¿Falta algún hecho? | Cadena de hashes |
-| **¿Está este hecho concreto?** | **Merkle, sin dar todo** |
-| ¿Lo firmó quien dice? | Ed25519 |
-| ¿La clave es de mi flota? | Certificado contra la raíz del armador |
-| ¿Reconstruyeron la historia desde cero? | Custodia de epoch |
+| Is any fact missing? | Hash chain |
+| **Is this concrete fact there?** | **Merkle, without giving everything** |
+| Did the right one sign it? | Ed25519 |
+| Is the key from my fleet? | Certificate against the shipowner root |
+| Did they rebuild the history from scratch? | Epoch custody |
 
-**Cinco comprobaciones distintas.** Ninguna sustituye a las otras.
+**Five different checks.** None replaces the others.
 
-## 7 · Estado del escenario criptomoneda
+## 7 · State of the cryptocurrency scenario
 
-| Requisito | Estado |
+| Requirement | Status |
 |---|---|
-| Append-only inmutable | ✅ |
-| Doble gasto (detección por recurso) | ✅ |
-| **Prueba de inclusión** | ✅ **ahora** |
-| Consenso | 🔵 no en el núcleo (decisión tomada) |
+| Immutable append-only | ✅ |
+| Double spending (detection by resource) | ✅ |
+| **Inclusion proof** | ✅ **now** |
+| Consensus | 🔵 not in the core (decision taken) |
 
-**No queda ningún requisito técnico pendiente** de los que el estudio de
-escenarios marcaba para criptomoneda.
+**No technical requirement is left pending** of those the scenario study marked for
+cryptocurrency.
 
-## 8 · Por el cable (cerrado)
+## 8 · Over the wire (closed)
 
-La prueba se pide y se devuelve por DDP con dos mensajes, otra vez con prefijo
-dentro de `DATA` para no tocar los cinco tipos fijados en la spec:
+The proof is requested and returned over DDP with two messages, again with a prefix
+inside `DATA` so as not to touch the five types fixed in the spec:
 
 ```
 PETICIÓN    PROOF|<serie>|<seq>
 RESPUESTA   PROOFR|<raiz>|<indice>|<total>|<hoja>|<h>:<0|1>,...
 ```
 
-El `0`/`1` de cada hermano dice si va a la izquierda o a la derecha: sin eso la
-prueba no se puede recomponer.
+The `0`/`1` of each sibling says whether it goes on the left or the right: without
+that the proof cannot be recomposed.
 
-**Medido de punta a punta** (`tests/merkle_cable.rs`):
+**Measured end to end** (`tests/merkle_cable.rs`):
 
 | | |
 |---|---:|
-| Petición | **16 bytes** |
-| Respuesta para 300 hechos | **747 bytes** (9 hashes) |
-| Respuesta para 5.000 hechos | **1.017 bytes** |
-| Serie completa de 5.000 por el cable | **1.107.716 bytes** |
-| **Ahorro** | **1089×** |
+| Request | **16 bytes** |
+| Response for 300 facts | **747 bytes** (9 hashes) |
+| Response for 5,000 facts | **1,017 bytes** |
+| Whole series of 5,000 over the wire | **1,107,716 bytes** |
+| **Saving** | **1089×** |
 
-Y el verificador **no recibe los hechos**: solo los 9 hashes del camino.
+And the verifier **does not receive the facts**: only the 9 hashes of the path.
 
-Comprobado también que una prueba **manipulada en el cable** no verifica, ni
-cambiando la hoja ni cambiando un hermano del camino.
+Also checked that a proof **tampered with on the wire** does not verify, neither by
+changing the leaf nor by changing a sibling on the path.
 
-El árbol se construye ahora desde el **store real** (`hechos_store::arbol_de_serie`
-y `prueba_de_hecho`), no desde hashes sueltos.
+The tree is now built from the **real store** (`hechos_store::arbol_de_serie` and
+`prueba_de_hecho`), not from loose hashes.
 
-## 9 · Lo que sigue pendiente
+## 9 · What is still pending
 
-- **Raíz publicada**: para que sirva de algo, la raíz tiene que estar en un sitio
-  que el verificador no controle. Si la sirve el mismo nodo, la prueba solo vale
-  contra ese nodo — que es lo que ya garantizaba la firma.
-- **Persistir el árbol**: hoy se reconstruye desde la serie. Para 21.600 hechos
-  tarda 1,17 s (aceptable); con un millón habría que construirlo por bloques.
+- **Published root**: for it to be worth anything, the root has to be somewhere the
+  verifier does not control. If the same node serves it, the proof is only worth
+  against that node — which the signature already guaranteed.
+- **Persisting the tree**: today it is rebuilt from the series. For 21,600 facts it
+  takes 1.17 s (acceptable); with a million it would have to be built by blocks.
