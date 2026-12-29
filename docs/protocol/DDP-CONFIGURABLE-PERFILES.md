@@ -1,10 +1,12 @@
-# DDP configurable — perfiles y banco de escenarios
+# Configurable DDP — profiles and scenario bench
 
-> 2026-11-24. Implementa el requisito: **nada fijo, todo configurable, y que
-> configuraciones opuestas cumplan cada una en su escenario.**
-> Código ejecutable en `experimentos/ddp-modelos/`.
+> 2026-11-24. Implements the requirement: **nothing fixed, everything configurable, and
+> opposite configurations each complying in its own scenario.**
+> Runnable code in `experimentos/ddp-modelos/`.
 
-## Cómo ejecutarlo
+[Español](DDP-CONFIGURABLE-PERFILES_ES.md)
+
+## How to run it
 
 ```bash
 cd experimentos/ddp-modelos
@@ -14,31 +16,31 @@ python banco_escenarios.py   # cada perfil contra su escenario (sale 1 si falla)
 
 ---
 
-## 1 · Las cinco decisiones configurables
+## 1 · The five configurable decisions
 
-| Clave | Qué decide | Valores |
+| Key | What it decides | Values |
 |---|---|---|
-| `retencion_modo` | cuánto se guarda | `todo` · `ventana` · `sellado` |
-| `retencion_horas` | tamaño de la ventana | número (solo si `ventana`) |
-| `replicacion` | a quién se replica | `todos` · `interes` · `flota` · `hub` |
-| `firma` | cómo se prueba autoría | `por_hecho` · `por_bloque` · `ninguna` |
-| `compactacion` | qué se hace con lo viejo | `archivar` · `sellos` · `descartar` |
-| `conflicto` | qué gana al derivar estado | `ultimo_gana` · `primero_gana` · `manual` |
+| `retencion_modo` | how much is kept | `todo` · `ventana` · `sellado` |
+| `retencion_horas` | window size | number (only if `ventana`) |
+| `replicacion` | to whom it replicates | `todos` · `interes` · `flota` · `hub` |
+| `firma` | how authorship is proved | `por_hecho` · `por_bloque` · `ninguna` |
+| `compactacion` | what is done with old data | `archivar` · `sellos` · `descartar` |
+| `conflicto` | what wins when deriving state | `ultimo_gana` · `primero_gana` · `manual` |
 
-## 2 · Los cuatro perfiles
+## 2 · The four profiles
 
 | | **barco** | **enjambre** | **ledger** | **config** |
 |---|---|---|---|---|
-| retención | ventana 168 h | ventana 6 h | **total** | ventana 1 h |
-| replicación | flota | **interes** | todos | hub |
-| firma | **por_bloque 100** | por_hecho | por_hecho | **ninguna** |
-| compactación | sellos | descartar | archivar | descartar |
-| conflicto | último gana | último gana | **manual** | último gana |
+| retention | window 168 h | window 6 h | **total** | window 1 h |
+| replication | fleet | **interes** | all | hub |
+| signature | **by_block 100** | by_fact | by_fact | **none** |
+| compaction | seals | discard | archive | discard |
+| conflict | last wins | last wins | **manual** | last wins |
 
-**Cuatro políticas opuestas. Una sola implementación.** Lo único que cambia es
-el diccionario.
+**Four opposite policies. One single implementation.** The only thing that changes is
+the dictionary.
 
-## 3 · Resultado del banco
+## 3 · Bench result
 
 ```
 ESCENARIO 1 · BARCO — 6 h sin cobertura (21.600 muestras)
@@ -69,68 +71,68 @@ RESULTADO: las 4 configuraciones cumplen en su escenario
 
 ---
 
-## 4 · Tres fallos que solo aparecieron al ejecutar
+## 4 · Three failures that only appeared when running it
 
-Ninguno se habría visto leyendo el diseño. Los tres eran **fallos de concepto**,
-no de código.
+None would have been seen by reading the design. All three were **conceptual
+failures**, not code ones.
 
-### Fallo 1 · La política `hub` miraba al emisor, no a mí
+### Failure 1 · The `hub` policy looked at the sender, not at me
 
 ```python
 # MAL:  return otro_nombre.startswith("HUB")
 # BIEN: return self.nombre.startswith("HUB") or otro_nombre.startswith("HUB")
 ```
-La política dice *"este nodo solo replica con el hub"*. El filtro debe mirar
-**quién soy yo**, no quién envía. Estaba al revés y rechazaba todo.
 
-### Fallo 2 · El doble gasto no se detecta por clave
+The policy says *"this node only replicates with the hub"*. The filter must look at
+**who I am**, not who sends. It was backwards and rejected everything.
 
-Dos pagos (`pago:A->B` y `pago:A->C`) tienen **claves distintas**, así que
-mirando clave por clave no hay conflicto. Pero ambos gastan el **mismo recurso**:
-el saldo de A.
+### Failure 2 · Double spending is not detected by key
 
-**Lección:** un conflicto se declara por **recurso**, no por clave. Y el recurso
-se puede deducir de la clave (`pago:A->B` → `saldo:A`), sin que el usuario tenga
-que declararlo. Implementado así.
+Two payments (`pago:A->B` and `pago:A->C`) have **different keys**, so looking key by
+key there is no conflict. But both spend the **same resource**: A's balance.
 
-### Fallo 3 · La compactación se comía el estado actual
+**Lesson:** a conflict is declared by **resource**, not by key. And the resource can
+be deduced from the key (`pago:A->B` → `saldo:A`), without the user having to declare
+it. Implemented that way.
 
-Al compactar, el barco descartó **21.600 hechos de 21.600** y el estado quedó
-vacío. Es el error clásico: **no se puede tirar el último hecho de una serie**
-sin perder el presente.
+### Failure 3 · Compaction was eating the current state
 
-**Regla adoptada:** la compactación archiva historia; **el último hecho de cada
-serie se conserva siempre**. Implementado y verificado.
+When compacting, the boat discarded **21,600 facts out of 21,600** and the state was
+left empty. It is the classic error: **the last fact of a series cannot be thrown
+away** without losing the present.
+
+**Rule adopted:** compaction archives history; **the last fact of each series is
+always kept**. Implemented and verified.
 
 ---
 
-## 5 · Lo que esto demuestra
+## 5 · What this shows
 
-El requisito era *"que diferentes configuraciones vayan bien y cumplan para los
-diferentes escenarios"*. El banco lo comprueba con criterios explícitos, no con
-"no ha petado":
+The requirement was *"that different configurations go well and comply for the
+different scenarios"*. The bench checks it with explicit criteria, not with "it did
+not crash":
 
-- El barco **prueba completitud** (21.600 de 21.600, cadena intacta).
-- El enjambre **filtra** y firma cada hecho.
-- El ledger **no borra** y **detecta** el conflicto en vez de resolverlo.
-- El config **prescinde de la historia** y no firma nada.
+- The boat **proves completeness** (21,600 out of 21,600, chain intact).
+- The swarm **filters** and signs each fact.
+- The ledger **does not delete** and **detects** the conflict instead of resolving it.
+- The config **does without history** and signs nothing.
 
-Si alguna de esas políticas se rompiera, el banco sale con código 1.
+If any of those policies broke, the bench exits with code 1.
 
-## 6 · Lo que todavía NO está resuelto
+## 6 · What is still NOT resolved
 
-- **El perfil no es aún un fichero de configuración real.** Hoy es un
-  diccionario en Python. Falta cómo se declara (¿`^SYS("DDP","PERFIL")`?, ¿JSON?)
-  y cómo se cambia en caliente.
-- **La firma está simulada** (hash, no Ed25519 real). El PKI real ya existe en
-  `lumen-nodo/identidad.rs`; falta conectarlo.
-- **La replicación es en memoria.** No hay transporte: falta usar `lumen-znet`.
-- **No hay prueba de carga** con las 4 configuraciones a la vez.
-- **Falta el escenario de partición** (split-brain) que señaló Poli.
+- **The profile is not yet a real configuration file.** Today it is a Python
+  dictionary. What is missing is how it is declared (¿`^SYS("DDP","PERFIL")`?, ¿JSON?)
+  and how it is changed hot.
+- **The signature is simulated** (hash, not real Ed25519). The real PKI already exists
+  in `lumen-nodo/identidad.rs`; it needs connecting.
+- **Replication is in memory.** There is no transport: `lumen-znet` needs using.
+- **There is no load test** with the 4 configurations at once.
+- **The partition scenario** (split-brain) that Poli pointed out is missing.
 
-## 7 · Siguiente paso propuesto
+## 7 · Proposed next step
 
-Llevar **un** perfil (el de barco, que es el más exigente) a código real:
-fichero de configuración, firma Ed25519 de verdad y transporte por `lumen-znet`.
-Los otros tres perfiles ya están probados en el prototipo y solo tendrían que
-cambiar el diccionario.
+Take **one** profile (the boat's, which is the most demanding) to real code:
+configuration file, real Ed25519 signature and transport over `lumen-znet`. The other
+three profiles are already tested in the prototype and would only have to change the
+dictionary.

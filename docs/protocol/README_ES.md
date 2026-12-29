@@ -14,7 +14,8 @@
 | [COTA-DE-EPOCH.md](COTA-DE-EPOCH.md) | Epoch quota — what custody alone cannot stop | EN |
 | [COTA-DE-EPOCH_ES.md](COTA-DE-EPOCH_ES.md) | Cota de epoch — lo que la custodia sola no puede parar | ES |
 | [DDP-BARCO-CODIGO-REAL.md](DDP-BARCO-CODIGO-REAL.md) | Replicación de hechos — perfil de barco en código real | ES |
-| [DDP-CONFIGURABLE-PERFILES.md](DDP-CONFIGURABLE-PERFILES.md) | DDP configurable — perfiles y banco de escenarios | ES |
+| [DDP-CONFIGURABLE-PERFILES.md](DDP-CONFIGURABLE-PERFILES.md) | Configurable DDP — profiles and scenario bench | EN |
+| [DDP-CONFIGURABLE-PERFILES_ES.md](DDP-CONFIGURABLE-PERFILES_ES.md) | DDP configurable — perfiles y banco de escenarios | ES |
 | [DDP-EPOCH-CUSTODIA.md](DDP-EPOCH-CUSTODIA.md) | Chain of custody of the epoch | EN |
 | [DDP-EPOCH-CUSTODIA_ES.md](DDP-EPOCH-CUSTODIA_ES.md) | Cadena de custodia del epoch | ES |
 | [DDP-FLOTA-E2E.md](DDP-FLOTA-E2E.md) | DDP end to end — fleet verification | EN |
