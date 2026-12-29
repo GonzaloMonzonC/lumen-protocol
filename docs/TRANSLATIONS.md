@@ -47,6 +47,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [DEVICES-CATALOGO.md](protocol/DEVICES-CATALOGO.md) | [DEVICES-CATALOGO_ES.md](protocol/DEVICES-CATALOGO_ES.md) | ✅ Pair |
 | [COTA-DE-EPOCH.md](protocol/COTA-DE-EPOCH.md) | [COTA-DE-EPOCH_ES.md](protocol/COTA-DE-EPOCH_ES.md) | ✅ Pair |
 | [MERKLE-PRUEBA-INCLUSION.md](protocol/MERKLE-PRUEBA-INCLUSION.md) | [MERKLE-PRUEBA-INCLUSION_ES.md](protocol/MERKLE-PRUEBA-INCLUSION_ES.md) | ✅ Pair |
+| [DEVICE-mcp-run.md](protocol/DEVICE-mcp-run.md) | [DEVICE-mcp-run_ES.md](protocol/DEVICE-mcp-run_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

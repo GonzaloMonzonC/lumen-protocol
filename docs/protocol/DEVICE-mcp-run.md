@@ -1,22 +1,23 @@
-# `$DEVICE("mcp:run")` — ejecutar una rutina en otro nodo, con prueba
+# `$DEVICE("mcp:run")` — running a routine on another node, with proof
 
-> **Por qué existe este documento.** El device se implementó el 7-dic-2026
-> (commit `13eec51`, *"device mcp:run: firma la orden con la clave del nodo"*) y el
-> 8-dic se certificó entre dos nodos reales. Hasta hoy **no estaba documentado en
-> ningún sitio del protocolo**: existía el código y la costumbre de leerlo.
-> Aquí queda el contrato medido.
+> **Why this document exists.** The device was implemented on 2026-12-07
+> (commit `13eec51`, *"device mcp:run: signs the order with the node's key"*) and on
+> 8 Dec it was certified between two real nodes. Until today **it was not documented
+> anywhere in the protocol**: the code existed and the habit of reading it.
+> Here is the measured contract.
+
+[Español](DEVICE-mcp-run_ES.md)
 
 ---
 
-## 1 · Qué hace y por qué existe
+## 1 · What it does and why it exists
 
-`mcp:run` permite que un nodo pida a **otro** nodo que ejecute una rutina M en su
-propio motor, y que el receptor tenga **pruebas** de quién se lo pidió.
+`mcp:run` lets a node ask **another** node to run an M routine in its own engine, and
+lets the receiver have **proof** of who asked.
 
-No es RPC abierto. Es una **orden firmada con límites explícitos**: lista blanca de
-rutinas, clave registrada en la flota, ventana temporal y anti-replay. La pregunta
-que responde no es *"¿puedo ejecutar aquí?"* sino *"¿quién eres, y te tengo en mi
-registro de confianza?"*.
+It is not open RPC. It is a **signed order with explicit limits**: routine allowlist,
+key registered in the fleet, time window and anti-replay. The question it answers is
+not *"can I run here?"* but *"who are you, and are you in my trust registry?"*.
 
 ```m
 S r=$DEVICE("mcp:run", servidor, "MCPRUTINA")
@@ -24,36 +25,36 @@ S r=$DEVICE("mcp:run", servidor, "MCPRUTINA")
 
 ---
 
-## 2 · Las cinco puertas (medidas, no deducidas)
+## 2 · The five gates (measured, not deduced)
 
-Implementación: `lumen-m-light/src/host.rs:6780-6820` (el llamante firma) y
-`mvm-nas/src/serve.rs:2180-2300` (el receptor verifica).
+Implementation: `lumen-m-light/src/host.rs` (`mcp:run`) (the caller signs) and
+`lumen-mvm/src/serve.rs` (head: `mcp_run`) (the receiver verifies).
 
-| # | Puerta | Qué comprueba | Error si falla |
+| # | Gate | What it checks | Error if it fails |
 |---|---|---|---|
-| 1 | **Prefijo** | la rutina empieza por `^CONFIG("mcp_prefijo")` (defecto `MCP`), sin `^` ni espacios | `rutina no permitida: solo prefijo MCP, sin ^ ni espacios` |
-| 2 | **Firma** | cabeceras `X-Lumen-Clave`, `-Firma`, `-Ts`, `-Seq` presentes y válidas | `mcp_run exige firma de nodo (X-Lumen-Clave, -Firma, -Ts, -Seq)` |
-| 3 | **Confianza** | la clave está en `^FLOTA(<barco>,"clave")` **del receptor** | `la clave … no esta en ^FLOTA (confianza no)` |
-| 4 | **Ventana** | `\|ahora − ts\| ≤ 300 s` | `fuera de ventana temporal` |
-| 5 | **Anti-replay** | `seq > último seq` de esa clave (`^MCPSEQ`) | `seq repetido o retrocedido` |
+| 1 | **Prefix** | the routine starts with `^CONFIG("mcp_prefijo")` (default `MCP`), without `^` or spaces | `rutina no permitida: solo prefijo MCP, sin ^ ni espacios` |
+| 2 | **Signature** | headers `X-Lumen-Clave`, `-Firma`, `-Ts`, `-Seq` present and valid | `mcp_run exige firma de nodo (X-Lumen-Clave, -Firma, -Ts, -Seq)` |
+| 3 | **Trust** | the key is in `^FLOTA(<barco>,"clave")` **of the receiver** | `la clave … no esta en ^FLOTA (confianza no)` |
+| 4 | **Window** | `\|ahora − ts\| ≤ 300 s` | `fuera de ventana temporal` |
+| 5 | **Anti-replay** | `seq > último seq` of that key (`^MCPSEQ`) | `seq repetido o retrocedido` |
 
-Las cinco se probaron **en positivo y en negativo**. Las tres primeras tienen su
-mensaje de rechazo verificado en vivo.
+The five were tested **positively and negatively**. The first three have their
+rejection message verified live.
 
 ---
 
-## 3 · El mensaje canónico
+## 3 · The canonical message
 
 ```
 MCP-RUN/v1\n<clave_publica_hex_lowercase>\n<rutina>\n<ts>\n<seq>
 ```
 
-Firmado con **ed25519** usando la semilla del nodo llamante. La clave pública va
-dentro del mensaje (no solo en la cabecera): así la firma cubre también la
-identidad declarada y no se puede cambiar una sin romper la otra.
+Signed with **ed25519** using the calling node's seed. The public key goes inside the
+message (not only in the header): that way the signature also covers the declared
+identity and one cannot be changed without breaking the other.
 
-La identidad del nodo es `clave.key` = **semilla ed25519 de 32 bytes en hex**.
-La pública se deriva:
+The node's identity is `clave.key` = **32-byte ed25519 seed in hex**.
+The public one is derived:
 
 ```python
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -65,20 +66,20 @@ pk = sk.public_key().public_bytes(
 
 ---
 
-## 4 · La evidencia (8-dic-2026)
+## 4 · The evidence (2026-12-08)
 
-L13 pide a surface6 que ejecute `MCPINFO`:
+L13 asks surface6 to run `MCPINFO`:
 
 ```json
 {"routine":"MCPINFO","seq":3295480,
  "output":"NODO=surface6 RAG_DOCS=241 MODO_RUTAS=35 [Completed]"}
 ```
 
-El output lo generó **el motor del receptor**: su nombre de nodo, su número de
-documentos RAG y la longitud de su propia clave DeepSeek. No es una simulación del
-llamante — es la prueba de que la rutina corrió allí.
+The output was generated by **the receiver's engine**: its node name, its number of
+RAG documents and the length of its own DeepSeek key. It is not a simulation by the
+caller — it is the proof that the routine ran there.
 
-La rutina la escribe el receptor:
+The receiver writes the routine:
 
 ```m
 MCPINFO ; rutina de certificacion mcp_run
@@ -91,80 +92,80 @@ MCPINFO ; rutina de certificacion mcp_run
 
 ---
 
-## 5 · Tres comportamientos que sorprenden (y son correctos)
+## 5 · Three surprising behaviours (and they are correct)
 
-### 5.1 · `^FLOTA` se cachea al arrancar
+### 5.1 · `^FLOTA` is cached at startup
 
-El receptor lee el registro **una vez, al arrancar**. Registrar una clave no surte
-efecto hasta reiniciar el servicio.
+The receiver reads the registry **once, at startup**. Registering a key has no effect
+until the service is restarted.
 
-Síntoma desconcertante: la PDB tiene la clave (64 chars) y `mcp_run` sigue
-diciendo *"no esta en ^FLOTA"*. Verificado dos veces.
+A disconcerting symptom: the PDB has the key (64 chars) and `mcp_run` still says
+*"no esta en ^FLOTA"*. Verified twice.
 
-**Orden correcto: registrar, y después reiniciar.**
+**Correct order: register, then restart.**
 
-Esto tiene una consecuencia de diseño que conviene decir en voz alta: la lista de
-confianza es **estable por construcción**. Un par no puede colarse en caliente
-porque el receptor ni siquiera vuelve a leer el registro.
+This has a design consequence worth saying out loud: the trust list is **stable by
+construction**. A peer cannot sneak in hot because the receiver does not even re-read
+the registry.
 
-### 5.2 · Nadie puede auto-registrarse en `^FLOTA`
+### 5.2 · Nobody can self-register in `^FLOTA`
 
-El descubrimiento LAN encuentra nodos y escribe en `^NODOS` con
-`confianza=si|no` — pero **solo consulta** `^FLOTA`, nunca escribe en ella.
+LAN discovery finds nodes and writes to `^NODOS` with `confianza=si|no` — but it only
+**reads** `^FLOTA`, it never writes to it.
 
-Y el camino remoto está cerrado por el otro lado:
+And the remote path is closed on the other side:
 
 ```
 pdb_set FLOTA → {"error":"namespace FLOTA no escribible por MCP"}
 ```
 
-`pdb_set` niega los namespaces de sistema: `CONFIG`, `SYS`, `FLOTA`, `LLMKEY`,
-`NODOS`, `SECRETS`. Un par no puede cambiarte la configuración, la identidad ni el
-registro de confianza.
+`pdb_set` denies the system namespaces: `CONFIG`, `SYS`, `FLOTA`, `LLMKEY`,
+`NODOS`, `SECRETS`. A peer cannot change your configuration, your identity or your
+trust registry.
 
-**Si el descubrimiento auto-confirmara, cualquier máquina de la LAN podría ejecutar
-rutinas remotas.** La confianza es una lista blanca explícita y ese es el punto.
+**If discovery auto-confirmed, any machine on the LAN could run remote routines.**
+Trust is an explicit allowlist and that is the point.
 
-### 5.3 · Una rutina creada por otro proceso se ejecuta sin reiniciar el nodo
+### 5.3 · A routine created by another process runs without restarting the node
 
-El receptor resuelve la rutina **en caliente**: si no está en memoria, la toma de
-`^RUTINAS`. Eso permite que un cron o un proceso de evolución cree una rutina y el
-par la ejecute sin tocar el servicio.
-
----
-
-## 6 · Lo que `mcp:run` NO es
-
-- **No es ejecución arbitraria.** Sin prefijo permitido no entra nada; sin clave en
-  `^FLOTA`, tampoco.
-- **No es bidireccional por defecto.** El receptor ejecuta y devuelve la salida;
-  no devuelve un canal para seguir mandando.
-- **No hay revocación.** Si una clave se filtra, hoy no existe lista de revocación
-  (limitación ya reconocida en ADR-004).
-- **No atraviesa NAT.** Como el descubrimiento: fuera de la LAN, el nodo sigue
-  siendo invisible.
-- **No hay cuota por par.** El tope es `ms` (máximo 2000) por llamada, no un
-  presupuesto acumulado.
+The receiver resolves the routine **live**: if it is not in memory, it takes it from
+`^RUTINAS`. That lets a cron or an evolution process create a routine and the peer
+run it without touching the service.
 
 ---
 
-## 7 · Lo que no se ha probado
+## 6 · What `mcp:run` is NOT
 
-- **Rotación de `clave.key`** de un nodo y propagación a los `^FLOTA` de los demás.
-- **Concurrencia**: varias órdenes `mcp:run` simultáneas contra el mismo receptor.
-- **Reinicio en mitad de una orden**: qué pasa si el receptor cae entre la
-  verificación de firma y el `set` de `^MCPSEQ`.
-- **Flota de más de cuatro nodos**, y con latencias de red no despreciables.
+- **It is not arbitrary execution.** Without an allowed prefix nothing gets in;
+  without a key in `^FLOTA`, neither.
+- **It is not bidirectional by default.** The receiver runs and returns the output;
+  it does not return a channel to keep sending.
+- **There is no revocation.** If a key leaks, today there is no revocation list
+  (a limitation already acknowledged in ADR-004).
+- **It does not cross NAT.** Like discovery: outside the LAN, the node remains
+  invisible.
+- **There is no per-peer quota.** The cap is `ms` (max 2000) per call, not an
+  accumulated budget.
 
 ---
 
-## 8 · Dónde está cada cosa
+## 7 · What has not been tested
 
-| Pieza | Fichero |
+- **Rotation of `clave.key`** of a node and propagation to the others' `^FLOTA`.
+- **Concurrency**: several `mcp:run` orders at once against the same receiver.
+- **Restart in the middle of an order**: what happens if the receiver falls between
+  the signature check and the `set` of `^MCPSEQ`.
+- **Fleet of more than four nodes**, and with non-negligible network latency.
+
+---
+
+## 8 · Where each thing is
+
+| Piece | File |
 |---|---|
-| El llamante firma | `lumen-m-light/src/host.rs` (`mcp:run`) |
-| El receptor verifica | `mvm-nas/src/serve.rs` (`mcp_run`) |
-| Identidad ed25519 | `lumen-flota/src/identidad.rs` |
-| Registro de flota | `lumen-nodo/src/host_mvm.rs` (`registro_de_flota`) |
-| Descubrimiento | `mvm-nas/src/net.rs` + `lumen-flota/src/servicio_anuncio.rs` |
-| Doc operativa y trampas | `mvm-nas/docs/servidor-llm/10-flota-descubrimiento-mcp.md` |
+| The caller signs | `lumen-m-light/src/host.rs` (`mcp:run`) |
+| The receiver verifies | `lumen-mvm/src/serve.rs` (`mcp_run`) |
+| ed25519 identity | `lumen-flota/src/identidad.rs` |
+| Fleet registry | `lumen-nodo/src/host_mvm.rs` (`registro_de_flota`) |
+| Discovery | `lumen-mvm/src/net.rs` + `lumen-flota/src/servicio_anuncio.rs` |
+| Operational doc and traps | `lumen-mvm/docs/servidor-llm/05-flota-mcp.md` |
