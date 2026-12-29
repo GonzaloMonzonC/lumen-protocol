@@ -44,6 +44,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [DEVICES-NUEVOS-2026-12.md](protocol/DEVICES-NUEVOS-2026-12.md) | [DEVICES-NUEVOS-2026-12_ES.md](protocol/DEVICES-NUEVOS-2026-12_ES.md) | ✅ Pair |
 | [FLOTA-REPLICANDO.md](protocol/FLOTA-REPLICANDO.md) | [FLOTA-REPLICANDO_ES.md](protocol/FLOTA-REPLICANDO_ES.md) | ✅ Pair |
 | [NODO-REAL-FLOTA-E2E.md](protocol/NODO-REAL-FLOTA-E2E.md) | [NODO-REAL-FLOTA-E2E_ES.md](protocol/NODO-REAL-FLOTA-E2E_ES.md) | ✅ Pair |
+| [DEVICES-CATALOGO.md](protocol/DEVICES-CATALOGO.md) | [DEVICES-CATALOGO_ES.md](protocol/DEVICES-CATALOGO_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix
