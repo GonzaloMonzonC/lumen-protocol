@@ -880,7 +880,15 @@ impl LmdbStore {
                 c.map.clear();
                 c.version = v;
             }
-            if c.map.len() > 32 {
+            // 29-dic-2026: tope 32 -> 65536. Un scan (p. ej. ^BOOTJSON: 26.439
+            // $O sobre ^INMJSON(K,N), 7 chunks x 3555 K) hacia que la cache se
+            // vaciara entera cada ~5 claves -> se perdia TODO el reaprovecha-
+            // miento y cada $O volvia a enumerar desde LMDB.
+            // Medido en el asus (misma PDB, solo este cambio):
+            //   $O 2o nivel (26.439 llamadas)  1.645 ms -> 707 ms
+            //   ^BOOTOUT (7,2 MB)              2.900 ms -> 1.878 ms
+            //   boot /api/inmo/boot            4,96 s   -> 3,84 s
+            if c.map.len() > 65536 {
                 c.map.clear();
             }
             c.map.insert(pfx, list);
