@@ -24,7 +24,8 @@
 | [DDP-LUMEN-SPEC.md](DDP-LUMEN-SPEC.md) | DDP de LUMEN — especificación | ES |
 | [DDP-QUIC-E2E.md](DDP-QUIC-E2E.md) | DDP over real QUIC — verified | EN |
 | [DDP-QUIC-E2E_ES.md](DDP-QUIC-E2E_ES.md) | DDP sobre QUIC real — verificado | ES |
-| [DDP-SPLIT-BRAIN-DISENO.md](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain — diseño | ES |
+| [DDP-SPLIT-BRAIN-DISENO.md](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain — design | EN |
+| [DDP-SPLIT-BRAIN-DISENO_ES.md](DDP-SPLIT-BRAIN-DISENO_ES.md) | Split-brain — diseño | ES |
 | [DDP_LLM_ACCESS.md](DDP_LLM_ACCESS.md) | DDP API — Routines + Data Access for LLMs | EN |
 | [DEVICE-mcp-run.md](DEVICE-mcp-run.md) | `$DEVICE("mcp:run")` — running a routine on another node, with proof | EN |
 | [DEVICE-mcp-run_ES.md](DEVICE-mcp-run_ES.md) | `$DEVICE("mcp:run")` — ejecutar una rutina en otro nodo, con prueba | ES |
