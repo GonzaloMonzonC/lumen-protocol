@@ -10,7 +10,7 @@
 |---|---|---|
 | [AGENT_USE_CASES.md](AGENT_USE_CASES.md) | A2A use cases: agents that share Namespaces across nodes | EN |
 | [ARQUITECTURA-capas-politica-autoridad.md](ARQUITECTURA-capas-politica-autoridad.md) | Arquitectura revisada — capas reales, política única, autoridad de escritura | ES |
-| [ARQUITECTURA-sitios.md](ARQUITECTURA-sitios.md) | Arquitectura de sitios — las tres capas | ES |
+| [ARQUITECTURA-sitios.md](ARQUITECTURA-sitios.md) | Arquitectura de sitios — las tres capas | EN |
 | [AGENT_USE_CASES_ES.md](AGENT_USE_CASES_ES.md) | Casos de uso A2A: agentes que comparten Namespaces entre nodos | ES |
 | [COGNITIVE_OS_ES.md](COGNITIVE_OS_ES.md) | LUMEN Cognitive OS — Arquitectura Completa | ES |
 | [COGNITIVE_OS.md](COGNITIVE_OS.md) | LUMEN Cognitive OS — Complete Architecture | EN |

@@ -1,46 +1,52 @@
-# Arquitectura de sitios — las tres capas
+# Site architecture — the three layers
 
-> Decidido el 22-nov-2026 por Gonzalo. Sustituye la sección 3 del brief anterior.
+> Decided on 2026-11-22 by Gonzalo. Replaces section 3 of the previous brief.
 
-## Las tres capas, de abajo arriba
+[Español](ARQUITECTURA-sitios_ES.md)
 
-| Capa | Sitio | Qué hace | Tono |
+## The three layers, bottom up
+
+| Layer | Site | What it does | Tone |
 |---|---|---|---|
-| **Motor** | `lumen-protocol.cadences.app` | **La oficial.** Documentación, protocolo, cómo se usa | Proyecto abierto. Explica, no vende |
-| **Producto** | `lumen.cadences.app` | Demo y presentación de Cadences | "Una forma de verlo". Muestra |
-| **Plataforma** | `ecos.cadenceslab.com` | ECOS, la capa superior | Vende |
+| **Engine** | `lumen-protocol.cadences.app` | **The official one.** Documentation, protocol, how to use it | Open project. Explains, does not sell |
+| **Product** | `lumen.cadences.app` | Cadences demo and presentation | "One way of seeing it". Shows |
+| **Platform** | `ecos.cadenceslab.com` | ECOS, the layer above | Sells |
 
-### Por qué `.app` y no `.com`
-- **`.com` vende** — es el dominio comercial del grupo (cadenceslab.com).
-- **`.app` muestra** — es donde vive lo técnico y lo demostrable.
+### Why `.app` and not `.com`
+- **`.com` sells** — it is the group's commercial domain (cadenceslab.com).
+- **`.app` shows** — it is where the technical and the demonstrable live.
 
-Por eso la web oficial del protocolo va en `cadences.app`: es documentación
-técnica, no escaparate comercial. Aunque cadences.app también tenga productos,
-el registro de esta página es "proyecto".
+That is why the official protocol site goes on `cadences.app`: it is technical
+documentation, not a commercial shop window. Even if cadences.app also has
+products, the register of this page is "project".
 
-### La frontera LUMEN / ECOS
-**Se queda como está.** No se mueve nada. Decisión explícita de Gonzalo: no es
-el momento de redefinir qué se libera. La web del protocolo documenta lo que ya
-es público (el repo `lumen-protocol`, MIT); no anuncia liberaciones futuras.
+### The LUMEN / ECOS boundary
+**It stays as it is.** Nothing moves. Gonzalo's explicit decision: it is not the
+time to redefine what gets released. The protocol site documents what is already
+public (the `lumen-protocol` repo, MIT); it does not announce future releases.
 
-## Idioma
+## Language
 
-**Ambos, todo traducido.** Inglés como referencia (es el idioma del README y del
-código), español completo al lado.
+**Both, everything translated.** English as the reference (it is the language of
+the README and the code), full Spanish alongside.
 
-Implementación: selector EN/ES en la cabecera, mismo contenido en ambos.
-- Rutas: `/` (inglés) y `/es/` (español).
-- El contenido vive en un solo sitio y se traduce; no dos webs paralelas.
-- Los docs de `docs/` que estén solo en español hay que traducirlos al inglés.
-  `AGENT_USE_CASES_ES.md` ya está traducido: el README enlaza
-  `AGENT_USE_CASES.md` desde el 23-nov-2026.
+Implementation: EN/ES selector in the header, same content in both.
+- One file per language, side by side: `X.md` (English) and `X_ES.md` (Spanish)
+  → the site serves `X.html` and `X_es.html`.
+- The content lives in one place and is translated; not two parallel sites.
+- Every page links to its counterpart with the `idioma` link in the header.
+- The docs in `docs/` that are Spanish-only must be translated to English.
+  `AGENT_USE_CASES_ES.md` is already translated: the README links
+  `AGENT_USE_CASES.md` and `AGENT_USE_CASES_ES.md` since 2026-12-29.
+- (Superseded: the 22-nov note proposed routes `/` and `/es/` — never implemented;
+  the site uses `index.html` + `index_es.html` and the per-page `idioma` link.)
 
-## Qué NO va en lumen-protocol.cadences.app
-- Chat con agentes en vivo → eso es `ecos.cadenceslab.com`.
-- Tono comercial, superlativos, comparativas con otros frameworks.
+## What does NOT go on lumen-protocol.cadences.app
+- Live agent chat → that is `ecos.cadenceslab.com`.
+- Commercial tone, superlatives, comparisons with other frameworks.
 
-## Relación entre sitios
-- `lumen-protocol` es la referencia técnica. Enlaza a la demo.
-- `lumen` es la demo. Enlaza a la documentación.
-- `ecos` es la plataforma. No se menciona desde el protocolo salvo como
-  "implementación".
+## Relation between sites
+- `lumen-protocol` is the technical reference. Links to the demo.
+- `lumen` is the demo. Links to the documentation.
+- `ecos` is the platform. Not mentioned from the protocol except as
+  "implementation".
