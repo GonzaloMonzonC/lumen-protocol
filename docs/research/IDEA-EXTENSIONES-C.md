@@ -1,8 +1,13 @@
 # Extensiones nativas C/C++ en el MVM — diseño (28-dic-2026)
 
-> **Estado: fases 0 y 1 ✅ hechas** (el device `ext:*` existe: `ext:call`,
-> `ext:list`, `ext:info` en `lumen-m-light/src/ext.rs`). Pendientes: fase 2 (un
-> gap real medible) y fase 3 (`ext:info` en `/estado` y el panel). Ver «Plan».
+> **Estado: implementado (fases 0, 1 y 3 ✅)**. El device `ext:*` existe
+> (`ext:call`, `ext:list`, `ext:info` en `lumen-m-light/src/ext.rs`), y su
+> `ext:info` se ve en el `/health` del nodo (campo `ext`) y en el `/panel`
+> (tarjeta «Librerias nativas (ext)»).
+>
+> Queda **fase 2** (usar UN gap real medible: Vulkan/OpenBLAS/numpy…): es
+> *posible*, no requisito — se elige cuando haya una necesidad medida.
+> Ver «Plan».
 
 ## Qué es
 
@@ -158,7 +163,11 @@ Si el nodo es ARM y la librería da binario ARM (lo normal), se copia y ya.
   compila en wasm (dlopen) → `#[cfg(not(target_arch = "wasm32"))]`.
 - **Fase 2** — UN gap real y medible (sugerencia: OpenBLAS o CUDA para el bucle
   del cruce). **pendiente**.
-- **Fase 3** — `ext:info` en el `/estado` del nodo y en el panel. **pendiente**.
+- **Fase 3** — `ext:info` en el `/estado` del nodo y en el panel. — **✅ hecho
+  (29-dic-2026)**: `/health` expone `"ext"` (`lumen_mlight::ext::ext_info`) y el
+  `/panel` pinta la tarjeta «Librerias nativas (ext)»; feature `dll` añadido a
+  `lumen-mvm` (sin él `ext:*` no existía en el nodo). Verificado con el binario
+  en :8199: `/health` → `"ext":"{}"`, `/panel` → «ninguna libreria cargada».
 
 ## Tabla de decisiones (28-dic-2026)
 
