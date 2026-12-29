@@ -17,7 +17,8 @@
 | [DEMO-DE-VOZ.md](DEMO-DE-VOZ.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
 | [EXTENSIBILIDAD-MVM.md](EXTENSIBILIDAD-MVM.md) | EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1) | ES |
 | [M-LIGHT-WASM-JS_ES.md](M-LIGHT-WASM-JS_ES.md) | M-Light en JavaScript/WASM: la API del motor en el navegador (lo que usa lumen-wasm) | ES |
-| [MAP-FULL-DIAGNOSTICO.md](MAP-FULL-DIAGNOSTICO.md) | El "control de flujo" no era control de flujo: era `MDB_MAP_FULL` | ES |
+| [MAP-FULL-DIAGNOSTICO.md](MAP-FULL-DIAGNOSTICO.md) | The "flow control" was not flow control: it was `MDB_MAP_FULL` | EN |
+| [MAP-FULL-DIAGNOSTICO_ES.md](MAP-FULL-DIAGNOSTICO_ES.md) | El "control de flujo" no era control de flujo: era `MDB_MAP_FULL` | ES |
 | [pdb-first-architecture.md](pdb-first-architecture.md) | PDB-First Persistence Architecture | EN |
 | [PDB_PRIMER.md](PDB_PRIMER.md) | PDB — Process Database (MUMPS-style Hierarchical Key-Value Store) — *not* the Protein Data Bank | EN |
 | [PLAN_EVOLUCION_ES.md](PLAN_EVOLUCION_ES.md) | Plan de evolución: PDB + M-Light + MVM | ES |

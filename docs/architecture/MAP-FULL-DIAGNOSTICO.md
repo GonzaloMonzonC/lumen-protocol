@@ -1,47 +1,54 @@
-# El "control de flujo" no era control de flujo: era `MDB_MAP_FULL`
+# The "flow control" was not flow control: it was `MDB_MAP_FULL`
 
-> 2026-11-24. Investigación completa de las pérdidas de hechos a escala.
-> **Conclusión: nunca hubo un problema de flujo ni de red. El hub se quedaba sin
-> espacio en el mapa de LMDB, y el error se descartaba con un mensaje genérico.**
+> 2026-11-24. Complete investigation of the fact losses at scale.
+> **Conclusion: there never was a flow or network problem. The hub ran out of
+> space in the LMDB map, and the error was discarded with a generic message.**
+
+[Español](MAP-FULL-DIAGNOSTICO_ES.md)
 
 ---
 
-## 1 · El síntoma, medido
+## 1 · The symptom, measured
 
-| Barcos | Muestras | Esperados | Aceptados | "Perdidos" |
+| Boats | Samples | Expected | Accepted | "Lost" |
 |---:|---:|---:|---:|---:|
-| 2 | 12.000 | 24.000 | 24.000 | 0 |
-| 20 | 6.000 | 120.000 | 120.000 | 0 |
-| 20 | 12.000 | 240.000 | **177.709** | 62.291 |
-| 40 | 6.000 | 240.000 | **204.072** | 35.928 |
+| 2 | 12,000 | 24,000 | 24,000 | 0 |
+| 20 | 6,000 | 120,000 | 120,000 | 0 |
+| 20 | 12,000 | 240,000 | **177,709** | 62,291 |
+| 40 | 6,000 | 240,000 | **204,072** | 35,928 |
 
-Parecía que el emisor saturaba al receptor. **Era falso.**
+It looked as if the sender was saturating the receiver. **That was false.**
 
-## 2 · La investigación, y los dos diagnósticos equivocados
+## 2 · The investigation, and the two wrong diagnoses
 
-### 2.1 Consulta a Poli y Zalo
+### 2.1 Asking Poli and Zalo
 
-Ambos fueron claros y ambos apuntaron al sitio equivocado:
+Both were clear and both pointed at the wrong place:
 
-- **Poli:** *"tu `poll()` colapsa tres estados en uno: `recibidos==0` no distingue vacío de cierre"*. Cierto, y era un bug real de la API — pero **no causaba las pérdidas**.
-- **Zalo:** *"no es flow control perdiendo datos; es cierre ordenado prematuro por tu lógica"*. También cierto como principio, y también apuntaba fuera.
+- **Poli:** *"your `poll()` collapses three states into one: `recibidos==0` does
+  not distinguish empty from closed"*. True, and it was a real API bug — but it
+  **did not cause the losses**.
+- **Zalo:** *"it is not flow control losing data; it is an early orderly close from
+  your logic"*. Also true as a principle, and also pointing elsewhere.
 
-Los dos dijeron algo valioso: **QUIC no pierde bytes en silencio**. Si se pierde, es porque alguien cierra. Tenían razón — pero el cierre no era mío.
+Both said something valuable: **QUIC does not lose bytes silently**. If something
+is lost, it is because someone closed. They were right — but the close was not
+mine.
 
-### 2.2 Lo que probé y no funcionó
+### 2.2 What I tried and did not work
 
-| Intento | Resultado |
+| Attempt | Result |
 |---|---|
-| Ventanas de 256 con ACK por lote | 177k → 204k. Mejor, no resuelto |
-| Drenar canales durante `accept` | **Peor**: bloqueaba el aceptador (18k de 120k) |
-| Subir `worker_threads` de 2 a núcleos | Sin efecto |
-| Aceptar conexiones en paralelo | Necesario, pero no suficiente |
+| 256 windows with batched ACK | 177k → 204k. Better, not resolved |
+| Draining channels during `accept` | **Worse**: it blocked the acceptor (18k of 120k) |
+| Raising `worker_threads` from 2 to cores | No effect |
+| Accepting connections in parallel | Necessary, but not enough |
 
-Todo eso eran mejoras reales. **Ninguna era la causa.**
+All of that was real improvement. **None of it was the cause.**
 
-## 3 · La causa, encontrada al instrumentar
+## 3 · The cause, found by instrumenting
 
-Cuando el hub reportó el **error real** en vez de un genérico:
+When the hub reported the **real error** instead of a generic one:
 
 ```
 BARCO 17 recibidos=12000 aceptados=2 rechazados=11998
@@ -51,91 +58,92 @@ BARCO 20 recibidos=12000 aceptados=0 rechazados=12000
     motivo=guardar: LMDB commit(set): MDB_MAP_FULL
 ```
 
-**`recibidos=12000`.** Los hechos **llegaban todos**. Fallaba **guardarlos**.
+**`recibidos=12000`.** The facts **all arrived**. What failed was **saving them**.
 
-El hub tenía `LUMEN_LMDB_MAPSIZE_MB=64`. 240.000 hechos no caben en 64 MB.
+The hub had `LUMEN_LMDB_MAPSIZE_MB=64`. 240,000 facts do not fit in 64 MB.
 
-## 4 · El bug de verdad: el error se descartaba
+## 4 · The real bug: the error was discarded
 
-En `hechos_wire.rs`:
+In `hechos_wire.rs`:
 
 ```rust
-// ANTES
+// BEFORE
 if hechos_store::guardar(host, &h).is_err() {
     r.rechazados += 1;
     r.primer_motivo.get_or_insert_with(|| "no se pudo guardar".into());
 }
 ```
 
-**El error de LMDB se tiraba.** `MDB_MAP_FULL` — que dice exactamente qué pasa y
-cómo arreglarlo — se convertía en *"no se pudo guardar"*. Eso mandó la
-investigación hacia la red durante horas.
+**The LMDB error was thrown away.** `MDB_MAP_FULL` — which says exactly what is
+happening and how to fix it — became *"no se pudo guardar"*. That sent the
+investigation towards the network for hours.
 
 ```rust
-// AHORA
+// NOW
 if let Err(e) = hechos_store::guardar(host, &h) {
     r.rechazados += 1;
     r.primer_motivo.get_or_insert_with(|| format!("guardar: {e:?}"));
 }
 ```
 
-## 5 · El resultado
+## 5 · The result
 
-Con `MAPSIZE=2048`:
+With `MAPSIZE=2048`:
 
-| Barcos | Muestras | Hechos | Aceptados | Rechazados |
+| Boats | Samples | Facts | Accepted | Rejected |
 |---:|---:|---:|---:|---:|
-| 20 | 12.000 | 240.000 | **240.000** | **0** |
-| 40 | 6.000 | 240.000 | **240.000** | **0** |
-| **40** | **12.000** | **480.000** | **480.000** | **0** |
+| 20 | 12,000 | 240,000 | **240,000** | **0** |
+| 40 | 6,000 | 240,000 | **240,000** | **0** |
+| **40** | **12,000** | **480,000** | **480,000** | **0** |
 
-**480.000 hechos, cero pérdidas, 70 segundos.** Con 40 barcos a la vez.
+**480,000 facts, zero losses, 70 seconds.** With 40 boats at once.
 
-## 6 · Los `connection lost` que quedan NO son pérdida
+## 6 · The `connection lost` that remain are NOT loss
 
-Algunos barcos muestran:
+Some boats show:
 
 ```
 BARCO 21 recibidos=12000 aceptados=12000 rechazados=0
     error=QUIC read: connection lost
 ```
 
-Leyendo bien: **recibió 12.000, aceptó 12.000, rechazó 0**. El aviso salta
-cuando el barco cierra su lado después de recibir su ACK final. Es cosmético;
-el hecho es que no se pierde nada.
+Read carefully: **it received 12,000, accepted 12,000, rejected 0**. The warning
+fires when the boat closes its side after receiving its final ACK. It is cosmetic;
+the fact is that nothing is lost.
 
-## 7 · Lo que sí se arregló por el camino (y vale)
+## 7 · What was fixed along the way (and is worth it)
 
-Aunque no eran la causa, estas mejoras son reales y se quedan:
+Although they were not the cause, these improvements are real and stay:
 
-1. **`aceptar_conexion()`** — el hub acepta en paralelo. Sin esto, con 20
-   conexiones, el hub se encallaba esperando streams.
-2. **ACK por ventana** — el emisor no llena la ventana de QUIC.
-3. **Streaming por canal** — el hilo de red no acumula hechos.
-4. **`workers_quic()`** — hilos del runtime según núcleos, no un 2 fijo.
-5. **El error de LMDB se propaga** — el cambio más importante de todos: de aquí
-   salió el diagnóstico.
+1. **`aceptar_conexion()`** — the hub accepts in parallel. Without this, with 20
+   connections, the hub got stuck waiting for streams.
+2. **Per-window ACK** — the sender does not fill the QUIC window.
+3. **Streaming per channel** — the network thread does not accumulate facts.
+4. **`workers_quic()`** — runtime threads by core count, not a fixed 2.
+5. **The LMDB error is propagated** — the most important change of all: the
+   diagnosis came from this.
 
-## 8 · La lección
+## 8 · The lesson
 
-**Un mensaje de error genérico puede costar horas de investigación en la
-dirección equivocada.**
+**A generic error message can cost hours of investigation in the wrong
+direction.**
 
-`"no se pudo guardar"` parecía una precaución razonable: no exponer detalles
-internos. En realidad ocultaba `MDB_MAP_FULL`, que decía literalmente cuál era el
-problema y qué hacer.
+`"no se pudo guardar"` looked like a reasonable precaution: not exposing internal
+details. In reality it hid `MDB_MAP_FULL`, which literally said what the problem
+was and what to do.
 
-Y una segunda: **consultar a otros agentes ayuda, pero ninguno tenía el dato
-decisivo**, porque el dato estaba en un error que yo estaba tirando a la basura.
-La instrumentación valió más que cualquier opinión.
+And a second one: **asking other agents helps, but none of them had the decisive
+data**, because the data was in an error I was throwing away. Instrumentation was
+worth more than any opinion.
 
-## 9 · Lo que queda
+## 9 · What remains
 
-1. **El `MAPSIZE` del hub debe dimensionarse según el volumen esperado**, no ser
-   un valor fijo. Con 40 barcos × 21.600 hechos hará falta más.
-2. **`MDB_MAP_FULL` debería ser un error explícito del sistema**, con nombre
-   propio, no un string dentro de un `Host(...)` anidado.
-3. **La distinción `Vacio | Cerrado` en `poll()`** se resolvió después: `lumen_znet::Lectura`
-   (`Vacio | Datos | Cerrado`) y `poll_estado`/`pump_estado` en `quic_backend.rs`
-   (verificado 17-dic-2026; lo señaló Poli y era correcto). _(Antes decía «sigue pendiente».)_
-4. **Dejar de tirar errores en mensajes genéricos** en el resto del código.
+1. **The hub's `MAPSIZE` must be sized to the expected volume**, not be a fixed
+   value. With 40 boats × 21,600 facts more will be needed.
+2. **`MDB_MAP_FULL` should be an explicit system error**, with its own name, not a
+   string inside a nested `Host(...)`.
+3. **The `Vacio | Cerrado` distinction in `poll()`** was resolved later:
+   `lumen_znet::Lectura` (`Vacio | Datos | Cerrado`) and `poll_estado`/`pump_estado`
+   in `quic_backend.rs` (verified 2026-12-17; Poli pointed it out and was right).
+   _(It used to say «sigue pendiente».)_
+4. **Stop throwing away errors in generic messages** in the rest of the code.
