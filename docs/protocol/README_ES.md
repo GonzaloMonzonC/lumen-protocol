@@ -26,7 +26,8 @@
 | [DDP-QUIC-E2E_ES.md](DDP-QUIC-E2E_ES.md) | DDP sobre QUIC real — verificado | ES |
 | [DDP-SPLIT-BRAIN-DISENO.md](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain — diseño | ES |
 | [DDP_LLM_ACCESS.md](DDP_LLM_ACCESS.md) | DDP API — Routines + Data Access for LLMs | EN |
-| [DEVICE-MCP-RUN.md](DEVICE-MCP-RUN.md) | El device `mcp:run` — ejecutar herramientas desde M | ES |
+| [DEVICE-mcp-run.md](DEVICE-mcp-run.md) | `$DEVICE("mcp:run")` — running a routine on another node, with proof | EN |
+| [DEVICE-mcp-run_ES.md](DEVICE-mcp-run_ES.md) | `$DEVICE("mcp:run")` — ejecutar una rutina en otro nodo, con prueba | ES |
 | [DEVICES-CATALOGO.md](DEVICES-CATALOGO.md) | Device catalogue of the engine | EN |
 | [DEVICES-CATALOGO_ES.md](DEVICES-CATALOGO_ES.md) | Catálogo de devices del motor | ES |
 | [DEVICES-NUEVOS-2026-12.md](DEVICES-NUEVOS-2026-12.md) | New devices (December 2026) | EN |
