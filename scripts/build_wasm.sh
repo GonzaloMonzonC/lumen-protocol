@@ -61,6 +61,13 @@ echo "== wasm-bindgen --target nodejs --out-dir pkg"
 rm -rf pkg
 wasm-bindgen --target nodejs --out-dir pkg "$WASM"
 
+# 29-dic-2026: TAMBIEN el paquete para el NAVEGADOR (ESM). El de nodejs usa
+# require/fs y module.exports -> en una pagina da "exports is not defined".
+# Las webs (lumen-wasm/demo/pkg, lumen-site/site/console/pkg) quieren el web.
+echo "== wasm-bindgen --target web --out-dir pkg-web"
+rm -rf pkg-web
+wasm-bindgen --target web --out-dir pkg-web "$WASM"
+
 echo
 echo "== listo: pkg/ ($(du -h pkg/lumen_mlight_bg.wasm 2>/dev/null | cut -f1) de wasm)"
 echo "   comprobar: LUMEN_REPO=<repo> python test_wasm_vs_nativo.py"
