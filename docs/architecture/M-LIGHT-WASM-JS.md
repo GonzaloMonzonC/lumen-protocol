@@ -102,5 +102,5 @@ Ver [Límites](https://lumen-wasm.cadences.app/06-limites). Lo esencial:
 ## Related
 
 - [M-Light (MVM) — el motor que decide](m-light.md)
-- [RAG en M-Light: de TF-IDF a búsqueda vectorial](RAG-EMBEDDINGS.md)
+- [RAG en M-Light: de TF-IDF a búsqueda vectorial](RAG-EMBEDDINGS_ES.md)
 - [Demo de voz — el bucle cognitivo hablando](DEMO-DE-VOZ.md)

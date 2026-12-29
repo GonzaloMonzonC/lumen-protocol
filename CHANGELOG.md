@@ -222,7 +222,7 @@ lives in `git log` and the GitHub Releases.
   TF-IDF top-1 from 20% to 44% *before* touching the model — segmentation
   matters more than the embedder. Full numbers, including the finding that
   prefixing chunks with their section *hurts* (66% → 75% without it), in
-  [docs/architecture/RAG-EMBEDDINGS.md](docs/architecture/RAG-EMBEDDINGS.md).
+  [docs/architecture/RAG-EMBEDDINGS_ES.md](docs/architecture/RAG-EMBEDDINGS_ES.md).
 
 - **Native MVM: the engine as a Linux `.so`.** `liblumen_mlight.so` (6.5 MB,
   x86_64) built inside the image; C API `lm_compile_json` / `lm_execute_json` /
@@ -230,7 +230,7 @@ lives in `git log` and the GitHub Releases.
   cost hours if unknown: the `W` output lives in **`state.output`**, not at the
   root, and **`gas_limit` must be explicit** or the globals come back empty and
   look like a missing corpus. Both APIs are stateless — globals must be passed
-  on every call. See [docs/architecture/RAG-MVM-NATIVA.md](docs/architecture/RAG-MVM-NATIVA.md).
+  on every call. See [docs/architecture/RAG-MVM-NATIVA_ES.md](docs/architecture/RAG-MVM-NATIVA_ES.md).
 
 ### Fixed
 - **`m-light` build with modern toolchains**: `rust:1.83` fails because

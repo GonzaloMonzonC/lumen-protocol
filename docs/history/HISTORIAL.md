@@ -21,10 +21,10 @@ Estudio de referencia: `cadenceslab-social/analisis/estudio-docs-lumen-protocol-
 
 **Documentos saneados en el mismo lote** (no retirados, solo limpiados):
 
-- `GUIA_VM_API.md` — se quedan los endpoints públicos y el contrato `/vm/execute`; se quitaron las
+- `GUIA_VM_API_ES.md` — se quedan los endpoints públicos y el contrato `/vm/execute`; se quitaron las
   referencias a agentes internos (`Angi→KANBAN`), la URL interna del worker edge y el enlace al
   SSOT. El esquema HMAC **sigue documentado**: es parte del protocolo, no del negocio.
-- `DDP-INDICE.md` y `DDP-DURABILIDAD-CONFIGURABLE.md` — dejaron de enlazar `NAS-NODO-PRUEBAS.md`.
+- `DDP-INDICE_ES.md` y `DDP-DURABILIDAD-CONFIGURABLE.md` — dejaron de enlazar `NAS-NODO-PRUEBAS.md`.
 - `README.md` / `README_ES.md` — retirada la fila que apuntaba al SSOT en la tabla de documentación.
 
 **Nota sobre el historial:** estos ficheros siguen accesibles en commits anteriores. Si afecta al

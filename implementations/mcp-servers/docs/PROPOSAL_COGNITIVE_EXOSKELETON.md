@@ -224,7 +224,7 @@ The model itself is irrelevant. What matters is the exoskeleton.
 
 ## 📚 References
 
-- [LUMEN Cognitive OS Architecture](../../../docs/architecture/COGNITIVE_OS.md)
+- [LUMEN Cognitive OS Architecture](../../../docs/architecture/COGNITIVE_OS_ES.md)
 - [Benchmarks](../../../docs/research/BENCHMARKS.md)
 - [RFC LUMEN](../../../RFC_LUMEN.md)
 - [Thinking Server README](../thinking/README.md)

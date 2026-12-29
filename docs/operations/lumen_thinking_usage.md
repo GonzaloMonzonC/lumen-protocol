@@ -236,7 +236,7 @@ This is what a typical LUMEN session looks like with the current tools:
 ## References
 
 - README: [`README.md`](../../README.md)
-- Cognitive OS architecture: [`docs/architecture/COGNITIVE_OS.md`](../architecture/COGNITIVE_OS.md)
+- Cognitive OS architecture: [`docs/architecture/COGNITIVE_OS_ES.md`](../architecture/COGNITIVE_OS_ES.md)
 - Enterprise stress testing: [`docs/research/enterprise-stress-testing-2026-06-20.md`](../research/enterprise-stress-testing-2026-06-20.md)
 - Token-efficient tools: [`docs/research/token-efficient-tools-2026-06-20.md`](../research/token-efficient-tools-2026-06-20.md)
 - Cognitive Workflows skill: `skills/lumen-cognitive-workflows/SKILL.md`

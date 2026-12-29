@@ -10,7 +10,7 @@
 
 > "Deberíamos revisar el contenido de la página principal de lumen.cadences.app.
 > Es el website del repo oficial lumen-protocol, y diría que no está a la altura.
-> Revisa el README principal: hace mención a CASOS_USO_AGENTES.md y debería salir
+> Revisa el README principal: hace mención a AGENT_USE_CASES_ES.md y debería salir
 > ese doc pero en inglés, no sé si lo tenemos. Y luego como página principal lo que
 > tenemos en lumen.cadences.app no me gusta mucho. Estaría bien dejarlo como una
 > sección... /agentes, /agentes/demo no sé. Pero en la web de un sitio OSS como
@@ -29,7 +29,7 @@ Preguntas abiertas que dejó:
 
 ### 2.1 El doc enlazado está en español
 `README.md` (en inglés, líneas 246 y 364) apunta a
-`docs/architecture/CASOS_USO_AGENTES.md`, y ese documento **está en español** (25 KB).
+`docs/architecture/AGENT_USE_CASES_ES.md`, y ese documento **está en español** (25 KB).
 
 Es un fallo de coherencia real: un lector inglés que pulsa el enlace
 aterriza en otro idioma.

@@ -90,7 +90,7 @@ certificate).
 - `lumen-nodo/src/cadena.rs` — signed samples, chain and block seals.
 - `lumen-nodo/src/identidad.rs` — fleet root, certificates v1/v2 and lifecycle.
 - `lumen-nodo/src/hechos_wire.rs` / `hechos_store.rs` — signed fact seals and compatibility.
-- `docs/security/tls-ml-dsa.md` — TLS spike, certificate sizes and PKI limits.
+- `docs/security/tls-ml-dsa_ES.md` — TLS spike, certificate sizes and PKI limits.
 
 ### Design decisions
 
@@ -208,7 +208,7 @@ Los números cambian con el código. Los tests relevantes son `tests/secure_e2e.
 - `lumen-nodo/src/cadena.rs` — muestras firmadas, cadena y sellos de bloque.
 - `lumen-nodo/src/identidad.rs` — raíz de flota, certificados v1/v2 y ciclo de vida.
 - `lumen-nodo/src/hechos_wire.rs` / `hechos_store.rs` — sellos de hechos y compatibilidad.
-- `docs/security/tls-ml-dsa.md` — spike TLS, tamaños de certificado y límites de PKI.
+- `docs/security/tls-ml-dsa_ES.md` — spike TLS, tamaños de certificado y límites de PKI.
 
 ### Decisiones de diseño
 

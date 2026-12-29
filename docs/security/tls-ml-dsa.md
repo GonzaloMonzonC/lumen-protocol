@@ -1,61 +1,62 @@
-# TLS con certificado ML-DSA — spike y estado
+# TLS with ML-DSA certificate — spike and status
 
-Fecha: 2026-12-04 · Ámbito: `lumen-protocol/implementations/rust` · Estado: **spike integrado en el camino QUIC**.
+English translation of [tls-ml-dsa_ES.md](tls-ml-dsa_ES.md).
 
-## Resultado
+Date: 2026-12-04 · Scope: `lumen-protocol/implementations/rust` · Status: **spike integrated into the QUIC path**.
 
-Se puede hacer TLS 1.3 con:
+## Result
 
-- **intercambio de claves** `X25519MLKEM768` (aws-lc-rs);
-- **certificado X.509 autofirmado con firma ML-DSA-65**;
-- **clave de servidor ML-DSA-65** para `CertificateVerify`;
-- cliente con pin o con `insecure_client_config` (solo desarrollo).
+TLS 1.3 can be done with:
 
-Prueba real del spike (rustls 0.23, `x509-cert 0.3.1`, `ml-dsa 0.1.2`):
+- **key exchange** `X25519MLKEM768` (aws-lc-rs);
+- **self-signed X.509 certificate with ML-DSA-65 signature**;
+- **ML-DSA-65 server key** for `CertificateVerify`;
+- client with pin or with `insecure_client_config` (development only).
+
+Real spike test (rustls 0.23, `x509-cert 0.3.1`, `ml-dsa 0.1.2`):
 
 ```text
 certificado ML-DSA: 5489 bytes; clave privada PKCS8: 54 bytes
 TLS OK: version=Some(TLSv1_3) grupo=Some(X25519MLKEM768) cipher=Some(TLS13_AES_256_GCM_SHA384)
 ```
 
-El mismo arnés con ECDSA servía para descartar el bucle TLS. El fallo inicial del spike era nuestro:
-el vuelo del servidor viene en tres records TLS y solo se entregaba el primero al cliente.
+The same harness with ECDSA served to rule out the TLS loop. The initial spike failure was ours:
+the server flight arrives in three TLS records and only the first one was delivered to the client.
 
-## Cambios en el repo
+## Changes in the repo
 
-- `src/quic.rs::generate_self_signed_cert` genera un certificado **v3 autofirmado con ML-DSA-65**
-  usando `x509-cert` + `ml-dsa`.
-- `SkipCertVerifier` anuncia `ML_DSA_65` entre sus esquemas; si no, el cliente no ofrece el
-  esquema y el servidor no puede autenticarse con una clave/certificado ML-DSA.
-- `PinnedVerifier` ya usaba todos los esquemas del provider (`aws-lc-rs`), incluidos ML-DSA.
-- `rcgen` deja de usarse en el camino TLS.
-- Tests: `lumen` lib con `quic` **191/191**, `quic_e2e` 1/1.
+- `src/quic.rs::generate_self_signed_cert` generates a **v3 self-signed certificate with ML-DSA-65**
+  using `x509-cert` + `ml-dsa`.
+- `SkipCertVerifier` advertises `ML_DSA_65` among its schemes; otherwise the client does not offer
+  the scheme and the server cannot authenticate with an ML-DSA key/certificate.
+- `PinnedVerifier` already used all the provider's schemes (`aws-lc-rs`), including ML-DSA.
+- `rcgen` is no longer used in the TLS path.
+- Tests: `lumen` lib with `quic` **191/191**, `quic_e2e` 1/1.
 
-## Límites (importantes)
+## Limits (important)
 
-1. **No hay PKI.** El certificado es autofirmado; no hay CA, cadena de confianza, `not_after`
-   gestionado ni revocación TLS. El cliente confía por **pin SHA-256** o por la capa LUMEN
-   (`insecure_client_config` + auth ML-DSA de aplicación).
-2. **No es un certificado público.** Los navegadores/CA públicas no aceptan ML-DSA todavía.
-   Para un endpoint público haría falta una cadena X.509 ML-DSA, distribución de confianza y
-   rotación; es un proyecto de PKI, no un cambio de `cert generation`.
-3. **Tamaño:** ~5,5 KB de certificado y ~3,3 KB de firma ML-DSA por vuelo TLS; el handshake
-   sigue entrando de sobra en QUIC, pero no es gratis.
-4. **El pin cubre el certificado completo.** Cambiar el certificado (rotación) obliga a
-   actualizar el pin; el certificado no tiene SAN utilizable para validación de nombre.
+1. **There is no PKI.** The certificate is self-signed; there is no CA, trust chain, managed
+   `not_after`, or TLS revocation. The client trusts by **SHA-256 pin** or through the LUMEN layer
+   (`insecure_client_config` + application-level ML-DSA auth).
+2. **It is not a public certificate.** Browsers/public CAs do not accept ML-DSA yet.
+   A public endpoint would need an ML-DSA X.509 chain, trust distribution, and
+   rotation; it is a PKI project, not a change to `cert generation`.
+3. **Size:** ~5.5 KB certificate and ~3.3 KB ML-DSA signature per TLS flight; the handshake
+   still fits comfortably in QUIC, but it is not free.
+4. **The pin covers the entire certificate.** Changing the certificate (rotation) forces
+   updating the pin; the certificate has no usable SAN for name validation.
 
-## Decisión
+## Decision
 
-Para la flota LUMEN actual, el **KEM híbrido + auth ML-DSA de aplicación + pin** ya cubre el
-modelo de amenaza. El certificado TLS ML-DSA cierra la firma del certificado en el borde, pero
-**no sustituye** a una PKI. No se debe vender como “TLS público post-cuántico” hasta tener
-cadena y confianza distribuidas.
+For the current LUMEN fleet, the **hybrid KEM + application-level ML-DSA auth + pin** already covers the
+threat model. The ML-DSA TLS certificate closes certificate signing at the edge, but it
+**does not replace** a PKI. It must not be sold as “public post-quantum TLS” until there is a
+chain and distributed trust.
 
-## Agente Quantum
+## Quantum agent
 
-El agente Quantum (`lumen-mcp-quantum`, panel `⚛️ Cuántica` de cadences.app) tiene ~80 hallazgos
-diarios de **QEC, hardware y caracterización de ruido**. Las coincidencias con “TLS” en sus
-informes son *two-level systems* (defectos de ruido), no Transport Layer Security; no hay
-investigación PQC/X.509 directamente aprovechable. Sí puede rastrear una línea PQC si se le
-asigna como tema (NIST PQC, ML-DSA, X.509 post-cuántico, QKD), pero hoy no aporta evidencia
-para este spike.
+The Quantum agent (`lumen-mcp-quantum`, `⚛️ Cuántica` panel of cadences.app) has ~80 daily findings
+on **QEC, hardware, and noise characterization**. Matches for “TLS” in its reports are
+*two-level systems* (noise defects), not Transport Layer Security; there is no directly usable
+PQC/X.509 research. It can track a PQC line if it is assigned as a topic (NIST PQC, ML-DSA,
+post-quantum X.509, QKD), but today it provides no evidence for this spike.

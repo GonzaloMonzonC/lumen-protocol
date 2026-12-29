@@ -198,7 +198,7 @@ What a signed-fact ledger actually costs. Banch: `lumen-nodo/src/bin/bench_lumen
 - Para publicar una cifra de otra máquina: medirla allí, con frecuencia fija y
   3–5 pasadas.
 
-Estado por afirmación, con lo que está y lo que no: [`ESTADO-REAL-POR-AFIRMACION.md`](ESTADO-REAL-POR-AFIRMACION.md).
+Estado por afirmación, con lo que está y lo que no: [`ESTADO-REAL-POR-AFIRMACION_ES.md`](ESTADO-REAL-POR-AFIRMACION_ES.md).
 
 ## Script-level operations (milliseconds)
 

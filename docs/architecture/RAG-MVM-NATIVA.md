@@ -1,34 +1,36 @@
-# MVM nativa: el motor M-Light en Linux
+# Native MVM: the M-Light engine on Linux
 
-> Implementado el 21-nov-2026. Complementa a [`RAG-EMBEDDINGS.md`](RAG-EMBEDDINGS.md).
+> English translation of [RAG-MVM-NATIVA_ES.md](RAG-MVM-NATIVA_ES.md).
 
-## WASM o nativa: cuándo cada una
+> Implemented on 21-Nov-2026. Complements [`RAG-EMBEDDINGS_ES.md`](RAG-EMBEDDINGS_ES.md).
 
-El motor compila a dos destinos. No son alternativas excluyentes, sirven a
-cosas distintas.
+## WASM or native: when to use each
 
-| | WASM (`pkg/`) | Nativa (`liblumen_mlight.so`) |
+The engine compiles to two targets. They are not mutually exclusive alternatives;
+they serve different purposes.
+
+| | WASM (`pkg/`) | Native (`liblumen_mlight.so`) |
 |---|---|---|
-| Tamaño | **1,2 MB** | 6,5 MB |
-| Arranque | milisegundos | milisegundos |
-| Corre en | navegador, edge, nodos de 32 bits | Linux (contenedor, servidor) |
-| Capacidades nuevas | implementar en Rust y recompilar | igual, pero cabe todo |
-| Embeddings en proceso | **no** (modelo de 120 MB) | **sí** |
-| Servicios externos | necesita un vectorizador aparte | ninguno |
+| Size | **1,2 MB** | 6,5 MB |
+| Startup | milliseconds | milliseconds |
+| Runs on | browser, edge, 32-bit nodes | Linux (container, server) |
+| New capabilities | implement in Rust and recompile | same, but everything fits |
+| In-process embeddings | **no** (120 MB model) | **yes** |
+| External services | needs a separate vectorizer | none |
 
-**Regla práctica**:
+**Rule of thumb**:
 
-- **WASM** si el objetivo es portabilidad: que el mismo motor funcione en un
-  navegador, en un nodo de 32 bits y en un contenedor.
-- **Nativa** si el objetivo es un servicio con todo dentro: menos piezas, menos
-  contenedores, menos cosas que se caigan.
+- **WASM** if the goal is portability: the same engine working in a browser, on
+  a 32-bit node and in a container.
+- **Native** if the goal is a service with everything inside: fewer pieces,
+  fewer containers, fewer things that can fall over.
 
-Para servir un buscador con embeddings, la nativa gana: **un contenedor en vez
-de dos**.
+To serve a search engine with embeddings, native wins: **one container instead
+of two**.
 
-## La API C
+## The C API
 
-El `.so` exporta tres funciones:
+The `.so` exports three functions:
 
 ```c
 char *lm_compile_json(const char *source);
@@ -36,27 +38,29 @@ char *lm_execute_json(const char *request_json);
 void  lm_string_free(char *value);
 ```
 
-Las cadenas devueltas son del motor: hay que liberarlas con `lm_string_free`.
-Olvidarlo es una fuga lenta que solo se nota en un servicio de larga vida.
+The returned strings belong to the engine: they must be freed with
+`lm_string_free`. Forgetting it is a slow leak that only shows up in a long-lived
+service.
 
-### La petición
+### The request
 
 ```json
 {
-  "program": { ...lo que devolvió lm_compile_json... },
-  "globals": [ ...los globals de la llamada anterior... ],
+  "program": { ...what lm_compile_json returned... },
+  "globals": [ ...the globals from the previous call... ],
   "gas_limit": 50000000
 }
 ```
 
-**Los globals se pasan en cada llamada.** El motor es sin estado: lo que
-cargaste antes no existe ahora. Si no se pasan, `rag:embed:stats` responde
-`vecs=0` y parece que el corpus no cargó, cuando lo que pasa es que se perdió.
+**The globals are passed on every call.** The engine is stateless: what you
+loaded before does not exist now. If they are not passed, `rag:embed:stats`
+answers `vecs=0` and it looks like the corpus did not load, when what actually
+happened is that it was lost.
 
-**`gas_limit` explícito.** Sin él, cargar 341 trozos con sus 384 floats se
-queda corto y devuelve los globals vacíos — el mismo síntoma, otra causa.
+**Explicit `gas_limit`.** Without it, loading 341 chunks with their 384 floats
+falls short and returns the globals empty — the same symptom, another cause.
 
-### La respuesta
+### The response
 
 ```json
 {
@@ -71,15 +75,16 @@ queda corto y devuelve los globals vacíos — el mismo síntoma, otra causa.
 }
 ```
 
-⚠️ **La salida del `W` está en `state.output`, NO en la raíz.**
+⚠️ **The `W` output is in `state.output`, NOT at the root.**
 
-En la API WASM la respuesta trae `output` en la raíz. En la API C viene dentro
-de `state`. Copiar código de una a otra sin mirar esto da `output = None` con
-`ok = true`, que es el peor error posible: parece que funciona.
+In the WASM API the response carries `output` at the root. In the C API it comes
+inside `state`. Copying code from one to the other without noticing this gives
+`output = None` with `ok = true`, which is the worst possible error: it looks
+like it works.
 
-## Compilar
+## Building
 
-### Para Linux nativo (desde el propio Linux, o en Docker)
+### For native Linux (from Linux itself, or in Docker)
 
 ```bash
 cd build-iso-i686/mlight-so
@@ -87,26 +92,28 @@ cargo build --release
 # → target/release/liblumen_mlight.so
 ```
 
-**La versión de Rust importa.** Con `rust:1.83` falla: `zeroize 1.9.2` exige la
-feature `edition2024`, no estabilizada hasta 1.85. La máquina de desarrollo
-usa 1.95. Si se sube el toolchain local, subir también el de la imagen.
+**The Rust version matters.** With `rust:1.83` it fails: `zeroize 1.9.2`
+requires the `edition2024` feature, not stabilized until 1.85. The development
+machine uses 1.95. If the local toolchain is raised, raise the image's too.
 
-### Para i686 (nodos de 32 bits)
+### For i686 (32-bit nodes)
 
 ```bash
 bash build-i686-so-gnu.sh
 # → build-iso-i686/mlight-so/target/i686-unknown-linux-gnu/release/liblumen_mlight.so
 ```
 
-Usa `zigcc-i686` como compilador cruzado y **glibc**: musl no soporta `cdylib`.
+It uses `zigcc-i686` as the cross compiler and **glibc**: musl does not support
+`cdylib`.
 
-### Compilar cruzado desde Windows a x86_64
+### Cross-compiling from Windows to x86_64
 
-No está soportado en esta máquina: falta `x86_64-linux-gnu-gcc`. Si hace falta,
-la vía limpia es compilar dentro de la imagen de Docker (ver el Dockerfile de
-ejemplo abajo), que es reproducible y no depende del toolchain local.
+Not supported on this machine: `x86_64-linux-gnu-gcc` is missing. If it is
+needed, the clean path is to build inside the Docker image (see the example
+Dockerfile below), which is reproducible and does not depend on the local
+toolchain.
 
-## Ejemplo: contenedor con motor + embeddings en un solo proceso
+## Example: container with engine + embeddings in a single process
 
 ```dockerfile
 FROM rust:1.95-slim AS motor
@@ -127,10 +134,10 @@ COPY servidor.py /app/
 CMD ["python", "/app/servidor.py"]
 ```
 
-`libgomp1` es necesario para onnxruntime (lo usa fastembed). Sin él, el modelo
-no carga y el error no lo dice claramente.
+`libgomp1` is needed for onnxruntime (fastembed uses it). Without it, the model
+does not load and the error does not say so clearly.
 
-## Envoltorio mínimo en Python
+## Minimal Python wrapper
 
 ```python
 import ctypes, json
@@ -163,13 +170,13 @@ def ejecuta(src: str) -> str:
         "gas_limit": 50_000_000,
     }).encode())))
     if isinstance(r.get("globals"), list):
-        GLOBALS = r["globals"]          # imprescindible: el motor no recuerda
+        GLOBALS = r["globals"]          # essential: the engine does not remember
     if r.get("error"):
         raise RuntimeError(r["error"])
-    return (r.get("state") or {}).get("output", "")    # OJO: state.output
+    return (r.get("state") or {}).get("output", "")    # NOTE: state.output
 ```
 
-## Comprobación rápida
+## Quick check
 
 ```bash
 docker run --rm -v $PWD/datos:/datos:ro mi-mvm-native \
@@ -180,28 +187,29 @@ print(json.loads(urllib.request.urlopen('http://127.0.0.1:8183/health').read()))
 # → {"ok": true, "trozos": 235, "dim": 768, "error": null}
 ```
 
-Si `ok` es `false` y `error` dice «esperaba N vecs, hay 0», el problema está en
-la carga (globals perdidos o gas insuficiente), no en el corpus.
+If `ok` is `false` and `error` says `esperaba N vecs, hay 0`, the problem is in
+the load (lost globals or insufficient gas), not in the corpus.
 
 ---
 
-## Qué le corresponde al motor y qué no
+## What is the engine's job, and what is not
 
-El motor hace **una cosa bien**: dado un vector de pregunta y un corpus de
-vectores precargados, devuelve los k trozos más parecidos por producto escalar.
-Es la operación del bucle de búsqueda, y la hace sin modelo dentro, sin
-dependencias y en cualquier arquitectura donde Rust compile.
+The engine does **one thing well**: given a query vector and a corpus of
+preloaded vectors, it returns the k most similar chunks by dot product.
+That is the operation of the search loop, and it performs it with no model
+inside, no dependencies, and on any architecture where Rust compiles.
 
-Eso lo hace útil en sitios donde otros stacks no caben: un nodo de 32 bits, un
-contenedor mínimo, un servicio que debe arrancar en milisegundos.
+That makes it useful in places where other stacks do not fit: a 32-bit node, a
+minimal container, a service that must start in milliseconds.
 
-**Lo que no le corresponde** es decidir la calidad de la búsqueda. El troceado,
-la elección del modelo de embeddings y el umbral se deciden fuera, con datos, y
-se meten como datos. El motor no opina: ejecuta.
+**What is not its job** is deciding the quality of the search. The chunking, the
+choice of embedding model and the threshold are decided outside, with data, and
+fed in as data. The engine does not opine: it executes.
 
-Ese reparto tiene una ventaja práctica: mejorar el RAG **no exige recompilar el
-motor**. Se cambian los vectores y el corpus, y el motor sigue igual. Cambiar el
-troceado de un manual completo es regenerar un JSON, no tocar Rust.
+That split has a practical advantage: improving the RAG **does not require
+recompiling the engine**. The vectors and the corpus are changed, and the engine
+stays the same. Changing the chunking of a whole manual is regenerating a JSON,
+not touching Rust.
 
-Ver [`RAG-EMBEDDINGS.md`](RAG-EMBEDDINGS.md) para las tres decisiones que sí
-determinan la calidad (troceado, modelo, umbral), con las cifras medidas.
+See [`RAG-EMBEDDINGS_ES.md`](RAG-EMBEDDINGS_ES.md) for the three decisions that do
+determine quality (chunking, model, threshold), with the measured figures.

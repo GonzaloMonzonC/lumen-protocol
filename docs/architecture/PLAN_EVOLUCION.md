@@ -1,434 +1,435 @@
-# Plan de evolución: PDB + M-Light + MVM
+# Evolution plan: PDB + M-Light + MVM
 
-> ⚠️ **NOTA (Julio 2026):** Este documento describe el plan original (Python → Rust).
-> La migración a Rust se completó en julio 2026 (S1-S4). Ver estado actual en
-> [ROADMAP_MLIGHT.md](ROADMAP_MLIGHT.md) y [ARCHITECTURE.md](../../ARCHITECTURE.md).
-> Este documento queda como referencia histórica del diseño inicial.
+> English translation of [PLAN_EVOLUCION_ES.md](PLAN_EVOLUCION_ES.md).
 
-> Hoja de ruta técnica para el núcleo del ecosistema LUMEN.
-> Dirigido al equipo actual y nuevos miembros.
+> ⚠️ **NOTE (July 2026):** This document describes the original plan (Python → Rust).
+> The migration to Rust was completed in July 2026 (S1-S4). See current status in
+> [ROADMAP_MLIGHT_ES.md](ROADMAP_MLIGHT_ES.md) and [ARCHITECTURE.md](../../ARCHITECTURE.md).
+> This document remains as a historical reference of the initial design.
+
+> Technical roadmap for the core of the LUMEN ecosystem.
+> Aimed at the current team and new members.
 >
-> Fecha: 2026-07-14 · Autores: Gonzalo + Zalo + Hermes
-> Revisión: v1.1 — corregido contra el código real (ver `ajustes.md` en raíz).
-> Documento canónico: este fichero. Los borradores pegados en chat quedan superseded.
+> Date: 2026-07-14 · Authors: Gonzalo + Zalo + Hermes
+> Revision: v1.1 — corrected against the real code (see `ajustes.md` at the root).
+> Canonical document: this file. Drafts pasted into chat are superseded.
 
 ---
 
-## 0. Resumen ejecutivo
+## 0. Executive summary
 
-LUMEN no es "un MUMPS para personas". Es una **pila de ejecución para agentes**:
+LUMEN is not "a MUMPS for people". It is an **execution stack for agents**:
 
 ```
-Agentes (Hermes, Zalo, Lisa, Tom, Angi, Campo...)
-├── M / M-Light        ← lenguaje de ejecución para agentes
-├── MVM                ← jobs, rutinas, mailboxes, cron
-├── PDB (^GLOBALS)     ← memoria compartida jerárquica sin esquema
-├── LUMEN              ← transporte binario zero-copy (SHM, QUIC)
-└── DDP                ← replicación del mismo namespace entre nodos
+Agents (Hermes, Zalo, Lisa, Tom, Angi, Campo...)
+├── M / M-Light        ← execution language for agents
+├── MVM                ← jobs, routines, mailboxes, cron
+├── PDB (^GLOBALS)     ← shared hierarchical memory with no schema
+├── LUMEN              ← zero-copy binary transport (SHM, QUIC)
+└── DDP                ← replication of the same namespace between nodes
 ```
 
-Cada capa está optimizada para el recurso escaso del agente: el **token y el
-round-trip**. M comprime el programa (~15 tokens vs ~10.000 en tool-calls JSON),
-los globals comprimen el esquema (no hay), LUMEN comprime el cable, DDP comprime
-la distancia.
+Every layer is optimized for the agent's scarce resource: **tokens and
+round-trips**. M compresses the program (~15 tokens vs ~10,000 in JSON tool-calls),
+globals compress the schema (there is none), LUMEN compresses the wire, DDP compresses
+distance.
 
-**El problema actual:** la implementación es Python puro (~24.000 líneas, bus
-factor 1). El concepto es correcto; el motor tiene techo.
+**The current problem:** the implementation is pure Python (~24,000 lines, bus
+factor 1). The concept is right; the engine has a ceiling.
 
-**El plan:** congelar la superficie (spec), optimizar el motor por dentro sin que
-los consumidores lo noten.
+**The plan:** freeze the surface (spec), optimize the engine internally without
+consumers noticing.
 
 ---
 
-## 1. ¿Qué tenemos hoy? (verificado 2026-07-14)
+## 1. What do we have today? (verified 2026-07-14)
 
-### PDB — almacén jerárquico KV sobre SQLite
+### PDB — hierarchical KV store on SQLite
 
-- ~3.200 líneas en `implementations/mcp-servers/pdb/pdb_tools.py`
-- Operaciones: SET/GET/$ORDER/$DATA/KILL/$INCREMENT/MERGE/LOCK/batch/query
-- Auto-índices ^IDX, triggers ON SET/ON KILL, FTS5, embeddings (sqlite-vec)
+- ~3,200 lines in `implementations/mcp-servers/pdb/pdb_tools.py`
+- Operations: SET/GET/$ORDER/$DATA/KILL/$INCREMENT/MERGE/LOCK/batch/query
+- Auto-indexes ^IDX, triggers ON SET/ON KILL, FTS5, embeddings (sqlite-vec)
 - **15 μs/GET, 58K GET/s, 27K insert/s**
-- Codificación orden-preservante de subkeys (portable byte a byte)
+- Order-preserving encoding of subkeys (portable byte by byte)
 
-### M-Light — intérprete M (dos generaciones conviviendo)
+### M-Light — M interpreter (two generations living side by side)
 
-- **v1**: ~1.350 líneas en `mcp-servers/pdb/m_light.py` — intérprete directo,
-  emulación de memoria de sistema MSM para $VIEW, stub inteligente (41) con
-  runtime dispatch (ver `pdb/references/zfuncs-runtime-dispatch.md`)
-- **v2**: compilador (`pdb-sync/m_light_compiler.py`) + stack-VM
-  (`pdb-sync/m_stackvm.py`, VM_VERSION 2.0.0) con bytecode cache en ^ROUTINE
-  e invalidación SHA256
-- ~70% de la sintaxis MSM STU: $O/$G/$D/$P/$E/$S/$L/$F/$TR,
+- **v1**: ~1,350 lines in `mcp-servers/pdb/m_light.py` — direct interpreter,
+  MSM system memory emulation for $VIEW, smart stub (41) with
+  runtime dispatch (see `pdb/references/zfuncs-runtime-dispatch.md`)
+- **v2**: compiler (`pdb-sync/m_light_compiler.py`) + stack-VM
+  (`pdb-sync/m_stackvm.py`, VM_VERSION 2.0.0) with bytecode cache in ^ROUTINE
+  and SHA256 invalidation
+- ~70% of MSM STU syntax: $O/$G/$D/$P/$E/$S/$L/$F/$TR,
   FOR/IF/GOTO/DO/QUIT/NEW, READ/WRITE/OPEN/USE/CLOSE
-- Superficies de ejecución: triggers, pdb_m_eval, REPL M, consola web
-  (`m_console.py`, puertos 8084/8085, ZW/ZR/ZJOB), API HTTP
-  `POST /vm/execute` (`vm_api.py`, puerto 8081), dashboards D^SS/D^GS/D^%SS
+- Execution surfaces: triggers, pdb_m_eval, M REPL, web console
+  (`m_console.py`, ports 8084/8085, ZW/ZR/ZJOB), HTTP API
+  `POST /vm/execute` (`vm_api.py`, port 8081), D^SS/D^GS/D^%SS dashboards
 
-### MVM — scheduler de procesos M
+### MVM — M process scheduler
 
-- ~1.550 líneas en `mcp-servers/pdb/mvm.py` (⚠ no en pdb-sync como decía el
-  borrador anterior)
-- Estados: READY/RUNNING/WAITING/BLOCKED/HALTED/HIBERNATE/DEAD
-- Mailboxes ($IO 99), jobs background tipo cron, gas por tick
-- **Estado de proceso persistido en ^STATE/^PROCESSES** — clave para ejecución durable
+- ~1,550 lines in `mcp-servers/pdb/mvm.py` (⚠ not in pdb-sync as the
+  previous draft said)
+- States: READY/RUNNING/WAITING/BLOCKED/HALTED/HIBERNATE/DEAD
+- Mailboxes ($IO 99), cron-like background jobs, gas per tick
+- **Process state persisted in ^STATE/^PROCESSES** — key for durable execution
 
-### DDP — sincronización distribuida (más avanzado de lo que se creía)
+### DDP — distributed synchronization (more advanced than believed)
 
-Hay **dos implementaciones paralelas** que hay que consolidar:
+There are **two parallel implementations** that must be consolidated:
 
-1. `implementations/ddp_sync.py` — pull de rutinas desde Cloudflare Worker;
-   push local→edge es no-op (`pdb_get_pending_local` devuelve `[]`,
+1. `implementations/ddp_sync.py` — pulls routines from a Cloudflare Worker;
+   local→edge push is a no-op (`pdb_get_pending_local` returns `[]`,
    ddp_sync.py:131-139)
-2. **Suite pdb-sync** (la nueva, funcional): `pdb_journal.py` (journal en
-   ^CHANGES con source tagging y anti-bucle), `pdb_journal_daemon.py`,
+2. **pdb-sync suite** (the new one, functional): `pdb_journal.py` (journal in
+   ^CHANGES with source tagging and anti-loop), `pdb_journal_daemon.py`,
    `pdb_journal_ddp_bridge.py`, `pdb_journal_recovery.py`,
-   `pdb_sync_engine.py`, `pdb_ddp_client.py`. Mirroring bidireccional
-   local↔edge validado (TEST-01 7/7, TEST-02 5/5, TEST-04 12/12,
+   `pdb_sync_engine.py`, `pdb_ddp_client.py`. Bidirectional mirroring
+   local↔edge validated (TEST-01 7/7, TEST-02 5/5, TEST-04 12/12,
    pipeline ~180ms RTT)
 
-⚠ **Colisión de nombres:** el equipo llama "WAL" al journal de aplicación
-(`pdb_journal.py` → ^CHANGES). No confundir con el `journal_mode=WAL` de
-SQLite. En docs nuevos: "journal DDP" para el de aplicación, "SQLite WAL"
-para el pragma.
+⚠ **Name collision:** the team calls the application journal "WAL"
+(`pdb_journal.py` → ^CHANGES). Do not confuse it with SQLite's `journal_mode=WAL`.
+In new docs: "DDP journal" for the application one, "SQLite WAL" for the pragma.
 
-### Lo que NO funciona bien hoy
+### What does NOT work well today
 
-| Problema | Impacto | Causa raíz |
+| Problem | Impact | Root cause |
 |----------|---------|------------|
-| ~~Escritura lenta~~ ✅ RESUELTO 2026-07-14 | Era ~115-130 SET/s; ahora 15-21K SET/s vía tool_set (ver BENCHMARKS.md) | `journal_mode=DELETE` → WAL centralizado en `_apply_pragmas()` |
-| ~~Conflicto WAL/DELETE activo~~ ✅ RESUELTO 2026-07-14 | Producía `database is locked` intermitentes | Todas las conexiones usan ya WAL; verificado 1 escritor + 3 lectores concurrentes sin errores |
-| Sin concurrencia real | Una conexión SQLite única con lock de thread | `check_same_thread=False` + single connection |
-| ~~DDP duplicado~~ ✅ RESUELTO 2026-07-14 | `ddp_sync.py` es wrapper deprecated de la suite pdb-sync; push ya no es no-op | Una sola implementación canónica |
-| ~~Journal sin seq monótono~~ ✅ RESUELTO 2026-07-14 | `^CHANGES("journal", seq)` + cursores + migrate_legacy | Orden total de replay garantizado |
-| ~~22 accesos directos a SQLite~~ ✅ RESUELTO 2026-07-14 | 15 consumidores migrados a `pdb_connect()`/`_pdb.py`; guard ratchet en `tests_contract.py` | Quedan solo bench/tests exentos |
-| ~~Rutas hardcodeadas rotas~~ ✅ RESUELTO 2026-07-14 | 83 ficheros migrados a `_paths.py` (repo-relativo) | Quedan solo scripts legacy de bench/debug con rutas Windows |
-| Sin spec formal | El código ES la especificación | No hay documento normativo del subset M |
-| ~~Sin multi-tenancy~~ ✅ RESUELTO 2026-07-14 | Macaroons con caveats ns_prefix/op en bridge y DDP | Falta verificación en el edge worker (v2) |
-| Sin TSTART/TCOMMIT | Dos agentes no pueden mantener invariantes atómicos | Falta transacciones multi-clave |
-| Indirection (@) incompleta | No se puede ejecutar un nombre de global contenido en una variable desde M | Existe embrión a nivel tool (`pdb_indirect.py` + tests); falta el operador @ en M-Light |
+| ~~Slow writes~~ ✅ RESOLVED 2026-07-14 | It was ~115-130 SET/s; now 15-21K SET/s via tool_set (see BENCHMARKS.md) | `journal_mode=DELETE` → WAL centralized in `_apply_pragmas()` |
+| ~~Active WAL/DELETE conflict~~ ✅ RESOLVED 2026-07-14 | Produced intermittent `database is locked` | All connections already use WAL; verified 1 writer + 3 concurrent readers with no errors |
+| No real concurrency | A single SQLite connection with a thread lock | `check_same_thread=False` + single connection |
+| ~~Duplicated DDP~~ ✅ RESOLVED 2026-07-14 | `ddp_sync.py` is a deprecated wrapper of the pdb-sync suite; push is no longer a no-op | A single canonical implementation |
+| ~~Journal with no monotonic seq~~ ✅ RESOLVED 2026-07-14 | `^CHANGES("journal", seq)` + cursors + migrate_legacy | Total replay order guaranteed |
+| ~~22 direct accesses to SQLite~~ ✅ RESOLVED 2026-07-14 | 15 consumers migrated to `pdb_connect()`/`_pdb.py`; guard ratchet in `tests_contract.py` | Only exempt bench/tests remain |
+| ~~Broken hardcoded paths~~ ✅ RESOLVED 2026-07-14 | 83 files migrated to `_paths.py` (repo-relative) | Only legacy bench/debug scripts with Windows paths remain |
+| No formal spec | The code IS the specification | There is no normative document for the M subset |
+| ~~No multi-tenancy~~ ✅ RESOLVED 2026-07-14 | Macaroons with ns_prefix/op caveats in bridge and DDP | Edge worker verification still missing (v2) |
+| No TSTART/TCOMMIT | Two agents cannot maintain atomic invariants | Multi-key transactions missing |
+| Incomplete indirection (@) | You cannot execute a global name held in a variable from M | There is an embryo at the tool level (`pdb_indirect.py` + tests); the @ operator is missing in M-Light |
 
 ---
 
-## 2. La estrategia: spec first, motor después
+## 2. The strategy: spec first, engine later
 
-El principio rector: **separar el QUÉ del CÓMO**.
+The guiding principle: **separate the WHAT from the HOW**.
 
-- **QUÉ** (la superficie): globals + M + jobs + DDP. Eso es el producto. No cambia.
-- **CÓMO** (el motor): SQLite hoy, redb mañana, Rust pasado mañana. Eso es
-  sustituible.
+- **WHAT** (the surface): globals + M + jobs + DDP. That is the product. It does not change.
+- **HOW** (the engine): SQLite today, redb tomorrow, Rust the day after. That is
+  replaceable.
 
-### 2.1 Cerrar el contrato de datos (PDB API)
+### 2.1 Close the data contract (PDB API)
 
-Hoy el "contrato" son las tools: `pdb_set`, `pdb_get`, `pdb_order`, `pdb_data`,
+Today the "contract" is the tools: `pdb_set`, `pdb_get`, `pdb_order`, `pdb_data`,
 `pdb_kill`, `pdb_incr`, `pdb_merge`, `pdb_lock`, `pdb_batch_set`, `pdb_query`,
 `pdb_fts_search`...
 
-Pero **22 ficheros abren SQLite directamente** (~14 de producción: 10 en
-`thinking/`, `ddp_sync.py`, y `pdb_type.py`/`pdb_help_system.py`/`pdb_ttl.py`/
-`m_routines.py` en pdb-sync; el resto son bench/tests exentables).
+But **22 files open SQLite directly** (~14 in production: 10 in
+`thinking/`, `ddp_sync.py`, and `pdb_type.py`/`pdb_help_system.py`/`pdb_ttl.py`/
+`m_routines.py` in pdb-sync; the rest are exemptable bench/tests).
 
-**Acción:** para cada consumidor de producción:
-- Si hace algo que ya tiene tool → refactorizar para usar la tool
-- Si hace algo nuevo → añadir tool nueva
-- Prohibir `sqlite3.connect` fuera de `pdb_tools.py`
-- **Una sola fuente de `PDB_PATH`** (env var + default), cero rutas hardcodeadas
+**Action:** for each production consumer:
+- If it does something that already has a tool → refactor to use the tool
+- If it does something new → add a new tool
+- Ban `sqlite3.connect` outside `pdb_tools.py`
+- **A single source of `PDB_PATH`** (env var + default), zero hardcoded paths
 
-Resultado: **1 punto de entrada**. Cambiar SQLite por redb = cambiar 1 sitio.
+Result: **1 entry point**. Swapping SQLite for redb = changing 1 place.
 
-### 2.2 Spec M-Agent (lenguaje M + modelo de ejecución)
+### 2.2 M-Agent spec (M language + execution model)
 
-Documento normativo que defina:
-1. El subset M soportado: sintaxis, funciones, operadores, bordes
-2. La semántica de los globals: $ORDER, $DATA, KILL, MERGE, LOCK
-3. El modelo de jobs: estados, mailboxes, gas, persistencia en ^STATE
-4. Convención de nombres de ^GLOBALS (ver `pdb-sync/SYSTEM_SCHEMA.md` como base)
-5. Modelo de locks: $LOCK semántica, timeouts, deadlock prevention
-6. Diagrama de capas: API tools → M-Light → PDB → SQLite
-7. Suite de conformidad: tests que cualquier implementación debe pasar
+A normative document that defines:
+1. The supported M subset: syntax, functions, operators, edge cases
+2. The semantics of globals: $ORDER, $DATA, KILL, MERGE, LOCK
+3. The job model: states, mailboxes, gas, persistence in ^STATE
+4. ^GLOBALS naming convention (see `pdb-sync/SYSTEM_SCHEMA.md` as a basis)
+5. Lock model: $LOCK semantics, timeouts, deadlock prevention
+6. Layer diagram: API tools → M-Light → PDB → SQLite
+7. Conformance suite: tests that any implementation must pass
 
-**Para qué sirve:**
-- Es el contrato que enseñas a los LLMs para que generen M correcto
-- Es la base para portar a Rust: pasas spec + tests, no "porta m_light.py"
-- Permite contribuciones externas sin leer 24K líneas
-- Separa el QUÉ (spec) del CÓMO (implementación)
+**What it is for:**
+- It is the contract you teach to LLMs so they generate correct M
+- It is the basis for porting to Rust: you pass spec + tests, not "port m_light.py"
+- It enables external contributions without reading 24K lines
+- It separates the WHAT (spec) from the HOW (implementation)
 
-**Riesgo a evitar:** que la spec sea muy seca. Cada sección incluye rationale breve.
+**Risk to avoid:** the spec being too dry. Each section includes a brief rationale.
 
-**Nota de secuencia (corrección v1.1):** `@` y TSTART/TCOMMIT deben
-implementarse **en Python primero** (Fase 0-1; `@` ya tiene embrión en
-`pdb_indirect.py`) para que la suite de conformidad los cubra antes del port
-a Rust. Si no, la spec describiría features sin implementación de referencia.
-Alternativa: marcarlos explícitamente como "spec v2".
+**Sequencing note (v1.1 correction):** `@` and TSTART/TCOMMIT must be
+implemented **in Python first** (Phase 0-1; `@` already has an embryo in
+`pdb_indirect.py`) so that the conformance suite covers them before the port
+to Rust. Otherwise the spec would describe features with no reference implementation.
+Alternative: explicitly mark them as "spec v2".
 
 ---
 
-## 3. Plan de ejecución por fases
+## 3. Phased execution plan
 
 ```
-Fase 1a: Fix WAL + rutas                 ✅ HECHA (2026-07-14, ver §3.1)
-Fase 1b: Contrato PDB API                ✅ HECHA (2026-07-14, ver §3.2)
-Fase 0:  Spec M-Agent                    ✅ v0.1 ENTREGADA (spec-m-agent.md)
-Fase 2:  DDP: consolidar + seq monótono  ✅ HECHA (2026-07-14, ver §3.3)
-Fase 3:  Macaroons por namespace         ✅ HECHA (2026-07-14, ver §3.4)
-Fase 4:  Crate lumen-pdb (redb)           ✅ HECHA (2026-07-15, ver §3.5)
-Fase 5:  M-Light en Rust                  ✅ HECHA (2026-07-15, ver §3.6)
-Fase 6:  MVM sobre tokio                  ✅ HECHA (2026-07-15, ver §3.7)
+Phase 1a: WAL fix + paths                 ✅ DONE (2026-07-14, see §3.1)
+Phase 1b: PDB API contract                ✅ DONE (2026-07-14, see §3.2)
+Phase 0:  M-Agent spec                    ✅ v0.1 DELIVERED (spec-m-agent.md)
+Phase 2:  DDP: consolidate + monotonic seq  ✅ DONE (2026-07-14, see §3.3)
+Phase 3:  Macaroons per namespace         ✅ DONE (2026-07-14, see §3.4)
+Phase 4:  lumen-pdb crate (redb)          ✅ DONE (2026-07-15, see §3.5)
+Phase 5:  M-Light in Rust                 ✅ DONE (2026-07-15, see §3.6)
+Phase 6:  MVM on tokio                    ✅ DONE (2026-07-15, see §3.7)
 ```
 
-### Fase 1a — Fix WAL + rutas — ✅ HECHA (2026-07-14)
+### Phase 1a — WAL fix + paths — ✅ DONE (2026-07-14)
 
 1. ✅ `PRAGMA journal_mode=WAL` + `synchronous=NORMAL` + `mmap_size=256MB`
-   centralizados en `_apply_pragmas()` (pdb_tools.py) — resuelve el
-   conflicto activo con pdb_ttl.py. Benchmark vía API: 15-21K SET/s
-   sostenidos (era ~115-130); 1 escritor + 3 lectores concurrentes en
-   procesos separados, 0 `database is locked` (ver BENCHMARKS.md)
-2. ✅ Rutas unificadas: `pdb-sync/_paths.py` (repo-relativo desde
-   `__file__`, env `PDB_PATH` > `PDB_DB` > default) — 81 ficheros de
-   pdb-sync migrados + ddp_sync.py + ddp_cron.py
-3. ✅ Verificado: 83 tests offline en verde (stackvm 28, compiler 12,
-   journal 16, indirect 13, bij 14) + smoke test desde cwd ajeno
-4. Pendiente menor: statements preparados cacheados (micro-opt, baja prioridad)
+   centralized in `_apply_pragmas()` (pdb_tools.py) — resolves the
+   active conflict with pdb_ttl.py. Benchmark via API: 15-21K SET/s
+   sustained (was ~115-130); 1 writer + 3 concurrent readers in
+   separate processes, 0 `database is locked` (see BENCHMARKS.md)
+2. ✅ Unified paths: `pdb-sync/_paths.py` (repo-relative from
+   `__file__`, env `PDB_PATH` > `PDB_DB` > default) — 81 pdb-sync files
+   migrated + ddp_sync.py + ddp_cron.py
+3. ✅ Verified: 83 offline tests green (stackvm 28, compiler 12,
+   journal 16, indirect 13, bij 14) + smoke test from a foreign cwd
+4. Minor pending: cached prepared statements (micro-opt, low priority)
 
-**Riesgo (corrección v1.1 — antes decía "ninguno"):**
-- `synchronous=NORMAL` en WAL puede perder las últimas transacciones ante
-  corte de energía (aceptable para este caso de uso, pero queda dicho)
-- WAL deja ficheros `-wal`/`-shm`: los scripts de backup que copien el `.db`
-  a pelo deben hacer checkpoint antes o copiar los tres ficheros
-- Revertir requiere `PRAGMA wal_checkpoint(TRUNCATE)` previo
+**Risk (v1.1 correction — previously said "none"):**
+- `synchronous=NORMAL` in WAL can lose the last transactions on a
+  power cut (acceptable for this use case, but it must be said)
+- WAL leaves `-wal`/`-shm` files: backup scripts that copy the `.db`
+  raw must checkpoint first or copy all three files
+- Reverting requires `PRAGMA wal_checkpoint(TRUNCATE)` beforehand
 
-### Fase 0 — Spec M-Agent — ✅ v0.1 ENTREGADA (2026-07-14)
+### Phase 0 — M-Agent spec — ✅ v0.1 DELIVERED (2026-07-14)
 
-- `docs/architecture/spec-m-agent.md`: subset M, semántica de globals (encode_subkey
-  normativa, $ORDER/$DATA/KILL/LOCK), modelo MVM (estados/gas/mailboxes),
-  convención de namespaces, contrato de acceso, versionado
-- `pdb-sync/run_conformance.py`: suite por categorías con fixture
-  autocontenido. Baseline: **✅ 425/425 (cerrado a 0, doble pasada
-  estable)** — cerró 4 bugs de motor reales: $DATA falso positivo de
-  hijos, bytecode cache desordenado (idx string) y sin labels,
-  StackVM sin call_stack fuera de compile, daemon stop lento
-- Pendiente v0.x: revisar la spec con Gonzalo (visión)
+- `docs/architecture/spec-m-agent.md`: M subset, globals semantics (normative
+  encode_subkey, $ORDER/$DATA/KILL/LOCK), MVM model (states/gas/mailboxes),
+  namespace convention, access contract, versioning
+- `pdb-sync/run_conformance.py`: suite by categories with a self-contained
+  fixture. Baseline: **✅ 425/425 (closed at 0, stable double pass)**
+  — it closed 4 real engine bugs: $DATA false positive for
+  children, out-of-order bytecode cache (idx string) and without labels,
+  StackVM without call_stack outside compile, slow daemon stop
+- Pending v0.x: review the spec with Gonzalo (vision)
 
-### Fase 1b — Contrato PDB API — ✅ HECHA (2026-07-14)
+### Phase 1b — PDB API contract — ✅ DONE (2026-07-14)
 
-1. ✅ `pdb_connect(readonly=)` público en pdb_tools (ruta env-aware
-   PDB_PATH>PDB_DB, PRAGMAs WAL, readonly vía query_only) + `thinking/_pdb.py`
-2. ✅ 15 consumidores de producción migrados (~30 sitios): thinking/
+1. ✅ Public `pdb_connect(readonly=)` in pdb_tools (env-aware path
+   PDB_PATH>PDB_DB, WAL PRAGMAs, readonly via query_only) + `thinking/_pdb.py`
+2. ✅ 15 production consumers migrated (~30 sites): thinking/
    (server, objective_loop, pdb_ns, m_commands, file_tools, pdb_watch,
    fuzzy_search, d_routine_server, replace_gl), pdb-sync (ttl, type,
    help_system, m_routines, pdb-sync.py), ddp_sync.py
-3. ✅ Bonus: los dos bridge plugins tenían `_find_server()` roto
-   (solo miraba ~/Documents/GitHub) — arreglados con __file__-relativo
+3. ✅ Bonus: both bridge plugins had a broken `_find_server()`
+   (it only looked at ~/Documents/GitHub) — fixed with __file__-relative
    + env LUMEN_PDB_SERVER
-4. ✅ Guard ratchet `tests_contract.py` (5/5): prohíbe sqlite3.connect
-   y rutas hardcodeadas fuera del allowlist; el allowlist solo encoge
+4. ✅ Guard ratchet `tests_contract.py` (5/5): forbids sqlite3.connect
+   and hardcoded paths outside the allowlist; the allowlist only shrinks
 
-### Fase 2 — DDP: consolidar + seq monótono — ✅ HECHA (2026-07-14)
+### Phase 2 — DDP: consolidate + monotonic seq — ✅ DONE (2026-07-14)
 
-1. ✅ **Journal v2**: `^CHANGES("journal", seq)` con seq atómico
-   ($INCREMENT), cursores por consumidor (`^CHANGES("cursor", name)`) y
-   `migrate_legacy()` idempotente para las entries v1 ts-keyed.
-   Verificado: 15/15 tests nuevos (`tests_journal_seq.py`) — colisiones
-   de ts resueltas, orden total, purge por seq
-2. ✅ **Push incremental**: `SyncEngine.push_pending` usa cursor "push"
-   (at-least-once; el cursor solo avanza tras push confirmado)
-3. ✅ **Consolidación**: `ddp_sync.py` es ahora wrapper deprecated de la
-   suite pdb-sync (misma API para `ddp_cron.py`); su push ya NO es no-op
-4. ✅ **Bugs reales cazados por el smoke E2E contra el edge vivo**:
-   `pull_and_apply` crasheaba con claves formato encode_subkey (las que
-   subió full_sync) y `SyncEngine._log` no existía
-5. ✅ **Verificado contra edge real** (ddp-v0.2): pull 500 entries,
-   pull incremental por checkpoint, round-trip journal→push→edge
-6. Pendiente: changefeed para suscripciones (mover a Fase 3+, sin bloqueo)
+1. ✅ **Journal v2**: `^CHANGES("journal", seq)` with atomic seq
+   ($INCREMENT), per-consumer cursors (`^CHANGES("cursor", name)`) and
+   idempotent `migrate_legacy()` for the v1 ts-keyed entries.
+   Verified: 15/15 new tests (`tests_journal_seq.py`) — ts collisions
+   resolved, total order, purge by seq
+2. ✅ **Incremental push**: `SyncEngine.push_pending` uses the "push"
+   cursor (at-least-once; the cursor only advances after a confirmed push)
+3. ✅ **Consolidation**: `ddp_sync.py` is now a deprecated wrapper of the
+   pdb-sync suite (same API for `ddp_cron.py`); its push is NO LONGER a no-op
+4. ✅ **Real bugs caught by the E2E smoke against the live edge**:
+   `pull_and_apply` crashed with encode_subkey-format keys (the ones
+   full_sync had uploaded) and `SyncEngine._log` did not exist
+5. ✅ **Verified against the real edge** (ddp-v0.2): pull 500 entries,
+   incremental pull by checkpoint, journal→push→edge round-trip
+6. Pending: changefeed for subscriptions (move to Phase 3+, non-blocking)
 
-### Fase 3 — Macaroons por namespace — ✅ HECHA (2026-07-14)
+### Phase 3 — Macaroons per namespace — ✅ DONE (2026-07-14)
 
-1. ✅ `pdb/pdb_macaroon.py`: port 1:1 de `macaroon.rs` — **compat byte a
-   byte verificada** con test golden cruzado (`rust/tests/macaroon_golden.rs`,
-   cargo test 2/2: Rust codifica idéntico a Python y verifica tokens Python)
-2. ✅ Caveats: `ns_prefix` (varios = intersección), `op = read|write`,
-   `expiry` auto-verificado, `tool`. Fail-closed ante caveats desconocidos
-3. ✅ Enforcement bridge: gate en `_call_tool` de ambos plugins
-   (`PDB_MACAROON_REQUIRED=1`; token en `_macaroon` arg o env)
-4. ✅ Enforcement DDP: header `X-DDP-Macaroon` (client) + gate local en
+1. ✅ `pdb/pdb_macaroon.py`: 1:1 port of `macaroon.rs` — **byte-for-byte
+   compatibility verified** with a cross golden test (`rust/tests/macaroon_golden.rs`,
+   cargo test 2/2: Rust encodes identically to Python and verifies Python tokens)
+2. ✅ Caveats: `ns_prefix` (several = intersection), `op = read|write`,
+   `expiry` auto-verified, `tool`. Fail-closed on unknown caveats
+3. ✅ Bridge enforcement: gate in `_call_tool` of both plugins
+   (`PDB_MACAROON_REQUIRED=1`; token in `_macaroon` arg or env)
+4. ✅ DDP enforcement: `X-DDP-Macaroon` header (client) + local gate in
    SyncEngine (push=read, pull/apply=write)
-5. ✅ CLI mint/inspect/verify/keygen; root key env o `~/.hermes/` (0600)
-6. ✅ `tests_macaroon.py` 31/31 → conformidad **456/456**
-7. Pendiente (v2): verificación en el edge worker (Cloudflare, repo aparte)
+5. ✅ CLI mint/inspect/verify/keygen; root key env or `~/.hermes/` (0600)
+6. ✅ `tests_macaroon.py` 31/31 → conformance **456/456**
+7. Pending (v2): verification in the edge worker (Cloudflare, separate repo)
 
-**Por qué:** multi-agente externo seguro. La sinergia LUMEN+PDB está aquí.
+**Why:** secure external multi-agent. The LUMEN+PDB synergy is here.
 
-### Fase 4 — Crate lumen-pdb (redb) vía FFI — ✅ HECHA (2026-07-15)
+### Phase 4 — lumen-pdb crate (redb) via FFI — ✅ DONE (2026-07-15)
 
-1. ✅ `subkey.rs`: puerto 1:1 de `encode_subkey`/`decode_subkey`; 31 vectores
-   golden Python fijan vacíos, `None`, negativos, floats, Unicode y multinivel.
-2. ✅ `globals.rs`: SET/GET/$ORDER/$DATA/KILL/$INCREMENT/MERGE sobre redb.
-3. ✅ `ffi.rs`: C ABI + `cdylib`, bulk set y flush durable.
-4. ✅ `lumen_pdb.py`: wrapper ctypes y `PDB_ENGINE=redb|sqlite` con fallback.
-5. ✅ `pdb_migrate.py`: bulk SQLite→redb, destino seguro y verificación raw
-   completa opcional.
-6. ✅ `tests_redb.py` incorporado a conformidad: storage 38/38; suite offline
-   completa 494/494. Rust: 4/4 + fmt + clippy sin warnings.
-7. ✅ Benchmark reproducible y JSON raw en `implementations/rust/lumen-pdb/`.
+1. ✅ `subkey.rs`: 1:1 port of `encode_subkey`/`decode_subkey`; 31 Python
+   golden vectors pin empties, `None`, negatives, floats, Unicode and multilevel.
+2. ✅ `globals.rs`: SET/GET/$ORDER/$DATA/KILL/$INCREMENT/MERGE on redb.
+3. ✅ `ffi.rs`: C ABI + `cdylib`, bulk set and durable flush.
+4. ✅ `lumen_pdb.py`: ctypes wrapper and `PDB_ENGINE=redb|sqlite` with fallback.
+5. ✅ `pdb_migrate.py`: bulk SQLite→redb, safe destination and optional
+   full raw verification.
+6. ✅ `tests_redb.py` incorporated into conformance: storage 38/38; full offline
+   suite 494/494. Rust: 4/4 + fmt + clippy with no warnings.
+7. ✅ Reproducible benchmark and raw JSON in `implementations/rust/lumen-pdb/`.
 
-**Riesgo:** divergencias en el encoding — mitigado con tests golden.
+**Risk:** divergences in the encoding — mitigated with golden tests.
 
-**Resultado de rendimiento local:** GET equivalente (~321k SQLite vs ~328k
-redb ops/s), pero redb pierde claramente en commits unitarios (~5.5k vs ~90k
-SET/s). No cambiar el motor por rendimiento sin benchmark concurrente/batch en
-el hardware objetivo. La API redb cubre el núcleo; extensiones como historial,
-triggers, particionado y SQL libre permanecen SQLite-only.
+**Local performance result:** equivalent GET (~321k SQLite vs ~328k
+redb ops/s), but redb clearly loses on single commits (~5.5k vs ~90k
+SET/s). Do not change the engine for performance without a concurrent/batch
+benchmark on the target hardware. The redb API covers the core; extensions such as history,
+triggers, partitioning and free SQL remain SQLite-only.
 
-**Decisión:** producción continúa sobre SQLite. redb queda como motor
-experimental/intercambiable y prueba de portabilidad, no como default.
+**Decision:** production continues on SQLite. redb remains as an
+experimental/interchangeable engine and a portability proof, not as the default.
 
-### Fase 5 — M-Light en Rust — ✅ HECHA (2026-07-15)
+### Phase 5 — M-Light in Rust — ✅ DONE (2026-07-15)
 
-1. ✅ Crate `lumen-m-light`: compilador a bytecode versionado (SHA256) y
-   stack-VM Rust contra spec M-Agent v0.2.
-2. ✅ Indirection `@` integrada en lecturas, SET y KILL, local y global.
-3. ✅ TSTART/TCOMMIT/TROLLBACK anidables; rollback automático en error;
-   secciones atómicas no ceden a mitad de transacción.
-4. ✅ Estado serializable: IP, stack, locals, call stack, scopes, frames FOR,
-   output, error y gas. `save_state/load_state` persisten en ^STATE.
-5. ✅ C ABI JSON (`cdylib`) + wrapper ctypes; `MLIGHT_ENGINE=rust` opt-in con
-   fallback Python. SQLite sigue siendo canónico y la persistencia pasa por
-   `pdb_tools` (triggers, índices y journal).
-6. ✅ 8 vectores golden compartidos Rust/Python; Rust 17/17 tests (3 unit +
-   14 integración), wrapper 21/21 y categoría de conformidad dedicada.
-7. ✅ Benchmark reproducible: Rust acelera el FOR 100 ~4x incluso pagando
-   ABI JSON; scripts diminutos quedan dominados por serialización.
+1. ✅ `lumen-m-light` crate: compiler to versioned bytecode (SHA256) and
+   Rust stack-VM against spec M-Agent v0.2.
+2. ✅ Indirection `@` integrated in reads, SET and KILL, local and global.
+3. ✅ Nestable TSTART/TCOMMIT/TROLLBACK; automatic rollback on error;
+   atomic sections do not yield mid-transaction.
+4. ✅ Serializable state: IP, stack, locals, call stack, scopes, FOR frames,
+   output, error and gas. `save_state/load_state` persist in ^STATE.
+5. ✅ C ABI JSON (`cdylib`) + ctypes wrapper; `MLIGHT_ENGINE=rust` opt-in with
+   Python fallback. SQLite remains canonical and persistence goes through
+   `pdb_tools` (triggers, indexes and journal).
+6. ✅ 8 golden vectors shared Rust/Python; Rust 17/17 tests (3 unit +
+   14 integration), wrapper 21/21 and a dedicated conformance category.
+7. ✅ Reproducible benchmark: Rust speeds up FOR 100 ~4x even paying
+   the JSON ABI cost; tiny scripts are dominated by serialization.
 
-**Límite deliberado de Fase 5:** el adaptador SQLite usa snapshot optimista
-de los namespaces referenciados y aplica el diff final en una transacción
-SQLite única por la API PDB. El commit es atómico y valida precondiciones para
-rechazar lost updates sobre las claves tocadas. Ese límite solo aplica a
-`execute_sqlite()` aislado: el Host live de Fase 6 ya elimina el snapshot para
-Jobs y cubre namespaces mapeados/partidos.
+**Deliberate limit of Phase 5:** the SQLite adapter uses an optimistic snapshot
+of the referenced namespaces and applies the final diff in a single SQLite
+transaction through the PDB API. The commit is atomic and validates preconditions to
+reject lost updates on the touched keys. That limit only applies to
+isolated `execute_sqlite()`: the Phase 6 live Host already eliminates the snapshot for
+Jobs and covers mapped/partitioned namespaces.
 
-**Importante:** no se sustituye M por otro lenguaje. M es el ISA de los
-agentes. Se porta, no se reemplaza.
+**Important:** M is not replaced by another language. M is the ISA of the
+agents. It is ported, not replaced.
 
-### Fase 6 — MVM sobre tokio — ✅ HECHA (2026-07-15)
+### Phase 6 — MVM on tokio — ✅ DONE (2026-07-15)
 
-1. ✅ Crate `lumen-mvm`: un actor/task Tokio por Job, scheduler cooperativo
-   round-robin y mailbox `tokio::sync::mpsc`.
-2. ✅ Host SQLite live mediante callback C ABI: `$GET/SET/$ORDER/$DATA/KILL`,
-   rutinas y TSTART/TCOMMIT/TROLLBACK pasan por `pdb_tools`; desaparece el
-   snapshot/diff de Fase 5 para Jobs y funcionan namespaces mapeados.
-3. ✅ Estado completo M-Light + gas persistido automáticamente por transición
-   en `^STATE(pid,"rust_snapshot")`, junto con los campos legacy, mediante un
-   batch SQLite atómico. Restore automático al crear el scheduler.
-4. ✅ `READ` sin entrada produce `WAITING` sin avanzar el IP; un mensaje
-   durable despierta el Job y reintenta la misma instrucción.
-5. ✅ `HIBERNATE` y restore del tiempo restante con `tokio::time` +
-   `^SCHEDULE`; cron M persistente en `^CRON`, también sin polling.
-6. ✅ C ABI + wrapper `lumen_mvm.py`; `MVM_ENGINE=rust|python`, Rust opt-in y
-   fallback Python si la dylib no está disponible. Las herramientas MCP no
-   cambian de API.
-7. ✅ Integración real SQLite cubre yield/gas, mapping, transacciones,
-   mailbox, timer, restart y cron. Benchmark reproducible en
+1. ✅ `lumen-mvm` crate: one Tokio actor/task per Job, cooperative round-robin
+   scheduler and `tokio::sync::mpsc` mailbox.
+2. ✅ Live SQLite Host via C ABI callback: `$GET/SET/$ORDER/$DATA/KILL`,
+   routines and TSTART/TCOMMIT/TROLLBACK go through `pdb_tools`; the
+   Phase 5 snapshot/diff disappears for Jobs and mapped namespaces work.
+3. ✅ Full M-Light state + gas persisted automatically per transition
+   in `^STATE(pid,"rust_snapshot")`, together with the legacy fields, via an
+   atomic SQLite batch. Automatic restore on scheduler creation.
+4. ✅ `READ` with no input produces `WAITING` without advancing the IP; a durable
+   message wakes the Job and retries the same instruction.
+5. ✅ `HIBERNATE` and restore of the remaining time with `tokio::time` +
+   `^SCHEDULE`; persistent M cron in `^CRON`, also without polling.
+6. ✅ C ABI + `lumen_mvm.py` wrapper; `MVM_ENGINE=rust|python`, Rust opt-in and
+   Python fallback if the dylib is not available. The MCP tools do not
+   change their API.
+7. ✅ Real SQLite integration covers yield/gas, mapping, transactions,
+   mailbox, timer, restart and cron. Reproducible benchmark in
    `rust/lumen-mvm/benchmark_tokio_vs_python.json`.
 
-**Lectura del benchmark:** con 50 Jobs pequeños, spawn y tick quedan
-equivalentes (diferencia <1,1%) aun persistiendo snapshot + legacy. Rust
-restaura 100 Jobs ~2,6× más rápido. El mailbox Rust es más costoso porque sí
-persiste mensaje y transición WAITING→READY; el Python medido ya había dejado
-morir esos lectores. El objetivo sigue siendo aislamiento, reanudación exacta
-y timers reactivos, no reemplazar la decisión SQLite de Fase 4.
+**Reading the benchmark:** with 50 small Jobs, spawn and tick remain
+equivalent (difference <1.1%) even while persisting snapshot + legacy. Rust
+restores 100 Jobs ~2.6× faster. The Rust mailbox is more expensive because it does
+persist the message and the WAITING→READY transition; the measured Python had already let
+those readers die. The goal remains isolation, exact resumption
+and reactive timers, not replacing the Phase 4 SQLite decision.
 
-### Fase 5.1 — Cierre post-revisión de F5/F6 — ✅ HECHA (2026-07-15)
+### Phase 5.1 — Post-review closure of F5/F6 — ✅ DONE (2026-07-15)
 
-Gaps señalados en la revisión externa de F5, verificados e implementados
+Gaps flagged in the external review of F5, verified and implemented
 (spec M-Agent v0.3):
 
-1. ✅ **LOCK/UNLOCK como comando M** en compilador + stack-VM Rust.
-   Sin timeout: bloqueo cooperativo (la VM cede y el job queda `BLOCKED`;
-   el scheduler Tokio reintenta la instrucción en cada tick — nunca se
-   bloquea el scheduler). Con `:timeout`: resultado en `$TEST`. Jobs
-   muertos liberan sus locks. El puente usa `pdb_lock`/`pdb_unlock` con
-   `owner=mvm_<pid>` (reentrada del mismo owner = adquirido) sobre
-   `_lock_table` — contención real multi-proceso.
-2. ✅ **Funciones $**: `$A/$ASCII` y `$C/$CHAR` (paridad exacta con la
-   referencia Python), `$FN/$FNUMBER` (en ambos motores, redondeo
-   mitad-lejos-de-cero) y `$H/$HOROLOG` en UTC. `$T/$TEST` serializado
-   en VmState. Nota de la revisión: $H/$FN **no** estaban en la spec
-   v0.2 ni en la referencia Python — se añadieron como extensión v0.3,
-   no eran un incumplimiento.
-3. ✅ **RedbHost** (`lumen-pdb/src/host.rs`): el trait `Host` de la VM
-   directamente sobre redb — la VM Rust corre standalone sin el puente
-   Python. TSTART/TCOMMIT/TROLLBACK anidados vía undo-log por nivel
-   sobre una WriteTransaction (los savepoints de redb exigen transacción
-   limpia); rutinas desde ^ROUTINE; mismo formato de valores JSON que
-   SQLite/migrador. 7 tests de integración VM↔redb.
-4. ✅ Fix de corrección en la VM: un READ/LOCK que cede dentro de un
-   cuerpo FOR rebobina `body_ip` — antes la instrucción se saltaba al
-   reanudar.
-5. ✅ Fix de corrección en la VM (hallado testeando casos de uso reales):
-   el slice de gas agotado dentro de `D ^RUTINA` reiniciaba la rutina
-   desde cero cada tick → livelock con cualquier rutina que contuviera
-   un FOR y `gas_limit` pequeño. Las rutinas externas ejecutan ahora
-   atómicas respecto al scheduler, como las transacciones (`inline_depth`
-   suprime el yield por slice; `gas_budget` sigue cortando).
-6. ✅ Suite de conformidad completa tras los cambios: **519/519**.
+1. ✅ **LOCK/UNLOCK as an M command** in the Rust compiler + stack-VM.
+   Without timeout: cooperative lock (the VM yields and the job becomes `BLOCKED`;
+   the Tokio scheduler retries the instruction on each tick — the scheduler
+   is never blocked). With `:timeout`: result in `$TEST`. Dead
+   jobs release their locks. The bridge uses `pdb_lock`/`pdb_unlock` with
+   `owner=mvm_<pid>` (re-entry by the same owner = acquired) over
+   `_lock_table` — real multi-process contention.
+2. ✅ **$ functions**: `$A/$ASCII` and `$C/$CHAR` (exact parity with the
+   Python reference), `$FN/$FNUMBER` (in both engines, half-away-from-zero
+   rounding) and `$H/$HOROLOG` in UTC. `$T/$TEST` serialized
+   in VmState. Review note: $H/$FN were **not** in spec
+   v0.2 nor in the Python reference — they were added as a v0.3 extension,
+   they were not a compliance failure.
+3. ✅ **RedbHost** (`lumen-pdb/src/host.rs`): the VM's `Host` trait
+   directly on redb — the Rust VM runs standalone without the Python
+   bridge. Nested TSTART/TCOMMIT/TROLLBACK via per-level undo-log
+   over a WriteTransaction (redb savepoints require a clean
+   transaction); routines from ^ROUTINE; same JSON value format as
+   SQLite/migrator. 7 VM↔redb integration tests.
+4. ✅ Correctness fix in the VM: a READ/LOCK that yields inside a
+   FOR body rewinds `body_ip` — previously the instruction was skipped on
+   resume.
+5. ✅ Correctness fix in the VM (found by testing real use cases):
+   the exhausted gas slice inside `D ^ROUTINE` restarted the routine
+   from scratch on every tick → livelock with any routine containing
+   a FOR and a small `gas_limit`. External routines now execute
+   atomically with respect to the scheduler, like transactions (`inline_depth`
+   suppresses the per-slice yield; `gas_budget` still cuts in).
+6. ✅ Full conformance suite after the changes: **519/519**.
 
 ---
 
-## 4. Lo que NO cambia (el producto)
+## 4. What does NOT change (the product)
 
-Los agentes y consumidores siguen viendo exactamente lo mismo:
+Agents and consumers keep seeing exactly the same thing:
 
 ```
-^GLOBAL(subs)=valor         ← read/write
-$ORDER(^GLOBAL(subs))       ← iteración ordenada
-$DATA(^GLOBAL(subs))        ← existencia
-KILL ^GLOBAL(subs)          ← borrado
-MERGE ^A(subs)=^B(subs)     ← copia de subárbol
-LOCK ^GLOBAL                 ← exclusión mutua
-DO ^ROUTINE                  ← ejecución de rutina M
-F  S N=$O(^T(N)) Q:N=""     ← tersura M (15 tokens vs 100 tool-calls)
+^GLOBAL(subs)=value         ← read/write
+$ORDER(^GLOBAL(subs))       ← ordered iteration
+$DATA(^GLOBAL(subs))        ← existence
+KILL ^GLOBAL(subs)          ← delete
+MERGE ^A(subs)=^B(subs)     ← subtree copy
+LOCK ^GLOBAL                ← mutual exclusion
+DO ^ROUTINE                 ← M routine execution
+F  S N=$O(^T(N)) Q:N=""     ← M terseness (15 tokens vs 100 tool-calls)
 ```
 
-**La sintaxis M no es deuda: es la apuesta.** Para un consumidor que paga por
-token y por round-trip, un programa de 15 tokens compite contra 10.000 tokens
-de tool-calls JSON. M no es para personas — es el conjunto de instrucciones de
-los agentes.
+**M syntax is not debt: it is the bet.** For a consumer that pays per
+token and per round-trip, a 15-token program competes against 10,000 tokens
+of JSON tool-calls. M is not for people — it is the instruction set of
+the agents.
 
 ---
 
-## 5. Lo que aprende un equipo que se incorpora
+## 5. What a team joining learns
 
-1. **El modelo de datos** — árbol jerárquico sin esquema, ordenado por defecto.
-   FoundationDB y DynamoDB venden hoy lo mismo como "sorted KV". Nosotros lo
-   tenemos integrado con el lenguaje de ejecución.
-2. **$ORDER no es magia** — es un range-scan del B-tree con la codificación
-   orden-preservante de subkeys. Esa codificación (`encode_subkey`) es la pieza
-   más valiosa y portable del proyecto.
-3. **La MVM no es un proceso de OS** — es un estado persistido en ^STATE que un
-   scheduler cooperativo reanuda. Eso permite ejecución durable y migración de
-   jobs entre nodos vía DDP. Temporal/DBOS/Restate venden hoy lo mismo como
-   "durable execution" — nosotros lo tenemos desde el diseño original.
-4. **DDP no es sync de ficheros** — es replicación del mismo namespace entre
-   nodos. El código y los datos viajan por el mismo canal.
-5. **LUMEN no es REST** — es un protocolo binario con compresión, macaroons y
-   zero-copy SHM. Cada capa (M, globals, DDP, LUMEN) está optimizada para
-   minimizar tokens, round-trips y bytes en el cable.
+1. **The data model** — hierarchical tree with no schema, ordered by default.
+   FoundationDB and DynamoDB sell the same thing today as "sorted KV". We
+   have it integrated with the execution language.
+2. **$ORDER is not magic** — it is a range-scan of the B-tree with the
+   order-preserving encoding of subkeys. That encoding (`encode_subkey`) is the
+   most valuable and portable piece of the project.
+3. **The MVM is not an OS process** — it is a state persisted in ^STATE that a
+   cooperative scheduler resumes. That enables durable execution and migration of
+   jobs between nodes via DDP. Temporal/DBOS/Restate sell the same thing today as
+   "durable execution" — we have had it since the original design.
+4. **DDP is not file sync** — it is replication of the same namespace between
+   nodes. Code and data travel over the same channel.
+5. **LUMEN is not REST** — it is a binary protocol with compression, macaroons and
+   zero-copy SHM. Every layer (M, globals, DDP, LUMEN) is optimized to
+   minimize tokens, round-trips and bytes on the wire.
 
 ---
 
-## 6. Referencias
+## 6. References
 
-- `ajustes.md` (raíz) — revisión v1.1: discrepancias plan vs código
-- `alternativas.md` (raíz) — análisis de motores de almacenamiento alternativos
+- `ajustes.md` (root) — v1.1 review: plan vs code discrepancies
+- `alternativas.md` (root) — analysis of alternative storage engines
   (redb, heed/LMDB, fjall, rusqlite, sled, RocksDB)
-- `alternativa2.md` (raíz) — análisis complementario
-- `docs/architecture/ROADMAP_MLIGHT.md` — estado del subset M
-- `docs/architecture/CASOS_USO_AGENTES.md` — casos A2A sobre Namespaces compartidos,
-  hibernación y migración entre nodos
-- `docs/research/BENCHMARKS.md` — benchmarks de rendimiento
-- `docs/architecture/COGNITIVE_OS.md` — visión del sistema operativo cognitivo
-- `docs/INDEX.md` — mapa de toda la documentación
-- `implementations/mcp-servers/pdb/m_light.py` — intérprete M v1
+- `alternativa2.md` (root) — complementary analysis
+- `docs/architecture/ROADMAP_MLIGHT_ES.md` — status of the M subset
+- `docs/architecture/AGENT_USE_CASES_ES.md` — A2A cases over shared Namespaces,
+  hibernation and migration between nodes
+- `docs/research/BENCHMARKS.md` — performance benchmarks
+- `docs/architecture/COGNITIVE_OS_ES.md` — vision of the cognitive operating system
+- `docs/INDEX.md` — map of all the documentation
+- `implementations/mcp-servers/pdb/m_light.py` — M interpreter v1
 - `implementations/python/pdb-sync/m_stackvm.py` — stack-VM v2
-- `implementations/mcp-servers/pdb/pdb_tools.py` — core PDB
-- `implementations/mcp-servers/pdb/mvm.py` — la MVM
-- `implementations/python/pdb-sync/SYSTEM_SCHEMA.md` — schema ^System
+- `implementations/mcp-servers/pdb/pdb_tools.py` — PDB core
+- `implementations/mcp-servers/pdb/mvm.py` — the MVM
+- `implementations/python/pdb-sync/SYSTEM_SCHEMA.md` — ^System schema

@@ -1,37 +1,39 @@
-# LUMEN Cognitive OS — Arquitectura Completa
+# LUMEN Cognitive OS — Complete Architecture
 
-> **Versión**: 3.0 | **Fecha**: 2026-06-19
+> English translation of [COGNITIVE_OS_ES.md](COGNITIVE_OS_ES.md).
+
+> **Version**: 3.0 | **Date**: 2026-06-19
 > **Transport**: LUMEN Level 2 — Shared Memory (mmap ring buffers, zero-copy)
-> **Tools (MCP, verificado contra `TOOLS = [...]` del código)**: 49 thinking + 13 filesystem + 2 web + 23 PDB + 11 Poli = **98 tools total**
-> **Plugin**: `lumen-shm-bridge` (Hermes Agent) — subconjunto vía SHM (49 thinking + 13 filesystem + 2 web = 64)
+> **Tools (MCP, verified against `TOOLS = [...]` in the code)**: 49 thinking + 13 filesystem + 2 web + 23 PDB + 11 Poli = **98 tools total**
+> **Plugin**: `lumen-shm-bridge` (Hermes Agent) — subset via SHM (49 thinking + 13 filesystem + 2 web = 64)
 
 ---
 
-## 🧠 Visión General
+## 🧠 Overview
 
-LUMEN Cognitive OS transforma Hermes Agent de un "chatbot con herramientas" a un **sistema operativo cognitivo multi-agente** con:
+LUMEN Cognitive OS transforms Hermes Agent from a "chatbot with tools" into a **multi-agent cognitive operating system** with:
 
-1. **Wiki Mental** — conocimiento persistente editable vía dashboard
-2. **Cross-Session Awareness** — agentes conscientes entre sí, mensajería, detección de colisiones
-3. **Institutional Memory** — patrones globales, decisiones, assumptions que sobreviven sesiones
-4. **Zero-Copy Transport** — SHM Level 2, 0 kernel copies, latencia sub-ms
+1. **Mental Wiki** — persistent knowledge editable via dashboard
+2. **Cross-Session Awareness** — agents aware of each other, messaging, collision detection
+3. **Institutional Memory** — global patterns, decisions, assumptions that survive sessions
+4. **Zero-Copy Transport** — SHM Level 2, 0 kernel copies, sub-ms latency
 
 ---
 
-## ⚡ SHM Transport — La Base de Todo
+## ⚡ SHM Transport — The Foundation of Everything
 
-LUMEN reemplaza JSON-RPC stdio con **Level 2 Shared Memory (mmap ring buffers)**:
+LUMEN replaces JSON-RPC stdio with **Level 2 Shared Memory (mmap ring buffers)**:
 
-| Métrica | JSON-RPC (Hermes built-in) | LUMEN SHM | Ventaja |
+| Metric | JSON-RPC (Hermes built-in) | LUMEN SHM | Advantage |
 |---------|---------------------------|-----------|---------|
-| **Latencia por tool call** | 30-43ms | 0.3-4.2ms | **9× más rápido** |
-| **Throughput thinking** | ~100 calls/sec | **3,407 calls/sec** | **34× mayor** |
-| **Throughput filesystem** | ~100 calls/sec | **525 calls/sec** | **5× mayor** |
-| **Kernel copies** | 2 por mensaje | **0** (zero-copy mmap) | ∞ |
-| **Wire savings** | 0% | **5-59%** (avg 29%) | Menos tokens |
-| **Errores** | — | **0 en 530+ calls** | 100% reliability |
+| **Latency per tool call** | 30-43ms | 0.3-4.2ms | **9× faster** |
+| **Thinking throughput** | ~100 calls/sec | **3,407 calls/sec** | **34× higher** |
+| **Filesystem throughput** | ~100 calls/sec | **525 calls/sec** | **5× higher** |
+| **Kernel copies** | 2 per message | **0** (zero-copy mmap) | ∞ |
+| **Wire savings** | 0% | **5-59%** (avg 29%) | Fewer tokens |
+| **Errors** | — | **0 in 530+ calls** | 100% reliability |
 
-### Cómo funciona
+### How it works
 
 ```
 Hermes Agent                    LUMEN MCP Server
@@ -49,7 +51,7 @@ Hermes Agent                    LUMEN MCP Server
     Total memcpy operations: 1 (ring → agent buffer)
 ```
 
-**Sin SHM (Hermes built-in)**:
+**Without SHM (Hermes built-in)**:
 ```
 Hermes Agent ──► kernel ──► bash ──► kernel ──► file
                                      (2 copies + fork + exec)
@@ -57,26 +59,26 @@ Hermes Agent ──► kernel ──► bash ──► kernel ──► file
 
 ---
 
-## 🗺️ Arquitectura de 98 Tools
+## 🗺️ Architecture of 98 Tools
 
 ### Thinking Server — 49 tools
 
-| Subsistema | Tools | Propósito |
+| Subsystem | Tools | Purpose |
 |------------|-------|-----------|
-| **Reasoning Chain Engine** (9) | `sequential_thinking`, `thought_similarity`, `thought_contradiction`, `thought_summarize`, `thought_to_plan`, `thought_evaluate`, `thought_bridge` | Razonamiento estructurado externo |
-| **Assumption Tracker** (3) | `assume`, `list_assumptions`, `check_assumption` | Superficie de premisas ocultas |
-| **Mental Model Builder** (6) | `model_add`, `model_query`, `model_stats`, `model_map`, `model_remove`, `model_scan` | Grafo de conocimiento persistente |
-| **Context Preservation** (3) | `context_preserve`, `context_check`, `context_estimate` | Anclaje cross-session |
-| **Work Tracking** (4) | `work_start`, `work_block`, `work_done`, `work_log` | Tareas multi-sesión |
-| **Session Management** (2) | `session_init`, `session_list` | Aislamiento multi-agente |
-| **Pattern Memory** (2) | `pattern_record`, `pattern_match` | Memoria institucional + global store |
-| **Decision Log** (2) | `decision_log`, `decision_list` | Decisiones con triggers de revisita |
-| **Kanban Cognitive** (7) | `niche_create`, `niche_list`, `niche_update`, `task_create`, `task_move`, `task_list`, `task_link` | Organización por nichos cognitivos |
-| **Agent Loop** (5) | `objective_create`, `objective_judge`, `objective_plan`, `objective_status`, `objective_task_done` | Mini-agentes autónomos de objetivos |
-| **Web Snapshots** (2) | `web_snapshot`, `web_snapshots_list` | Captura persistente de páginas web |
-| **Q&A** (3) | `qa_ask`, `qa_list`, `qa_link` | Pares pregunta-respuesta persistentes |
-| **Token-Efficient** (5) | `state_snapshot`, `thought_compress`, `chain_diff`, `tool_cache`, `batch_call` | Operaciones con 90-95% menos tokens |
-| **Cross-Session Comms** (3) | `agent_message`, `agent_inbox`, `collision_check` | 🆕 Mensajería entre agentes + detección de conflictos |
+| **Reasoning Chain Engine** (9) | `sequential_thinking`, `thought_similarity`, `thought_contradiction`, `thought_summarize`, `thought_to_plan`, `thought_evaluate`, `thought_bridge` | External structured reasoning |
+| **Assumption Tracker** (3) | `assume`, `list_assumptions`, `check_assumption` | Surface for hidden premises |
+| **Mental Model Builder** (6) | `model_add`, `model_query`, `model_stats`, `model_map`, `model_remove`, `model_scan` | Persistent knowledge graph |
+| **Context Preservation** (3) | `context_preserve`, `context_check`, `context_estimate` | Cross-session anchoring |
+| **Work Tracking** (4) | `work_start`, `work_block`, `work_done`, `work_log` | Multi-session tasks |
+| **Session Management** (2) | `session_init`, `session_list` | Multi-agent isolation |
+| **Pattern Memory** (2) | `pattern_record`, `pattern_match` | Institutional memory + global store |
+| **Decision Log** (2) | `decision_log`, `decision_list` | Decisions with revisit triggers |
+| **Kanban Cognitive** (7) | `niche_create`, `niche_list`, `niche_update`, `task_create`, `task_move`, `task_list`, `task_link` | Organization by cognitive niches |
+| **Agent Loop** (5) | `objective_create`, `objective_judge`, `objective_plan`, `objective_status`, `objective_task_done` | Autonomous mini-agents for objectives |
+| **Web Snapshots** (2) | `web_snapshot`, `web_snapshots_list` | Persistent capture of web pages |
+| **Q&A** (3) | `qa_ask`, `qa_list`, `qa_link` | Persistent question-answer pairs |
+| **Token-Efficient** (5) | `state_snapshot`, `thought_compress`, `chain_diff`, `tool_cache`, `batch_call` | Operations with 90-95% fewer tokens |
+| **Cross-Session Comms** (3) | `agent_message`, `agent_inbox`, `collision_check` | 🆕 Messaging between agents + conflict detection |
 
 ### Filesystem Server — 13 tools
 
@@ -94,57 +96,57 @@ MUMPS-compatible process database with SQLite backend. Full CRUD: pdb_get, pdb_s
 
 ## 🔗 Cross-Session Cognition
 
-### Agentes que se comunican
+### Agents that communicate
 
 ```python
-# Agente A (default)
-agent_message(to_session="agent-b", content="Revisé el PR, ¿tienes objeciones?")
+# Agent A (default)
+agent_message(to_session="agent-b", content="I reviewed the PR, do you have any objections?")
 
-# Agente B (session de agent-b)
+# Agent B (agent-b session)
 agent_inbox()
-# → 📨 default: "Revisé el PR, ¿tienes objeciones?"
+# → 📨 default: "I reviewed the PR, do you have any objections?"
 
-# Agente B responde
-agent_message(to_session="default", content="Ninguna objeción. Merge approved.")
+# Agent B replies
+agent_message(to_session="default", content="No objections. Merge approved.")
 ```
 
-### Detección de colisiones
+### Collision detection
 
 ```python
-# Agente A toca un archivo model_add con deps=["repo-file-x"]
-# Agente B toca el mismo archivo
+# Agent A touches a file with model_add with deps=["repo-file-x"]
+# Agent B touches the same file
 collision_check()
 # → ⚠️ repo-file-x: default, agent-b
 # 💡 Use agent_message to coordinate
 ```
 
-### Memoria institucional global
+### Global institutional memory
 
 ```python
-# Agente A registra un patrón
-pattern_record(pattern_name="null-check-async", description="Bug en callbacks...")
+# Agent A records a pattern
+pattern_record(pattern_name="null-check-async", description="Bug in callbacks...")
 
-# Días después, Agente B encuentra el mismo bug
+# Days later, Agent B encounters the same bug
 pattern_match(description="null pointer in async callback")
 # → 42% match: null-check-async → fix: "add null guard before await"
 ```
 
-Los patrones se almacenan en `_global_patterns` (compartido entre todas las sesiones) y se persisten en disco cada 10 tool calls.
+Patterns are stored in `_global_patterns` (shared across all sessions) and persisted to disk every 10 tool calls.
 
 ---
 
-## 📊 Benchmarks Completos
+## 📊 Complete Benchmarks
 
-### Thinking Server (29 tools originales)
+### Thinking Server (29 original tools)
 
-| Métrica | Valor |
+| Metric | Value |
 |---------|-------|
 | Total calls | 250 |
-| Errores | 0 |
+| Errors | 0 |
 | Throughput | **3,407 calls/sec** |
-| Latencia avg | **0.29ms** |
-| Latencia p99 | <1ms |
-| Cross-chain ops | 6/6 funcional |
+| Avg latency | **0.29ms** |
+| p99 latency | <1ms |
+| Cross-chain ops | 6/6 functional |
 | Pattern match (Jaccard) | 18-38% |
 | model_scan speedup | **2,375×** (19s→8ms) |
 | Wire savings | 10-59% (avg 29%) |
@@ -157,11 +159,11 @@ Los patrones se almacenan en `_global_patterns` (compartido entre todas las sesi
 | stream_read | 1.1ms | 29ms (head) | **26.8×** |
 | read_files (bulk) | 3.2ms | 58ms (2 calls) | **18.1×** |
 | search_filename | 2.1ms | 41ms (find+grep) | **19.8×** |
-| **PROMEDIO** | **4.1ms** | **33ms** | **9×** |
+| **AVERAGE** | **4.1ms** | **33ms** | **9×** |
 
-### Cognitive Burst (200 ops mixtas)
+### Cognitive Burst (200 mixed ops)
 
-| Operación | Resultado |
+| Operation | Result |
 |-----------|-----------|
 | Total time | 59ms |
 | Avg latency | 0.29ms |
@@ -170,21 +172,21 @@ Los patrones se almacenan en `_global_patterns` (compartido entre todas las sesi
 
 ---
 
-## 🔧 Herramientas Cross-Session — API Reference
+## 🔧 Cross-Session Tools — API Reference
 
 ### `agent_message`
-Envía un mensaje a otra sesión de Hermes.
+Sends a message to another Hermes session.
 
 ```json
 {
   "to_session": "agent-b",
-  "content": "Mensaje",
+  "content": "Message",
   "priority": "normal|high|urgent"
 }
 ```
 
 ### `agent_inbox`
-Lee mensajes recibidos.
+Reads received messages.
 
 ```json
 {
@@ -194,7 +196,7 @@ Lee mensajes recibidos.
 ```
 
 ### `collision_check`
-Detecta archivos modificados por múltiples sesiones en los últimos 5 minutos.
+Detects files modified by multiple sessions in the last 5 minutes.
 
 ```json
 {
@@ -204,84 +206,84 @@ Detecta archivos modificados por múltiples sesiones en los últimos 5 minutos.
 
 ---
 
-## 🧠 PDB — Process Database (La Memoria del Agente)
+## 🧠 PDB — Process Database (The Agent's Memory)
 
-> **23 tools** · SQLite B-tree · Dual KV+SQL · Herencia MUMPS (1966)
-> 15.5 μs GET · 30.8 μs SET · 81 MB de memoria persistente en este repo
+> **23 tools** · SQLite B-tree · Dual KV+SQL · MUMPS heritage (1966)
+> 15.5 μs GET · 30.8 μs SET · 81 MB of persistent memory in this repo
 
-### ¿Qué es?
+### What is it?
 
-Una base de datos jerárquica clave-valor con superpoderes de SQL. Sin esquemas, sin migraciones, sin DDL. El agente guarda datos como árboles:
+A hierarchical key-value database with SQL superpowers. No schemas, no migrations, no DDL. The agent stores data as trees:
 
 ```
-^STATE("session:abc","chain:42","thought")     = "..."    ← cadenas de razonamiento
+^STATE("session:abc","chain:42","thought")     = "..."    ← reasoning chains
 ^STATE("global:objective:6")                     = {...}    ← agent loop objectives
-^STATE("global:task:99")                         = {...}    ← tareas kanban
-^CASITY("consent","device","AA:BB:CC:DD:EE:02") = true     ← escaneos WiFi
-^SCRATCH("current_project")                      = "Casity" ← memoria efímera
+^STATE("global:task:99")                         = {...}    ← kanban tasks
+^CASITY("consent","device","AA:BB:CC:DD:EE:02") = true     ← WiFi scans
+^SCRATCH("current_project")                      = "Casity" ← ephemeral memory
 ```
 
-Cada `^NS(sub1,sub2,...)=value` es un nodo en un B-tree. La primary key `(ns, subkey)` **es** el índice.
+Each `^NS(sub1,sub2,...)=value` is a node in a B-tree. The primary key `(ns, subkey)` **is** the index.
 
-### ¿Por qué existe?
+### Why does it exist?
 
-**1966 — MUMPS en el Massachusetts General Hospital.** Inventaron los "globals": árboles jerárquicos persistente sin esquemas. Con `SET`, `GET`, `ORDER` (next/prev hermano), `DATA` (¿existe? ¿tiene hijos?), `KILL` (borra subárbol). Las mismas 7 operaciones que tenemos hoy.
+**1966 — MUMPS at Massachusetts General Hospital.** They invented "globals": persistent hierarchical trees with no schemas. With `SET`, `GET`, `ORDER` (next/previous sibling), `DATA` (does it exist? does it have children?), `KILL` (deletes a subtree). The same 7 operations we have today.
 
-MUMPS se adelantó 30 años: jerárquico antes que MongoDB, atómico antes que Redis, sin esquemas antes que cualquier NoSQL. **Epic, el sistema de salud de EEUU, aún corre en MUMPS.** La VA, Kaiser, NHS — todos.
+MUMPS was 30 years ahead of its time: hierarchical before MongoDB, atomic before Redis, schema-less before any NoSQL. **Epic, the US healthcare system, still runs on MUMPS.** The VA, Kaiser, NHS — all of them.
 
-Pero MUMPS tenía sintaxis críptica, era propietario y no tenía SQL.
+But MUMPS had cryptic syntax, was proprietary, and had no SQL.
 
-**2026 — PDB sobre SQLite.** Cogemos el modelo MUMPS y lo ejecutamos sobre SQLite. La tabla `_globals(ns, subkey, value)` es un B-tree puro. Las tools KV navegan el árbol (`$ORDER`, `$DATA`), el SQL lo consulta plano (`SELECT`, `GROUP BY`, `JOIN`). El LLM elige.
+**2026 — PDB on top of SQLite.** We take the MUMPS model and run it on top of SQLite. The `_globals(ns, subkey, value)` table is a pure B-tree. The KV tools navigate the tree (`$ORDER`, `$DATA`), SQL queries it flat (`SELECT`, `GROUP BY`, `JOIN`). The LLM chooses.
 
-### Métricas en vivo
+### Live metrics
 
-| Operación | Latencia | Throughput | 
+| Operation | Latency | Throughput |
 |-----------|:--------:|:----------:|
-| GET (exact key) | **15.5 μs** | 64,700/seg |
-| SET (1 nivel) | **30.8 μs** | 32,500/seg |
-| SET (3 niveles) | **56.2 μs** | 17,800/seg |
-| $DATA (existe) | **33.9 μs** | 29,500/seg |
-| $INCREMENT | **96.0 μs** | 10,400/seg |
-| KILL (subárbol) | **26.7 μs** | 37,500/seg |
-| $ORDER (next sibling) | **~5 μs** | ~200,000/seg |
+| GET (exact key) | **15.5 μs** | 64,700/sec |
+| SET (1 level) | **30.8 μs** | 32,500/sec |
+| SET (3 levels) | **56.2 μs** | 17,800/sec |
+| $DATA (exists) | **33.9 μs** | 29,500/sec |
+| $INCREMENT | **96.0 μs** | 10,400/sec |
+| KILL (subtree) | **26.7 μs** | 37,500/sec |
+| $ORDER (next sibling) | **~5 μs** | ~200,000/sec |
 | Batch (2,476 records) | **649 ms** | 3,817 rec/sec |
 | FTS5 search | **~50 ms** | BM25 ranking |
 
-Benchmark: 100K iteraciones, SQLite WAL, stdio JSON-RPC (SHM es 20× más lento para KV).
+Benchmark: 100K iterations, SQLite WAL, stdio JSON-RPC (SHM is 20× slower for KV).
 
 ### Dual Interface
 
 ```python
-# KV — navegación jerárquica (MUMPS-style)
+# KV — hierarchical navigation (MUMPS-style)
 pdb_order(ns="STATE", subs=["session:abc","chain"])   → next chain ID
-pdb_data(ns="STATE", subs=["session:abc"])             → 10 (tiene hijos, sin valor)
+pdb_data(ns="STATE", subs=["session:abc"])             → 10 (has children, no value)
 
-# SQL — análisis plano
+# SQL — flat analytics
 pdb_query("SELECT ns, COUNT(*) as n FROM _globals GROUP BY ns")
 pdb_query("SELECT value FROM _globals WHERE value LIKE '%error%'")
 ```
 
-### ¿Por qué no usar Redis / MongoDB / PostgreSQL?
+### Why not use Redis / MongoDB / PostgreSQL?
 
-| Sistema | Sin esquema | Jerárquico | ACID | SQL | Latencia GET |
+| System | Schema-less | Hierarchical | ACID | SQL | GET latency |
 |---------|:-----------:|:----------:|:----:|:---:|:-----------:|
 | **PDB** | ✅ | ✅ | ✅ | ✅ | **15 μs** |
 | Redis | ✅ | ❌ | ✅ | ❌ | ~50 μs |
 | MongoDB | ✅ | ✅ | ❌ | ❌ | ~100 μs |
 | PostgreSQL | ❌ | ❌ | ✅ | ✅ | ~100 μs |
-| SQLite plano | ❌ | ❌ | ✅ | ✅ | ~10 μs |
+| Plain SQLite | ❌ | ❌ | ✅ | ✅ | ~10 μs |
 
-PDB es el único que junta los cuatro: sin esquemas + jerárquico + ACID + SQL.
+PDB is the only one that combines all four: schema-less + hierarchical + ACID + SQL.
 
-### En una línea
+### In one line
 
-> *SQLite's B-tree es el mismo concepto que los globals de MUMPS — solo que 60 años más barato, más rápido, y con SQL.*
+> *SQLite's B-tree is the same concept as MUMPS globals — just 60 years cheaper, faster, and with SQL.*
 
-Ver también: [`implementations/mcp-servers/pdb/`](../../implementations/mcp-servers/pdb/README.md) | [TOOLS_GUIDE → PDB section](../../implementations/mcp-servers/docs/TOOLS_GUIDE.md#pdb-database)
+See also: [`implementations/mcp-servers/pdb/`](../../implementations/mcp-servers/pdb/README.md) | [TOOLS_GUIDE → PDB section](../../implementations/mcp-servers/docs/TOOLS_GUIDE.md#pdb-database)
 
 ---
 
-## 🏗️ Flujo de Trabajo Multi-Agente
+## 🏗️ Multi-Agent Workflow
 
 ```
 ┌──────────────────────────────────────────────────────────┐
@@ -298,7 +300,7 @@ Ver también: [`implementations/mcp-servers/pdb/`](../../implementations/mcp-ser
 │  └─────────────────────┬──────────────────────────────┘  │
 │         │              │              │                    │
 │    ┌────▼───┐    ┌─────▼────┐    ┌───▼─────┐           │
-│    │ Agente │    │  Agente  │    │ Agente  │           │
+│    │ Agent  │    │  Agent   │    │ Agent   │           │
 │    │   A    │◄──►│    B     │◄──►│    N    │           │
 │    └────────┘    └──────────┘    └─────────┘           │
 └──────────────────────────────────────────────────────────┘
@@ -308,13 +310,13 @@ Ver también: [`implementations/mcp-servers/pdb/`](../../implementations/mcp-ser
 
 ## 📈 Roadmap
 
-| Fase | Estado | Features |
+| Phase | Status | Features |
 |------|--------|----------|
-| **A — Wiki Mental** | ✅ | HTTP CRUD `/model`, `properties` en model_add, dashboard editor |
+| **A — Mental Wiki** | ✅ | HTTP CRUD `/model`, `properties` in model_add, dashboard editor |
 | **B — Cross-Session** | ✅ | `agent_message`, `agent_inbox`, `/collisions`, `/touch` |
-| **C — Cognitive OS** | ✅ | `_global_patterns`, `collision_check`, `session_list` warnings, persistencia |
-| **D — Auto-Negotiation** | 🔮 | Agentes negocian automáticamente al detectar colisiones |
-| **E — Distributed** | 🔮 | Múltiples instancias de thinking server con sync |
+| **C — Cognitive OS** | ✅ | `_global_patterns`, `collision_check`, `session_list` warnings, persistence |
+| **D — Auto-Negotiation** | 🔮 | Agents negotiate automatically when collisions are detected |
+| **E — Distributed** | 🔮 | Multiple thinking server instances with sync |
 
 ---
 
@@ -323,33 +325,33 @@ Ver también: [`implementations/mcp-servers/pdb/`](../../implementations/mcp-ser
 
 ## 🦀 Rust Native Stack (July 2026)
 
-> El OS cognitivo ya no es solo Python + MCP. Ahora tenemos un runtime completo en Rust puro.
+> The cognitive OS is no longer just Python + MCP. We now have a complete runtime in pure Rust.
 
 ### Crates
 
-| Crate | Propósito |
+| Crate | Purpose |
 |-------|-----------|
-| `lumen-m-light` | VM M (1,535 líneas): opcodes, compilador, tipos M |
-| `lumen-pdb` | Storage nativo (redb): ^GLOBALS en Rust, sin SQLite |
+| `lumen-m-light` | M VM (1,535 lines): opcodes, compiler, M types |
+| `lumen-pdb` | Native storage (redb): ^GLOBALS in Rust, no SQLite |
 | `lumen-mvm` | Tokio scheduler + cognitive OS: JobActor, LlmEngine, PromptBuilder, ToolDispatch, Agent Loop |
 
-### Capacidades nuevas (no en versión Python)
+### New capabilities (not in the Python version)
 
-- **Agent Loop nativo**: código M con CHECK_MAILBOX → THINK → YIELD
-- **LlmEngine**: POST a cualquier API LLM desde Rust (sin Python)
-- **PromptBuilder**: construye prompts desde ^GLOBALS con límites ($ORDER)
-- **ResponseParser**: extrae ```m / ```tool / ```msg de respuestas LLM
-- **ToolDispatch**: tool calls no bloqueantes vía mpsc channel
-- **Device 8 (HTTP)**: `O 8:"GET url"` con reqwest async
-- **Device 9 (Webhook)**: `O 9:":8767"` con servidor axum
-- **WAITING state**: back-off 100ms, wake-up por mailbox
-- **Persistencia**: jobs en ^PROCESSES sobreviven reinicio del nodo
+- **Native Agent Loop**: M code with CHECK_MAILBOX → THINK → YIELD
+- **LlmEngine**: POST to any LLM API from Rust (no Python)
+- **PromptBuilder**: builds prompts from ^GLOBALS with limits ($ORDER)
+- **ResponseParser**: extracts ```m / ```tool / ```msg from LLM responses
+- **ToolDispatch**: non-blocking tool calls via mpsc channel
+- **Device 8 (HTTP)**: `O 8:"GET url"` with async reqwest
+- **Device 9 (Webhook)**: `O 9:":8767"` with axum server
+- **WAITING state**: 100ms back-off, wake-up via mailbox
+- **Persistence**: jobs in ^PROCESSES survive node restart
 
-Ver [ARCHITECTURE.md](../../ARCHITECTURE.md) para el detalle completo de capas, módulos y tests.
+See [ARCHITECTURE.md](../../ARCHITECTURE.md) for the complete detail of layers, modules and tests.
 
 ---
 
-## 📚 Referencias
+## 📚 References
 
 - [Thinking Server README](../../implementations/mcp-servers/thinking/README.md)
 - [MCP Servers README](../../implementations/mcp-servers/README.md)

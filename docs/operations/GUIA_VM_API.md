@@ -1,29 +1,31 @@
-# 🚀 GUÍA: MVM Web Engine + DDP Server (`vm_api.py`)
+# 🚀 GUIDE: MVM Web Engine + DDP Server (`vm_api.py`)
 
-> **Estado**: ✅ Vigente (2026-08-18) · Verificado en Windows 11 (git-bash), Python 3.11
-> **Rol**: servidor HTTP local del ecosistema LUMEN — ejecuta código M en el MVM Rust, sirve el DDP (sync de namespaces) y expone rutas web/quantum/agent.
-> **Puerto**: `8081` por defecto (Poli usa `8082`; vm_api no entra en conflicto).
+> **English translation** of [GUIA_VM_API_ES.md](GUIA_VM_API_ES.md).
+
+> **Status**: ✅ Current (2026-08-18) · Verified on Windows 11 (git-bash), Python 3.11
+> **Role**: local HTTP server of the LUMEN ecosystem — runs M code in the Rust MVM, serves DDP (namespace sync) and exposes web/quantum/agent routes.
+> **Port**: `8081` by default (Poli uses `8082`; vm_api does not conflict).
 
 ---
 
-## 1. Qué es
+## 1. What it is
 
-`implementations/python/pdb-sync/vm_api.py` es el **"MVM Web Engine + DDP Server"**: un `HTTPServer` (stdlib, single-threaded) que orquesta:
+`implementations/python/pdb-sync/vm_api.py` is the **"MVM Web Engine + DDP Server"**: an `HTTPServer` (stdlib, single-threaded) that orchestrates:
 
-| Capa | Pieza | Rol |
+| Layer | Piece | Role |
 |------|-------|-----|
-| HTTP / orquestación | `vm_api.py` (Python) | endpoints REST, auth HMAC, audit, registro de rutinas |
-| Motor M | `lumen_mlight.dll` (Rust, crate `implementations/rust/lumen-m-light`) | compila y ejecuta M (17μs compile, 6.4× más rápido que el evaluador Python) |
-| Persistencia | SQLite PDB canónico (`_paths.DB_PATH`) | el VM escribe **directo** en SQLite vía modo `sqlite_path` |
-| Fallback | `m_routines.py` / `m_light.py` (Python) | si el DLL no está disponible, degrada a StackVM Python |
+| HTTP / orchestration | `vm_api.py` (Python) | REST endpoints, HMAC auth, audit, routine registry |
+| M engine | `lumen_mlight.dll` (Rust, crate `implementations/rust/lumen-m-light`) | compiles and runs M (17μs compile, 6.4× faster than the Python evaluator) |
+| Persistence | canonical SQLite PDB (`_paths.DB_PATH`) | the VM writes **directly** into SQLite via `sqlite_path` mode |
+| Fallback | `m_routines.py` / `m_light.py` (Python) | if the DLL is unavailable, it degrades to the Python StackVM |
 
-El arranque registra la rutina `SALUDO^%WEB` y activa el **audit de escrituras** (`^AUDIT`): todo `S ^NS(...)=v` ejecutado por el engine queda registrado EN M (ver §7).
+Startup registers the `SALUDO^%WEB` routine and enables **write auditing** (`^AUDIT`): every `S ^NS(...)=v` executed by the engine is recorded IN M (see §7).
 
 ---
 
-## 2. Requisitos previos
+## 2. Prerequisites
 
-### 2.1 venv + paquete LUMEN
+### 2.1 venv + LUMEN package
 
 ```bash
 python -m venv .venv
@@ -31,9 +33,9 @@ python -m venv .venv
 .venv/bin/pip install -e implementations/python         # macOS/Linux
 ```
 
-### 2.2 ⚠️ La DLL del MVM Rust (crítico — no la saltes)
+### 2.2 ⚠️ The Rust MVM DLL (critical — do not skip it)
 
-`vm_api.py` importa `lumen_mlight` (binding ctypes a la DLL). **Si la DLL no existe, el primer arranque lanza un `cargo build --release` bloqueante de ~4 minutos** que en una terminal background parece un cuelgue (no hay output hasta que termina). Compílala explícitamente la primera vez:
+`vm_api.py` imports `lumen_mlight` (a ctypes binding to the DLL). **If the DLL does not exist, the first startup launches a blocking `cargo build --release` of ~4 minutes** which in a background terminal looks like a hang (no output until it finishes). Build it explicitly the first time:
 
 ```bash
 cd implementations/rust/lumen-m-light
@@ -41,13 +43,13 @@ cargo build --release --features minreq        # ~4 min la primera vez
 # resultado: target/release/lumen_mlight.dll (Windows) / .so (Linux) / .dylib (macOS)
 ```
 
-- El binding Python comprueba mtimes: si `Cargo.toml`/`src/*.rs` son más nuevos que la DLL, **vuelve a compilar** en el siguiente uso. Tras tocar Rust, recompila a mano.
-- Override para apuntar a otra DLL (útil para dev): `export LUMEN_MLIGHT_LIB=/ruta/lumen_mlight.dll`
-- Sin cargo o sin la DLL, el sistema **no crashea**: `available()` devuelve `False` y vm_api degrada al StackVM Python (más lento, misma API).
+- The Python binding checks mtimes: if `Cargo.toml`/`src/*.rs` are newer than the DLL, it **rebuilds** on the next use. After touching Rust, rebuild by hand.
+- Override to point at another DLL (useful for dev): `export LUMEN_MLIGHT_LIB=/ruta/lumen_mlight.dll`
+- Without cargo or without the DLL, the system **does not crash**: `available()` returns `False` and vm_api degrades to the Python StackVM (slower, same API).
 
 ---
 
-## 3. Arranque
+## 3. Startup
 
 ```bash
 # desde la raíz del repo
@@ -55,37 +57,37 @@ cargo build --release --features minreq        # ~4 min la primera vez
 .venv/bin/python implementations/python/pdb-sync/vm_api.py [puerto]           # macOS/Linux
 ```
 
-Sin argumento usa `8081`. Verificación rápida:
+With no argument it uses `8081`. Quick check:
 
 ```bash
 curl http://localhost:8081/ddp/health        # → {"ok": true, "ddp": "local", "hmac": false}
 curl http://localhost:8081/web/saludo        # → HTML del MVM Web Engine
 ```
 
-Los `SyntaxWarning: invalid escape sequence '\$'` al arrancar son **preexistentes** (docstrings con `\$O`, `\$G`, `\$D`) — inofensivos.
+The `SyntaxWarning: invalid escape sequence '\$'` messages on startup are **pre-existing** (docstrings with `\$O`, `\$G`, `\$D`) — harmless.
 
 ---
 
 ## 4. Endpoints
 
-| Método | Ruta | Función |
+| Method | Route | Function |
 |--------|------|---------|
-| GET | `/ddp/health` | estado DDP + modo HMAC |
-| GET | `/ddp/pull?ns=X` | sync pull de un namespace |
-| POST | `/ddp/push` | sync push (escribe en BD + audit) |
-| POST | `/ddp/allocate` | alta de tarea con contador atómico |
-| POST | `/ddp/bitacora` | bitácora DDP |
-| POST | `/vm/execute` | **ejecutar código M** (ver §5) |
-| POST | `/vm/register` | registrar rutina M |
-| POST | `/web/register` | registrar ruta web |
-| GET | `/web/<name>` | servir rutina web registrada (`SALUDO^%WEB` de demo) |
-| POST | `/quantum/run` | runner quantum |
-| POST | `/ddp/salon/write` | escribir `.md` en el Salón (dashboard + HMAC opcional) |
-| POST | `/ddp/agent/chat` | chat A2A vía dispatcher de agentes |
+| GET | `/ddp/health` | DDP status + HMAC mode |
+| GET | `/ddp/pull?ns=X` | pull sync of a namespace |
+| POST | `/ddp/push` | push sync (writes to DB + audit) |
+| POST | `/ddp/allocate` | task creation with an atomic counter |
+| POST | `/ddp/bitacora` | DDP logbook |
+| POST | `/vm/execute` | **execute M code** (see §5) |
+| POST | `/vm/register` | register an M routine |
+| POST | `/web/register` | register a web route |
+| GET | `/web/<name>` | serve a registered web routine (`SALUDO^%WEB` demo) |
+| POST | `/quantum/run` | quantum runner |
+| POST | `/ddp/salon/write` | write a `.md` into the Salón (dashboard + optional HMAC) |
+| POST | `/ddp/agent/chat` | A2A chat via the agent dispatcher |
 
 ---
 
-## 5. Contrato `/vm/execute`
+## 5. `/vm/execute` contract
 
 **Request** (JSON):
 
@@ -93,11 +95,11 @@ Los `SyntaxWarning: invalid escape sequence '\$'` al arrancar son **preexistente
 { "script": "S ^KANBAN(\"t1\")=$1 W \"ok\"", "args": ["valor"] }
 ```
 
-**Flujo interno**:
-1. `script` se intenta primero como **rutina nombrada** (`RoutineExecutor.exec` / `RustExecutor.exec`).
-2. Si el error contiene `not found` → **fallback inline** (`exec_code`): el script se ejecuta como código M directo.
-3. Backend: **Rust MVM si `available()`** (DLL), si no StackVM Python — transparente para el caller.
-4. Con backend Rust, las escrituras (`S`, `K`) van **directo a SQLite** (`sqlite_path=_paths.DB_PATH`) — persisten de verdad.
+**Internal flow**:
+1. `script` is first tried as a **named routine** (`RoutineExecutor.exec` / `RustExecutor.exec`).
+2. If the error contains `not found` → **inline fallback** (`exec_code`): the script runs as direct M code.
+3. Backend: **Rust MVM if `available()`** (DLL), otherwise the Python StackVM — transparent to the caller.
+4. With the Rust backend, writes (`S`, `K`) go **straight to SQLite** (`sqlite_path=_paths.DB_PATH`) — they really persist.
 
 **Response**:
 
@@ -105,16 +107,16 @@ Los `SyntaxWarning: invalid escape sequence '\$'` al arrancar son **preexistente
 { "ok": true, "result": "valor", "vars": {}, "error": null, "exec_ms": 39.9, "script": "..." }
 ```
 
-| Campo | Significado |
+| Field | Meaning |
 |-------|-------------|
-| `ok` | `true` si no hay error (⚠️ antes del fix era `false` siempre con backend Rust — ver §9) |
-| `result` | último valor del stack del VM (p.ej. lo que deja un `S x=...` o `QUIT`) |
-| `error` | mensaje de error del engine o `null` (⚠️ no se incluía antes del fix — fallos opacos) |
-| `exec_ms` | tiempo total del handler |
+| `ok` | `true` if there is no error (⚠️ before the fix it was always `false` with the Rust backend — see §9) |
+| `result` | last value on the VM stack (e.g. what an `S x=...` or `QUIT` leaves behind) |
+| `error` | engine error message or `null` (⚠️ it was not included before the fix — opaque failures) |
+| `exec_ms` | total handler time |
 
-**Args**: `args` → `$1..$n` + `$ZARGS` en el VM (tanto en rutinas como en inline; ⚠️ inline no los pasaba antes del fix).
+**Args**: `args` → `$1..$n` + `$ZARGS` in the VM (both in routines and inline; ⚠️ inline did not pass them before the fix).
 
-**Ejemplos verificados** (Windows, git-bash — escapar comillas con `\"`):
+**Verified examples** (Windows, git-bash — escape quotes with `\"`):
 
 ```bash
 # inline simple
@@ -136,74 +138,74 @@ curl -s -X POST localhost:8081/vm/execute -H "Content-Type: application/json" \
 
 ---
 
-## 6. Auth HMAC (opcional)
+## 6. HMAC auth (optional)
 
-- `DDP_HMAC_KEY` no configurada → **modo local**: `/ddp/health` reporta `"hmac": false` y las peticiones pasan sin firma.
-- Configurada → el server exige `X-DDP-HMAC` (SHA256 del body/query según endpoint) en push/pull/raw. Fallo → `403 {"error": "HMAC auth failed"}`.
+- `DDP_HMAC_KEY` not set → **local mode**: `/ddp/health` reports `"hmac": false` and requests pass unsigned.
+- Set → the server requires `X-DDP-HMAC` (SHA256 of the body/query depending on the endpoint) on push/pull/raw. Failure → `403 {"error": "HMAC auth failed"}`.
 
 ```bash
 export DDP_HMAC_KEY=mi-secreto-compartido
 ```
 
-> ⚠️ El **sync diario al worker edge falla con 401** mientras el secreto local no coincida con el del worker Cloudflare.
+> ⚠️ The **daily sync to the edge worker fails with 401** as long as the local secret does not match the one on the Cloudflare worker.
 
 ---
 
-## 7. Audit de escrituras (`^AUDIT`)
+## 7. Write auditing (`^AUDIT`)
 
-En el arranque, `_install_engine_audit()` monkeypatchea `lumen_mlight.execute_sqlite` con `_audit_engine_write`, que **encadena el código M del registro**: cada `S ^NS(...)=v` (NS ∉ {AUDIT, WEIGHTS, CHANGES, CORDON}) ejecuta además
+At startup, `_install_engine_audit()` monkeypatches `lumen_mlight.execute_sqlite` with `_audit_engine_write`, which **chains in the registry's M code**: every `S ^NS(...)=v` (NS ∉ {AUDIT, WEIGHTS, CHANGES, CORDON}) additionally executes
 
 ```
 S ^AUDIT("<NS>","<ts-UTC>")=$INCREMENT(^AUDIT("<NS>","<ts-UTC>"))
 ```
 
-en el MISMO engine. El registro vive en M, no en Python. Ver: `GET /ddp/...` de audit (`_audit_trail`) y el log `[VM] AUDIT-ERR: ...` si algo falla (no rompe el flujo).
+on the SAME engine. The registry lives in M, not in Python. See: the audit `GET /ddp/...` (`_audit_trail`) and the `[VM] AUDIT-ERR: ...` log if anything fails (it does not break the flow).
 
 ---
 
-## 8. BD canónica y `_paths.py`
+## 8. Canonical DB and `_paths.py`
 
-Toda ruta del ecosistema resuelve desde `implementations/python/pdb-sync/_paths.py` (cero hardcode):
+Every path in the ecosystem resolves from `implementations/python/pdb-sync/_paths.py` (zero hardcoding):
 
 ```
 PDB_PATH (env) > PDB_DB (env) > <repo>/implementations/mcp-servers/pdb/lumen-pdb.db
 ```
 
-- La BD se crea sola en el primer uso; está gitignored (`*.db`).
-- `m_rust_executor` y todos los helpers usan `_paths.DB_PATH` — no tocar rutas absolutas en el código.
-- La BD "memoria" vive **dentro del repo**: un `git clean`/re-clone la pierde. Para que sobreviva, exporta `PDB_PATH` a otra ubicación (p.ej. `~/pdb-data/lumen-pdb.db`).
+- The DB creates itself on first use; it is gitignored (`*.db`).
+- `m_rust_executor` and all helpers use `_paths.DB_PATH` — do not touch absolute paths in the code.
+- The "memory" DB lives **inside the repo**: a `git clean`/re-clone loses it. To make it survive, export `PDB_PATH` to another location (e.g. `~/pdb-data/lumen-pdb.db`).
 
 ---
 
 ## 9. Troubleshooting
 
-| Síntoma | Causa | Solución |
+| Symptom | Cause | Solution |
 |---------|-------|----------|
-| Arranque "colgado" sin banner (background) | `cargo build` bloqueante porque falta la DLL | Compilar a mano (§2.2) y esperar a que termine |
-| `/vm/execute` devuelve `ok:false` con `error:null` | Bug previo al fix (check de presencia de clave) | `git pull` — arreglado en el repo |
-| `undefined variable: $1` en inline | Bug previo al fix (exec_code ignoraba args) | `git pull` — arreglado en el repo |
-| Escrituras `^S` no persisten | Bug previo al fix (sin `sqlite_path`) | `git pull` — arreglado en el repo |
-| `_audit_engine_write() got an unexpected keyword argument 'source'` | Bug previo al fix (firma estrecha del wrapper) | `git pull` — arreglado en el repo |
-| `401 HMAC auth failed` en sync edge | Falta/desajuste de `DDP_HMAC_KEY` con el worker | Configurar el secreto compartido (§6) |
-| `SyntaxWarning: invalid escape sequence '\$'` | Docstrings preexistentes | Inofensivo — no tocar |
-| `{ok:false, error:"..."}` en `/vm/execute` | Error real del engine M (gas, sintaxis, var indefinida) | Leer el campo `error` de la respuesta |
+| Startup "hung" with no banner (background) | blocking `cargo build` because the DLL is missing | Build by hand (§2.2) and wait for it to finish |
+| `/vm/execute` returns `ok:false` with `error:null` | bug prior to the fix (key-presence check) | `git pull` — fixed in the repo |
+| `undefined variable: $1` on inline | bug prior to the fix (exec_code ignored args) | `git pull` — fixed in the repo |
+| `^S` writes do not persist | bug prior to the fix (no `sqlite_path`) | `git pull` — fixed in the repo |
+| `_audit_engine_write() got an unexpected keyword argument 'source'` | bug prior to the fix (narrow wrapper signature) | `git pull` — fixed in the repo |
+| `401 HMAC auth failed` on edge sync | missing/mismatched `DDP_HMAC_KEY` with the worker | Configure the shared secret (§6) |
+| `SyntaxWarning: invalid escape sequence '\$'` | pre-existing docstrings | Harmless — do not touch |
+| `{ok:false, error:"..."}` on `/vm/execute` | real M engine error (gas, syntax, undefined var) | Read the `error` field of the response |
 
 ---
 
-## 10. Historial de fixes relevantes
+## 10. History of relevant fixes
 
-| Commit | Qué arregló |
+| Commit | What it fixed |
 |--------|-------------|
-| (2026-09-14) | `_collect`/`_push` **SQL-directos** en `vm_api` (sin MVM por nodo) + `ThreadingHTTPServer` + `_WRITE_LOCK` — pulls ~850× más rápidos |
-| (2026-08-18) | `/vm/execute` con backend Rust: `ok` siempre false, error oculto, args ignorados en inline, escrituras sin persistencia, wrapper de audit incompatible con `execute_sqlite(source=...)`, `variables` descartado en el modo directo de `execute_sqlite` |
-| (2026-08-17) | Eliminadas todas las rutas hardcodeadas `C:\Users\<usuario>\...` del ecosistema → `_paths.py` canónico |
-|  | Sync Angi→KANBAN muerto en silencio (`_LenteConn` rompía `row_factory`) |
+| (2026-09-14) | **SQL-direct** `_collect`/`_push` in `vm_api` (no MVM per node) + `ThreadingHTTPServer` + `_WRITE_LOCK` — pulls ~850× faster |
+| (2026-08-18) | `/vm/execute` with the Rust backend: `ok` always false, hidden error, args ignored on inline, writes without persistence, audit wrapper incompatible with `execute_sqlite(source=...)`, `variables` dropped in `execute_sqlite`'s direct mode |
+| (2026-08-17) | Removed all hardcoded `C:\Users\<user>\...` paths from the ecosystem → canonical `_paths.py` |
+|  | Angi→KANBAN sync silently dead (`_LenteConn` broke `row_factory`) |
 
 ---
 
-## 11. Agentes con LLM dentro del MVM (`$DEVICE("llm:call", ...)` / Smith)
+## 11. Agents with an LLM inside the MVM (`$DEVICE("llm:call", ...)` / Smith)
 
-**El MVM tiene LLM nativo.** Solo necesita la key en el entorno del proceso:
+**The MVM has a native LLM.** It only needs the key in the process environment:
 
 | Provider | Env var | Endpoint |
 |----------|---------|----------|
@@ -212,7 +214,7 @@ PDB_PATH (env) > PDB_DB (env) > <repo>/implementations/mcp-servers/pdb/lumen-pdb
 | `lingyi`/`zai`/`yi`/`01ai` | `LINGYI_API_KEY` | `api.lingyiwanwu.com` |
 | `anthropic` | `ANTHROPIC_AUTH_TOKEN` | `api.z.ai/api/anthropic` |
 
-**Contrato M** (verificado 2026-08-18 con deepseek-v4-flash):
+**M contract** (verified 2026-08-18 with deepseek-v4-flash):
 
 ```m
 ; llamada síncrona — el VM hace fork + yield + resume automáticamente
@@ -227,19 +229,19 @@ S resp=$DEVICE("llm:await", id)
 ; esperar varios: llm:all("id1,id2")   ·  cancelar: llm:cancel(id)
 ```
 
-**Smith — orquestación multi-agente** (fork por dominio + síntesis):
+**Smith — multi-agent orchestration** (fork per domain + synthesis):
 
 ```m
 S r=$DEVICE("smith:orchestrate", "mensaje", "fisica,poesia")
 ```
 
-Cada dominio es un fork con identidad propia configurable en la PDB:
-`^PERSONALITY("<dominio>","identity"|"provider"|"model")` — si no se define,
-`identity` por defecto es "Eres un asesor experto en <dominio>..." y
-provider/model = deepseek / deepseek-v4-flash. El resultado final es una
-**síntesis** de todas las respuestas (verificado: 2 forks + síntesis en ~19s).
+Each domain is a fork with its own identity configurable in the PDB:
+`^PERSONALITY("<domain>","identity"|"provider"|"model")` — if it is not defined,
+`identity` defaults to "You are an expert advisor in <domain>..." and
+provider/model = deepseek / deepseek-v4-flash. The final result is a
+**synthesis** of all the answers (verified: 2 forks + synthesis in ~19s).
 
-**Ejemplos curl verificados** (con `DEEPSEEK_API_KEY` en el entorno del server):
+**Verified curl examples** (with `DEEPSEEK_API_KEY` in the server environment):
 
 ```bash
 curl -s -X POST localhost:8081/vm/execute -H "Content-Type: application/json" \
@@ -249,38 +251,38 @@ curl -s -X POST localhost:8081/vm/execute -H "Content-Type: application/json" \
   -d '{"script": "S r=$DEVICE(\"smith:orchestrate\",\"Que es la entropia?\",\"fisica,poesia\") W r"}'
 ```
 
-### ⚠️ Pitfalls descubiertos en la práctica (Windows)
+### ⚠️ Pitfalls discovered in practice (Windows)
 
-1. **Procesos background no heredan `export`**: al lanzar vm_api en background
-   (nohup/&/gestor de procesos), el shell hijo no ve los `export` de la sesión →
-   `401 Authentication Fails (auth header format should be Bearer sk-...)`.
-   Pasar la key **literal en el comando**: `DEEPSEEK_API_KEY=sk-... python vm_api.py`.
-2. **DLL bloqueada en Windows**: si el server está corriendo, `cargo build` falla
-   con `Acceso denegado (os error 5)` porque `lumen_mlight.dll` está cargada.
-   Parar el server → recompilar → relanzar.
-3. **DLL obsoleta tras commits de Rust**: `ensure_built()` compara mtimes de
-   `src/*.rs` contra la DLL; si el repo se actualizó, el backend degrada
-   **silenciosamente** a StackVM Python y `$DEVICE` devuelve `[UNKNOWN $DEVICE]`.
-   Síntoma clásico: `ok:true` pero `[UNKNOWN $DEVICE]`. Solución: recompilar.
-4. **Modelos reasoning** (`deepseek-v4-flash`): agotan el presupuesto en
-   `reasoning_content` y dejan `content` vacío — el MVM ya hace fallback
-   automático (`reasoning_content` + `max_tokens` 8192). Para respuestas
-   directas sin razonamiento, pasar `"deepseek-chat"` como modelo.
-5. **Capturar el resultado**: `W $DEVICE(...)` escribe al stream de salida;
-   usar `S r=$DEVICE(...)` para que el valor quede en el stack y aparezca en
-   `result` de la API.
-6. **UTF-8 en Windows/git-bash**: `curl -d '{"script": ..., "args": ["¿...?"]}'`
-   con acentos o `¿` manda el body en la codepage de la consola y el server
-   falla con `'utf-8' codec can't decode byte 0xbf ... invalid start byte`
-   (el `¿` es 0xC2 0xBF). Solución: escribir el JSON a un archivo UTF-8 y usar
+1. **Background processes do not inherit `export`**: when launching vm_api in the
+   background (nohup/&/process manager), the child shell does not see the session's
+   `export`s → `401 Authentication Fails (auth header format should be Bearer sk-...)`.
+   Pass the key **literally in the command**: `DEEPSEEK_API_KEY=sk-... python vm_api.py`.
+2. **DLL locked on Windows**: if the server is running, `cargo build` fails
+   with `Acceso denegado (os error 5)` (Access denied) because `lumen_mlight.dll` is loaded.
+   Stop the server → rebuild → relaunch.
+3. **Stale DLL after Rust commits**: `ensure_built()` compares the mtimes of
+   `src/*.rs` against the DLL; if the repo was updated, the backend degrades
+   **silently** to the Python StackVM and `$DEVICE` returns `[UNKNOWN $DEVICE]`.
+   Classic symptom: `ok:true` but `[UNKNOWN $DEVICE]`. Solution: rebuild.
+4. **Reasoning models** (`deepseek-v4-flash`): they exhaust the budget on
+   `reasoning_content` and leave `content` empty — the MVM already falls back
+   automatically (`reasoning_content` + `max_tokens` 8192). For direct answers
+   without reasoning, pass `"deepseek-chat"` as the model.
+5. **Capturing the result**: `W $DEVICE(...)` writes to the output stream;
+   use `S r=$DEVICE(...)` so the value stays on the stack and appears in
+   the API's `result`.
+6. **UTF-8 on Windows/git-bash**: `curl -d '{"script": ..., "args": ["¿...?"]}'`
+   with accents or `¿` sends the body in the console codepage and the server
+   fails with `'utf-8' codec can't decode byte 0xbf ... invalid start byte`
+   (the `¿` is 0xC2 0xBF). Solution: write the JSON to a UTF-8 file and use
    `curl --data-binary @archivo.json`.
 
-### Ejemplo completo: crear tu primer agente (SHUTTLE)
+### Complete example: creating your first agent (SHUTTLE)
 
-El repo incluye `implementations/python/pdb-sync/seed_agente_shuttle.py` — un
-agente experto en electrónica antigua de transbordadores espaciales
-(multidisciplinar: aviónica del Shuttle, AGC del Apolo, TMR/PASS-BFS,
-MIL-STD-1553, historia de MUMPS y su aplicación a sistemas actuales):
+The repo includes `implementations/python/pdb-sync/seed_agente_shuttle.py` — an
+agent that is an expert in vintage electronics from space shuttles
+(multidisciplinary: Shuttle avionics, Apollo AGC, TMR/PASS-BFS,
+MIL-STD-1553, the history of MUMPS and its application to current systems):
 
 ```bash
 # 1. sembrar identidad (^PERSONALITY) + rutina (^ROUTINE) en la PDB canónica
@@ -294,11 +296,11 @@ curl -s -X POST localhost:8081/vm/execute -H "Content-Type: application/json" \
 #    {"script": "S r=$DEVICE(\"smith:orchestrate\",\"¿...?\",\"shuttle\") W r"}
 ```
 
-**Patrón para crear tu propio agente**: escribe en la PDB
-`^PERSONALITY("<dominio>","identity"|"provider"|"model")` y una rutina M en
-`^ROUTINE("NOMBRE",<línea>)` cuya **primera línea sea la etiqueta de entrada**
-(`NOMBRE ; comentario` — el VM Rust devuelve `unknown label` si falta) y que
-llame al LLM con la pregunta como `$1`:
+**Pattern for creating your own agent**: write into the PDB
+`^PERSONALITY("<domain>","identity"|"provider"|"model")` and an M routine in
+`^ROUTINE("NAME",<line>)` whose **first line is the entry label**
+(`NAME ; comment` — the Rust VM returns `unknown label` if it is missing) and that
+calls the LLM with the question as `$1`:
 
 ```m
 NOMBRE ; comentario
@@ -308,16 +310,16 @@ S mod=$G(^PERSONALITY("<dominio>","model"))
 S r=$DEVICE("llm:call",$1,ident,prov,mod)
 ```
 
-La identidad se edita re-ejecutando el seed (INSERT OR REPLACE); la rutina la
-lee desde `^PERSONALITY` en cada llamada — no hay que recompilar nada.
+The identity is edited by re-running the seed (INSERT OR REPLACE); the routine
+reads it from `^PERSONALITY` on every call — nothing needs recompiling.
 
-### Parto autónomo: NACER (agente que crea agentes)
+### Autonomous birth: NACER (an agent that creates agents)
 
-`implementations/python/pdb-sync/seed_agente_shuttle.py` también siembra **NACER** — el progenitor. Con la
-identidad del padre (`^NACER("padre")`, default `shuttle`) como system prompt,
-el LLM elige nombre+dominio del hijo, diseña su identidad y la escribe en la
-PDB (^PERSONALITY + ^ROUTINE + linaje). El parto va en **dos invocaciones**
-(una sola `llm:call` por invocación — ver pitfalls):
+`implementations/python/pdb-sync/seed_agente_shuttle.py` also seeds **NACER** — the progenitor. With the
+parent's identity (`^NACER("padre")`, default `shuttle`) as the system prompt,
+the LLM picks the child's name+domain, designs its identity and writes it to the
+PDB (^PERSONALITY + ^ROUTINE + lineage). The birth takes **two invocations**
+(a single `llm:call` per invocation — see pitfalls):
 
 ```bash
 # 1) concebir: el LLM elige NOMBRE||DOMINIO
@@ -331,34 +333,34 @@ curl -s -X POST localhost:8081/vm/execute -H "Content-Type: application/json" \
 # → NACIDO APOLLO (dominio: ...) — linaje: 1
 ```
 
-El hijo recién nacido se invoca como rutina (`{"script": "NOMBRE", "args": [...]}`)
-o vía Smith (`smith:orchestrate` con su dominio). Verificado en vivo 2026-08-18:
-SHUTTLE engendró a **APOLLO-CORE** (experto en ingeniería de software crítico
-de la era Apolo/Shuttle + MUMPS) y este respondió por su cuenta.
+The newborn child is invoked as a routine (`{"script": "NAME", "args": [...]}`)
+or via Smith (`smith:orchestrate` with its domain). Verified live on 2026-08-18:
+SHUTTLE fathered **APOLLO-CORE** (an expert in critical software engineering
+from the Apollo/Shuttle era + MUMPS) and it answered on its own.
 
-### ⚠️ Pitfalls del parto (verificados en la práctica)
+### ⚠️ Birth pitfalls (verified in practice)
 
-7. **`I cond I cond` encadenados**: el runtime del MVM no los parseaba
-   (`undefined variable: "x" I $F(...)`) — **arreglado en el repo** (vm.rs
-   `split_if` reconoce `I`/`IF`/`F`/`FOR`/`X`/`XECUTE` como límite de cuerpo).
-   Recompilar la DLL para recoger el fix.
-8. **Una rutina con >1 `$DEVICE("llm:call")` secuencial + yield** → el resume
-   **re-ejecuta la rutina desde el principio** (los efectos son casi
-   idempotentes pero contadores/registros se ensucian). Regla: **una llamada
-   LLM por invocación de rutina** — dividir el flujo en fases (como NACER).
-9. **GOTO/DO a etiquetas interiores** (`G DIS`) → `unknown label DIS`: el
-   dispatch de fases con `I cond G label` no funciona; usar postcondicionales
-   encadenados (arreglados en 7) o rutinas separadas.
-10. **Nombres de rutina con `_`** → `unknown label`: identificadores M válidos
-    son solo letras, dígitos y `%`.
-11. **Modelos lentos en fases largas**: deepseek-v4-flash con system prompts
-    largos puede exceder el cap de yield (120s→240s en `lumen_mlight.py`).
-    Para pasos de orquestación usar `deepseek-chat` explícito:
+7. **Chained `I cond I cond`**: the MVM runtime did not parse them
+   (`undefined variable: "x" I $F(...)`) — **fixed in the repo** (vm.rs
+   `split_if` recognizes `I`/`IF`/`F`/`FOR`/`X`/`XECUTE` as a body boundary).
+   Rebuild the DLL to pick up the fix.
+8. **A routine with >1 sequential `$DEVICE("llm:call")` + yield** → resume
+   **re-executes the routine from the beginning** (the effects are almost
+   idempotent but counters/records get dirty). Rule: **one LLM call per
+   routine invocation** — split the flow into phases (like NACER).
+9. **GOTO/DO to interior labels** (`G DIS`) → `unknown label DIS`: phase
+   dispatch with `I cond G label` does not work; use chained
+   postconditionals (fixed in 7) or separate routines.
+10. **Routine names with `_`** → `unknown label`: valid M identifiers
+    are only letters, digits and `%`.
+11. **Slow models in long phases**: deepseek-v4-flash with long system prompts
+    can exceed the yield cap (120s→240s in `lumen_mlight.py`).
+    For orchestration steps use an explicit `deepseek-chat`:
     `$DEVICE("llm:call",prompt,sys,"deepseek","deepseek-chat")`.
 
 ---
 
-## Ver también
+## See also
 
-- [`EXTENSIBILIDAD-MVM.md`](../architecture/EXTENSIBILIDAD-MVM.md) — device HTTP del MVM (F1) y fases F2/F3
-- [`INDEX.md`](../INDEX.md) — mapa de documentación
+- [`EXTENSIBILIDAD-MVM.md`](../architecture/EXTENSIBILIDAD-MVM.md) — the MVM's HTTP device (F1) and phases F2/F3
+- [`INDEX.md`](../INDEX.md) — documentation map

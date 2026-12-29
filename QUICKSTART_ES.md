@@ -153,7 +153,7 @@ curl -s -X POST http://localhost:8081/vm/execute -H "Content-Type: application/j
 
 Contrato LLM completo (`llm:call`, `llm:fork`, `llm:await`, `llm:chain`,
 `llm:all`, `smith:orchestrate`, configuración `^PERSONALITY`, providers,
-pitfalls): **[docs/operations/GUIA_VM_API.md §11](docs/operations/GUIA_VM_API.md)**.
+pitfalls): **[docs/operations/GUIA_VM_API_ES.md §11](docs/operations/GUIA_VM_API_ES.md)**.
 
 > Consejo: captura los resultados con `S r=$DEVICE(...)` (asignación), no con
 > `W $DEVICE(...)` — `W` escribe al stream de salida, `S` deja el valor en el
@@ -192,7 +192,7 @@ Sigue **[INSTALL_ES.md](INSTALL_ES.md)** (o `INSTALL.md`).
 
 - **Agentes con personalidad** — identidad/provider/modelo por dominio:
   `S ^PERSONALITY("fisica","identity")="Eres un fisico teorico"` y luego usa
-  `smith:orchestrate` (ver `GUIA_VM_API.md` §11)
+  `smith:orchestrate` (ver `GUIA_VM_API_ES.md` §11)
 - **MVM apps** — registra una app en `^APPS`, genera código M desde una
   descripción, ejecútala como proceso, forkéala, promuévela (tools PDB
   `pdb_mvm_app_*`)
@@ -225,6 +225,6 @@ Sigue **[INSTALL_ES.md](INSTALL_ES.md)** (o `INSTALL.md`).
 | Doc | Contenido |
 |-----|-----------|
 | **[INSTALL_ES.md](INSTALL_ES.md) / [INSTALL.md](INSTALL.md)** | LUMEN + Hermes Agent (servidores MCP) |
-| **[docs/operations/GUIA_VM_API.md](docs/operations/GUIA_VM_API.md)** | vm_api a fondo: endpoints, contrato `/vm/execute`, HMAC, audit, **agentes LLM (§11)** |
+| **[docs/operations/GUIA_VM_API_ES.md](docs/operations/GUIA_VM_API_ES.md)** | vm_api a fondo: endpoints, contrato `/vm/execute`, HMAC, audit, **agentes LLM (§11)** |
 | **[docs/architecture/EXTENSIBILIDAD-MVM.md](docs/architecture/EXTENSIBILIDAD-MVM.md)** | device HTTP del MVM + roadmap F2/F3 |
 | **[docs/INDEX_ES.md](docs/INDEX_ES.md)** | Mapa completo de documentación |

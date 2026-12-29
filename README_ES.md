@@ -16,7 +16,7 @@
   <br>
   <a href="QUICKSTART_ES.md"><strong>🚀 Empezar aquí</strong></a> · <a href="QUICKSTART.md">Quickstart (EN)</a> · <a href="https://lumen.cadences.app"><strong>🌐 Web</strong></a> &nbsp;|&nbsp;
   <a href="INSTALL.md"><strong>🚀 Instalar en Hermes Agent</strong></a> &nbsp;|&nbsp;
-  <a href="docs/architecture/COGNITIVE_OS.md"><strong>🧠 Docs del Cognitive OS</strong></a> &nbsp;|&nbsp;
+  <a href="docs/architecture/COGNITIVE_OS_ES.md"><strong>🧠 Docs del Cognitive OS</strong></a> &nbsp;|&nbsp;
   <strong>✅ SHM zero-copy Nivel 2 · hasta 58% menos tráfico · 4 servidores MCP · funciona con Hermes</strong>
 </p>
 
@@ -143,8 +143,8 @@ La tabla completa (incluyendo los 12 spec/code mismatches, todos resueltos salvo
 | Doc | Contenido |
 |-----|-----------|
 | [docs/INDEX_ES.md](docs/INDEX_ES.md) | 📍 Mapa de documentación — empieza aquí |
-| [docs/architecture/COGNITIVE_OS.md](docs/architecture/COGNITIVE_OS.md) | Arquitectura del Cognitive OS, referencia de 98 tools |
-| [docs/architecture/PLAN_EVOLUCION.md](docs/architecture/PLAN_EVOLUCION.md) | Plan de evolución PDB + M-Light + MVM por ROI |
+| [docs/architecture/COGNITIVE_OS_ES.md](docs/architecture/COGNITIVE_OS_ES.md) | Arquitectura del Cognitive OS, referencia de 98 tools |
+| [docs/architecture/PLAN_EVOLUCION_ES.md](docs/architecture/PLAN_EVOLUCION_ES.md) | Plan de evolución PDB + M-Light + MVM por ROI |
 | [docs/research/BENCHMARKS.md](docs/research/BENCHMARKS.md) | Benchmarks consolidados (3.407 llamadas/seg) |
 | [RFC_LUMEN.md](RFC_LUMEN.md) | RFC del protocolo en formato IETF |
 | [HERMES_INTEGRATION.md](HERMES_INTEGRATION.md) | Guía de integración con Hermes Agent |

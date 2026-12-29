@@ -1,94 +1,95 @@
-# DDP de hechos — índice
+# DDP of facts — index
 
-> Replicación de un registro append-only de hechos firmados entre nodos LUMEN.
-> **Este es el DDP de los papers** (flota, criptomoneda, enjambre), no el de
-> sincronización de claves de la PDB.
+> English translation of [DDP-INDICE_ES.md](DDP-INDICE_ES.md).
+
+> Replication of an append-only log of signed facts between LUMEN nodes.
+> **This is the DDP of the papers** (fleet, cryptocurrency, swarm), not the
+> PDB key-sync one.
 >
-> Última actualización: 26-nov-2026.
+> Last updated: 26-Nov-2026.
 
 ---
 
-## Por dónde empezar
+## Where to start
 
-| Si quieres… | Lee |
+| If you want to… | Read |
 |---|---|
-| **Saber qué funciona hoy** | [`ESTADO-REAL-POR-AFIRMACION.md`](../research/ESTADO-REAL-POR-AFIRMACION.md) — sección *Replicación de hechos* |
-| Entender por qué está diseñado así | [`DDP-ESCENARIOS-PAPERS.md`](../research/DDP-ESCENARIOS-PAPERS.md) |
-| Ver el protocolo | [`DDP-LUMEN-SPEC.md`](DDP-LUMEN-SPEC.md) |
-| Configurar un nodo | [`DDP-CONFIGURABLE-PERFILES.md`](DDP-CONFIGURABLE-PERFILES.md) |
-| Los números medidos | [`COSTE-VERIFICACION-NAS-VS-PC.md`](../operations/COSTE-VERIFICACION-NAS-VS-PC.md) |
+| **Know what works today** | [`ESTADO-REAL-POR-AFIRMACION_ES.md`](../research/ESTADO-REAL-POR-AFIRMACION_ES.md) — *Fact replication* section |
+| Understand why it is designed this way | [`DDP-ESCENARIOS-PAPERS.md`](../research/DDP-ESCENARIOS-PAPERS.md) |
+| See the protocol | [`DDP-LUMEN-SPEC.md`](DDP-LUMEN-SPEC.md) |
+| Configure a node | [`DDP-CONFIGURABLE-PERFILES.md`](DDP-CONFIGURABLE-PERFILES.md) |
+| The measured numbers | [`COSTE-VERIFICACION-NAS-VS-PC.md`](../operations/COSTE-VERIFICACION-NAS-VS-PC.md) |
 
 ---
 
-## 1 · Diseño y decisiones
+## 1 · Design and decisions
 
-| Documento | Qué contiene |
+| Document | What it contains |
 |---|---|
-| [`DDP-ESCENARIOS-PAPERS.md`](../research/DDP-ESCENARIOS-PAPERS.md) | **La corrección de fondo**: no es sincronizar la PDB entre pares, es replicar **hechos**. Sin consenso en el núcleo |
-| [`DDP-ESCENARIOS-estudio.md`](../research/DDP-ESCENARIOS-estudio.md) | Estudio previo de escenarios E1–E4 y por qué el sync de PDB no bastaba |
-| [`DDP-PROTOTIPOS-A-vs-B.md`](../research/DDP-PROTOTIPOS-A-vs-B.md) | Hechos (A) frente a estado convergente (B). Veredicto: *"A donde hay que probar, B donde no"* |
-| [`DDP-CONFIGURABLE-PERFILES.md`](DDP-CONFIGURABLE-PERFILES.md) | Todo configurable: 4 perfiles con políticas opuestas, y el banco que prueba que cada uno cumple en su escenario |
-| [`DDP-SPLIT-BRAIN-DISENO.md`](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain: por qué no se puede tratar igual una reinstalación y una partición |
-| [`DDP-LUMEN-SPEC.md`](DDP-LUMEN-SPEC.md) | Cabecera de 6 bytes, cinco tipos, base-100, y **lo que no garantiza** |
+| [`DDP-ESCENARIOS-PAPERS.md`](../research/DDP-ESCENARIOS-PAPERS.md) | **The fundamental correction**: it is not about syncing the PDB between peers, it is about replicating **facts**. No consensus in the core |
+| [`DDP-ESCENARIOS-estudio.md`](../research/DDP-ESCENARIOS-estudio.md) | Prior study of scenarios E1–E4 and why PDB sync was not enough |
+| [`DDP-PROTOTIPOS-A-vs-B.md`](../research/DDP-PROTOTIPOS-A-vs-B.md) | Facts (A) versus convergent state (B). Verdict: *"A where you need to test, B where you don't"* |
+| [`DDP-CONFIGURABLE-PERFILES.md`](DDP-CONFIGURABLE-PERFILES.md) | Everything configurable: 4 profiles with opposing policies, and the bench that proves each one delivers in its scenario |
+| [`DDP-SPLIT-BRAIN-DISENO.md`](DDP-SPLIT-BRAIN-DISENO.md) | Split-brain: why a reinstall and a partition cannot be treated the same way |
+| [`DDP-LUMEN-SPEC.md`](DDP-LUMEN-SPEC.md) | 6-byte header, five types, base-100, and **what it does not guarantee** |
 
-## 2 · Construcción y verificación
+## 2 · Construction and verification
 
-| Documento | Qué contiene |
+| Document | What it contains |
 |---|---|
-| [`DDP-BARCO-CODIGO-REAL.md`](DDP-BARCO-CODIGO-REAL.md) | Del prototipo a código: Ed25519 real, perfil desde fichero, cadena real |
-| [`DDP-FLOTA-E2E.md`](DDP-FLOTA-E2E.md) | Verificación de flota: los 5 casos, incluido el barco que firma a nombre de otro |
-| [`FLOTA-EN-RECEPCION.md`](FLOTA-EN-RECEPCION.md) | El certificado viaja por el cable; el hub ya no acepta a cualquiera con una clave |
-| [`DEVICE-mcp-run.md`](DEVICE-mcp-run.md) | `$DEVICE("mcp:run")`: ejecutar una rutina en **otro** nodo con orden firmada. Las 5 puertas, el mensaje `MCP-RUN/v1` y por qué `^FLOTA` no es escribible por red (certificado 8-dic-2026) |
-| [`DDP-EPOCH-CUSTODIA.md`](DDP-EPOCH-CUSTODIA.md) | Un salto de epoch exige la firma del anterior. Sin esto, cualquiera sube el epoch |
-| [`DDP-QUIC-E2E.md`](DDP-QUIC-E2E.md) | 200 mensajes por un socket TLS 1.3 de verdad |
-| [`QUIC-SERVIDOR-PARALELO.md`](../operations/QUIC-SERVIDOR-PARALELO.md) | Aceptación paralela: de 10 a 40 barcos |
-| [`POLL-SIN-AMBIGUEDAD.md`](../research/POLL-SIN-AMBIGUEDAD.md) | `Vacio` frente a `Cerrado`: cierra la ambigüedad del `0` |
-| [`PUMP-ESTADO.md`](../operations/PUMP-ESTADO.md) | Lo mismo en el ciclo completo |
+| [`DDP-BARCO-CODIGO-REAL.md`](DDP-BARCO-CODIGO-REAL.md) | From prototype to code: real Ed25519, profile from file, real chain |
+| [`DDP-FLOTA-E2E.md`](DDP-FLOTA-E2E.md) | Fleet verification: the 5 cases, including the boat that signs on someone else's behalf |
+| [`FLOTA-EN-RECEPCION.md`](FLOTA-EN-RECEPCION.md) | The certificate travels over the wire; the hub no longer accepts anyone with a key |
+| [`DDP-EPOCH-CUSTODIA.md`](DDP-EPOCH-CUSTODIA.md) | An epoch jump requires the previous one's signature. Without this, anyone can raise the epoch |
+| [`DDP-QUIC-E2E.md`](DDP-QUIC-E2E.md) | 200 messages over a real TLS 1.3 socket |
+| [`QUIC-SERVIDOR-PARALELO.md`](../operations/QUIC-SERVIDOR-PARALELO.md) | Parallel acceptance: from 10 to 40 boats |
+| [`POLL-SIN-AMBIGUEDAD.md`](../research/POLL-SIN-AMBIGUEDAD.md) | `Vacio` versus `Cerrado`: closes the ambiguity of `0` |
+| [`PUMP-ESTADO.md`](../operations/PUMP-ESTADO.md) | The same across the full cycle |
 
-## 3 · Almacenamiento y durabilidad
+## 3 · Storage and durability
 
-| Documento | Qué contiene |
+| Document | What it contains |
 |---|---|
-| [`DDP-DURABILIDAD-CONFIGURABLE.md`](../operations/DDP-DURABILIDAD-CONFIGURABLE.md) | `sync` / `nosync` / `lote` en el perfil. Decide el **disco**, no la máquina |
-| [`DDP-DURABILIDAD-MEDIDA-NAS.md`](../operations/DDP-DURABILIDAD-MEDIDA-NAS.md) | Primera medida en la NAS |
-| [`DDP-SYNC-VS-NOSYNC-NAS-PC.md`](../operations/DDP-SYNC-VS-NOSYNC-NAS-PC.md) | **NAS frente a PC**: en NVMe el fsync no cuesta nada; en HDD cuesta 291× |
-| [`MAPSIZE-POR-AMBITO.md`](../operations/MAPSIZE-POR-AMBITO.md) | 1 GB aguanta 24 días de barcos y **4 horas** de un ledger con 1 M de usuarios |
-| [`MAPSIZE-EN-EL-PERFIL.md`](../operations/MAPSIZE-EN-EL-PERFIL.md) | Una sola fuente de verdad, y el techo de 1.400 MB en 32 bits |
-| [`MAP-FULL-DIAGNOSTICO.md`](../architecture/MAP-FULL-DIAGNOSTICO.md) | **El diagnóstico que costó horas**: no era control de flujo, era `MDB_MAP_FULL` escondido en un error genérico |
-| [`RAM-HUB-MEDIDA.md`](../operations/RAM-HUB-MEDIDA.md) | La RAM del hub es el caché de LMDB, no una fuga |
+| [`DDP-DURABILIDAD-CONFIGURABLE.md`](../operations/DDP-DURABILIDAD-CONFIGURABLE.md) | `sync` / `nosync` / `lote` in the profile. The **disk** decides, not the machine |
+| [`DDP-DURABILIDAD-MEDIDA-NAS.md`](../operations/DDP-DURABILIDAD-MEDIDA-NAS.md) | First measurement on the NAS |
+| [`DDP-SYNC-VS-NOSYNC-NAS-PC.md`](../operations/DDP-SYNC-VS-NOSYNC-NAS-PC.md) | **NAS versus PC**: on NVMe fsync costs nothing; on HDD it costs 291× |
+| [`MAPSIZE-POR-AMBITO.md`](../operations/MAPSIZE-POR-AMBITO.md) | 1 GB holds 24 days of boats and **4 hours** of a ledger with 1 M users |
+| [`MAPSIZE-EN-EL-PERFIL.md`](../operations/MAPSIZE-EN-EL-PERFIL.md) | A single source of truth, and the 1,400 MB ceiling on 32-bit |
+| [`MAP-FULL-DIAGNOSTICO.md`](../architecture/MAP-FULL-DIAGNOSTICO.md) | **The diagnosis that cost hours**: it was not flow control, it was `MDB_MAP_FULL` hidden inside a generic error |
+| [`RAM-HUB-MEDIDA.md`](../operations/RAM-HUB-MEDIDA.md) | The hub's RAM is the LMDB cache, not a leak |
 
-## 4 · Medición
+## 4 · Measurement
 
-| Documento | Qué contiene |
+| Document | What it contains |
 |---|---|
-| [`COSTE-VERIFICACION-MEDIDO.md`](../operations/COSTE-VERIFICACION-MEDIDO.md) | En el PC: **lo caro es la cadena de hashes, no las firmas** |
-| [`COSTE-VERIFICACION-NAS-VS-PC.md`](../operations/COSTE-VERIFICACION-NAS-VS-PC.md) | **En ARM la conclusión se invierte**: las firmas cuestan 45× más |
-| [`VERIFICACION-POR-LOTES-NAS.md`](../operations/VERIFICACION-POR-LOTES-NAS.md) | Trocear no salva la firma individual; los sellos sí |
-| [`ED25519-EN-ARM-DIAGNOSTICO.md`](../security/ED25519-EN-ARM-DIAGNOSTICO.md) | Por qué es 45× más lento: **arquitectura, no frecuencia** (sin NEON) |
-| [`FLOTA-REPLICANDO.md`](FLOTA-REPLICANDO.md) | Primer escenario completo: barcos que escriben y convergen en un hub |
-| [`SIMULACION-FLOTA-20-NODOS.md`](../research/SIMULACION-FLOTA-20-NODOS.md) | 20 procesos reales escribiendo a la vez |
-| [`NAS-LOTE-Y-QUIC-MEDIDO.md`](../operations/NAS-LOTE-Y-QUIC-MEDIDO.md) | Lote y QUIC en ARMv7. **47 s para 21.600 muestras** |
+| [`COSTE-VERIFICACION-MEDIDO.md`](../operations/COSTE-VERIFICACION-MEDIDO.md) | On the PC: **the expensive part is the hash chain, not the signatures** |
+| [`COSTE-VERIFICACION-NAS-VS-PC.md`](../operations/COSTE-VERIFICACION-NAS-VS-PC.md) | **On ARM the conclusion flips**: signatures cost 45× more |
+| [`VERIFICACION-POR-LOTES-NAS.md`](../operations/VERIFICACION-POR-LOTES-NAS.md) | Chunking does not save the individual signature; seals do |
+| [`ED25519-EN-ARM-DIAGNOSTICO.md`](../security/ED25519-EN-ARM-DIAGNOSTICO.md) | Why it is 45× slower: **architecture, not frequency** (no NEON) |
+| [`FLOTA-REPLICANDO.md`](FLOTA-REPLICANDO.md) | First complete scenario: boats that write and converge on a hub |
+| [`SIMULACION-FLOTA-20-NODOS.md`](../research/SIMULACION-FLOTA-20-NODOS.md) | 20 real processes writing at the same time |
+| [`NAS-LOTE-Y-QUIC-MEDIDO.md`](../operations/NAS-LOTE-Y-QUIC-MEDIDO.md) | Batching and QUIC on ARMv7. **47 s for 21,600 samples** |
 
 ---
 
-## Lo que NO está
+## What is NOT there
 
-Para que nadie lo busque en vano:
+So that nobody goes looking for it in vain:
 
 | | |
 |---|---|
-| **Consenso** (PoW/PoS/BFT) | **No existe, por diseño.** El paper no lo pide |
-| **Revocación de certificados** | No existe |
-| **Caducidad de certificados** | No existe |
-| **Epoch de recuperación** con clave perdida | Diseñado, no construido |
-| **Réplica parcial** a escala (enjambres de miles) | La política existe en el perfil, sin probar |
-| **BLE / LoRa / Wi-Fi Direct** | El trait `Transport` lo permitiría; **cero líneas escritas** |
-| **DHT** | El descubrimiento es multicast en LAN, y el ADR explica por qué |
+| **Consensus** (PoW/PoS/BFT) | **It does not exist, by design.** The paper does not ask for it |
+| **Certificate revocation** | Does not exist |
+| **Certificate expiry** | Does not exist |
+| **Recovery epoch** with a lost key | Designed, not built |
+| **Partial replication** at scale (swarms of thousands) | The policy exists in the profile, untested |
+| **BLE / LoRa / Wi-Fi Direct** | The `Transport` trait would allow it; **zero lines written** |
+| **DHT** | Discovery is multicast on the LAN, and the ADR explains why |
 
-## Los tres números que resumen el estado
+## The three numbers that sum up the state
 
 | | |
 |---|---|
-| **480.000** hechos de 40 barcos, cero pérdidas | flota replicando |
-| **4,1 s** para 21.600 muestras (6 h de barco) | en NAS ARMv7 con `nosync` |
-| **45×** más lento verificar en ARM que en x86 | por qué la firma por bloque no es opcional |
+| **480,000** facts from 40 boats, zero losses | fleet replicating |
+| **4.1 s** for 21,600 samples (6 h of boat) | on ARMv7 NAS with `nosync` |
+| **45×** slower to verify on ARM than on x86 | why per-block signing is not optional |
