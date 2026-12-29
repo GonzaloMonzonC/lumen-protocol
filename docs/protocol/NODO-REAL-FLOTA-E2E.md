@@ -1,12 +1,14 @@
-# El nodo real verifica flota de punta a punta
+# The real node verifies the fleet end to end
 
-> 2026-11-26. Primera vez que `lumen-nodo` (el binario de producción, no la
-> simulación) acepta una escritura **verificando que viene de un barco de la
-> flota**. Reproducible: `experimentos/flota/nodo_real_e2e.py`
+> 2026-11-26. First time `lumen-nodo` (the production binary, not the simulation)
+> accepts a write **verifying that it comes from a boat of the fleet**.
+> Reproducible: `experimentos/flota/nodo_real_e2e.py`
+
+[Español](NODO-REAL-FLOTA-E2E_ES.md)
 
 ---
 
-## 1 · El resultado
+## 1 · The result
 
 ```
 FLOTA: raiz del armador a9b6d470af2bbc5b...
@@ -19,51 +21,51 @@ FLOTA: 1 barcos en el registro
 respuesta: SUCCESS (aplicado por el par)
 ```
 
-**La frase que importa:** *"flota OK: 'BARCO-T' firmado y respaldado por la raíz
+**The sentence that matters:** *"flota OK: 'BARCO-T' firmado y respaldado por la raíz
 del armador"*.
 
 ---
 
-## 2 · Lo que NO faltaba
+## 2 · What was NOT missing
 
-Mi primer diagnóstico fue erróneo y conviene dejarlo escrito:
+My first diagnosis was wrong and it is worth writing down:
 
-> *"El nodo real no sabe recibir hechos; falta el bucle de recepción."*
+> *"The real node does not know how to receive facts; the reception loop is missing."*
 
-**Falso.** El bucle ya existía:
+**False.** The loop already existed:
 
 ```rust
 nodo::atender(&mut transporte, destino, firmar, firmante,
               registro.as_ref(), raiz.as_deref(), &mut log)
 ```
 
-Con registro de flota, raíz del armador y contadores de aplicados/fallidos. El
-código estaba completo; **lo que faltaba era saber arrancarlo**.
+With a fleet registry, shipowner root and applied/failed counters. The code was
+complete; **what was missing was knowing how to start it**.
 
-## 3 · Lo que sí faltaba: saber configurar el nodo
+## 3 · What was missing: knowing how to configure the node
 
-El nodo se niega a verificar si no tiene con qué, y lo dice:
+The node refuses to verify if it has nothing to do it with, and it says so:
 
 ```
 rechazado: este nodo no tiene registro de flota ni raiz de armador:
            no puede verificar muestras firmadas
 ```
 
-**Ese rechazo es correcto.** Es el comportamiento que se busca: no guardar nada
-que no se pueda comprobar.
+**That rejection is correct.** It is the behaviour sought: store nothing that cannot
+be checked.
 
-Para que verifique hacen falta cuatro cosas:
+For it to verify, four things are needed:
 
-| Pieza | Dónde |
+| Piece | Where |
 |---|---|
-| `^SYS("NET","raiz_armador")` | perfil del nodo (PDB) |
-| `^SYS("NET","identity")="pubkey"` + `clave_publica` | perfil del nodo (PDB) |
-| `semilla` de la identidad | `--semilla <hex>`, **nunca en el perfil** |
-| `^FLOTA(<barco>,"clave"/"certificado")` | almacén del nodo (`^almacen`) |
+| `^SYS("NET","raiz_armador")` | node profile (PDB) |
+| `^SYS("NET","identity")="pubkey"` + `clave_publica` | node profile (PDB) |
+| `semilla` of the identity | `--semilla <hex>`, **never in the profile** |
+| `^FLOTA(<barco>,"clave"/"certificado")` | node store (`^almacen`) |
 
-## 4 · Tres trampas que costaron el rato
+## 4 · Three traps that cost the while
 
-**1. El subkey de `_globals` es binario y lleva la RUTA, no el namespace.**
+**1. The `_globals` subkey is binary and carries the PATH, not the namespace.**
 
 ```python
 # MAL: la tabla se llama ns='SYS', pero la ruta es ^SYS("NET",...)
@@ -73,44 +75,44 @@ subkey = b'\x02SYS\xff\x02' + campo + b'\xff'
 subkey = b'\x02NET\xff\x02' + campo + b'\xff'
 ```
 
-Con el formato mal, el nodo **no da error**: usa el perfil mínimo por defecto, y
-luego rechaza el tráfico. El síntoma aparece lejos de la causa.
+With the wrong format, the node **raises no error**: it uses the minimal default
+profile, and then rejects the traffic. The symptom appears far from the cause.
 
-**2. La raíz solo se lee si `identity=pubkey`.** Con `identity=none` el nodo
-arranca, escucha... y nunca lee `raiz_armador`. El bloque que la carga está dentro
-de la rama de identidad pública.
+**2. The root is only read if `identity=pubkey`.** With `identity=none` the node
+starts, listens... and never reads `raiz_armador`. The block that loads it is inside
+the public identity branch.
 
-**3. El registro de flota va en el ALMACÉN, no en la PDB.** `--registrar-barco`
-escribe en `^FLOTA` del `--almacen`, y el nodo lo lee de ahí al arrancar.
+**3. The fleet registry goes in the STORE, not in the PDB.** `--registrar-barco`
+writes to `^FLOTA` of the `--almacen`, and the node reads it from there on startup.
 
-## 5 · Qué significa para una versión funcional
+## 5 · What it means for a working version
 
-**No falta código.** La replicación, la verificación de flota, la cadena, las
-firmas y la custodia de epoch están implementadas, probadas y ahora **ejercitadas
-de punta a punta en el binario real**.
+**No code is missing.** Replication, fleet verification, the chain, the signatures and
+epoch custody are implemented, tested and now **exercised end to end in the real
+binary**.
 
-Lo que falta es **documentar el arranque**: los cuatro pasos de la sección 3, y
-las tres trampas de la sección 4. Eso es lo que convierte "funciona en mi prueba"
-en "se puede desplegar".
+What is missing is **documenting the startup**: the four steps of section 3, and the
+three traps of section 4. That is what turns "it works in my test" into "it can be
+deployed".
 
-## 6 · Lo que este script NO prueba
+## 6 · What this script does NOT test
 
-## 7 · Los dos caminos, ya unificados
+## 7 · The two paths, already unified
 
-El nodo real acepta **las dos formas de carga**, y las distingue por la forma del
-mensaje:
+The real node accepts **both ways of loading**, and tells them apart by the shape of
+the message:
 
-| Forma | Quién la manda | Qué hace el nodo |
+| Shape | Who sends it | What the node does |
 |---|---|---|
-| Empieza por `^` | un par que delega una escritura | `aplicar_payload_con`: encadena y firma |
-| `CERT\|<armador>\|<barco>\|<clave>\|<firma>` | un barco de flota | verifica contra la raíz **y no guarda nada** |
-| Cualquier otra | un barco de flota | `aplicar_muestra_recibida`: **verifica** y guarda, sin re-firmar |
+| Starts with `^` | a peer delegating a write | `aplicar_payload_con`: chains and signs |
+| `CERT\|<armador>\|<barco>\|<clave>\|<firma>` | a fleet boat | verifies against the root **and stores nothing** |
+| Any other | a fleet boat | `aplicar_muestra_recibida`: **verifies** and stores, without re-signing |
 
-**El mensaje de certificado se añadió al despacho del nodo real** (antes solo lo
-entendía `sim_flota`). Sin esa rama, un `CERT|` caía en la rama de "muestra
-firmada" y se leía como muestra mal formada.
+**The certificate message was added to the real node's dispatch** (before, only
+`sim_flota` understood it). Without that branch, a `CERT|` fell into the "signed
+sample" branch and was read as a malformed sample.
 
-Verificado en `tests/nodo_certificado.rs`:
+Verified in `tests/nodo_certificado.rs`:
 
 ```
 certificado OK: barco 'BARCO-T' del armador 'ARMADOR-T'
@@ -118,8 +120,8 @@ rechazado: certificado no valido contra la raiz: NoPerteneceALaFlota { ... }
 rechazado: certificado de flota recibido pero este nodo no tiene raiz de armador
 ```
 
-**Un certificado no se guarda: solo autoriza.** Habla de la clave del barco, no
-del estado del nodo.
+**A certificate is not stored: it only authorises.** It speaks of the boat's key, not
+of the node's state.
 
-- **Reinicio y persistencia** del nodo real tras esta conexión.
-- **Varios barcos** contra el mismo hub real (solo se probó uno).
+- **Restart and persistence** of the real node after this connection.
+- **Several boats** against the same real hub (only one was tested).
