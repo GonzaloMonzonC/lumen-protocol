@@ -1,49 +1,52 @@
-# Rendimiento del RAG — lo medido, con cifras
+# RAG performance — what is measured, with figures
 
-> Todas las cifras son **medidas**, con máquina y fecha. Lo que no está medido se
-> dice como tal. Si alguien cita un número distinto, que enseñe la medición.
+> Every figure here is **measured**, with machine and date. What is not measured is
+> said as such. If someone quotes a different number, let them show the measurement.
 
-## Lo que acelera tener índice
+[Español](rag-rendimiento_ES.md)
 
-Sin índice, cada consulta recorre el corpus entero. Con índice invertido, se salta
-lo que no contiene los términos: **el índice acelera la consulta 283 veces** (×283).
+## What having an index speeds up
 
-| | sin índice | con índice | aceleración |
+Without an index, each query walks the whole corpus. With an inverted index, it
+skips what does not contain the terms: **the index makes the query 283× faster**.
+
+| | without index | with index | speed-up |
 |---|---|---|---|
-| consulta | **1.548 ms** | **5,5 ms** | **×283** |
+| query | **1,548 ms** | **5.5 ms** | **×283** |
 
-Medido el 13-dic-2026 sobre el índice del nodo principal (31.971 documentos,
-deriva 0). Es la diferencia entre un buscador que se puede usar y uno que no.
+Measured on 2026-12-13 on the main node's index (31,971 documents, drift 0). It is
+the difference between a search that can be used and one that cannot.
 
-## Cómo se puntúa
+## How it scores
 
-**BM25** con `k1 = 1,2` y `b = 0,75` — los valores de siempre, no ajustados a ojo.
+**BM25** with `k1 = 1.2` and `b = 0.75` — the usual values, not tuned by eye.
 
-Parámetros del motor, medidos en el banco de 20 preguntas:
+Engine parameters, measured on the 20-question bench:
 
-| parámetro | valores probados | resultado |
+| parameter | values tried | result |
 |---|---|---|
-| umbral mínimo (`min_pct`) | 35 / 20 / 10 | aciertos 25 % / 5 % / 25 % |
-| `k` (trozos) | 2 / 5 / 10 | 1/20 · 2/20 · 2/20 |
-| unión original + reescritura | — | **+7 puntos** (McNemar 11/3) |
+| minimum threshold (`min_pct`) | 35 / 20 / 10 | hits 25 % / 5 % / 25 % |
+| `k` (chunks) | 2 / 5 / 10 | 1/20 · 2/20 · 2/20 |
+| union original + rewrite | — | **+7 points** (McNemar 11/3) |
 
-La unión de la pregunta original con una reescritura mejora, pero cuesta ~3,4 s más:
-por eso vive como perfil opt-in (`lumen-ds-memory-plus`) y no por defecto.
+The union of the original question with a rewrite improves, but costs ~3.4 s more:
+that is why it lives as an opt-in profile (`lumen-ds-memory-plus`) and not by
+default.
 
-## Dos trampas medidas (y evitadas)
+## Two measured pitfalls (and avoided)
 
-1. **Los índices y README troceados arruinan la búsqueda.** Un trozo que es una
-   lista de rutas gana por repetir nombres de fichero. Se filtran.
-2. **El título del documento es la única señal en preguntas genéricas.** «LUMEN»
-   aparece en los 121 documentos: su IDF no discrimina nada. Por eso el título va
-   dentro del texto indexado.
+1. **Chunked indexes and READMEs ruin the search.** A chunk that is a list of paths
+   wins by repeating file names. They are filtered out.
+2. **The document title is the only signal on generic questions.** "LUMEN" appears
+   in the 121 documents: its IDF discriminates nothing. That is why the title goes
+   inside the indexed text.
 
-## Un límite práctico del motor en el navegador
+## A practical limit of the engine in the browser
 
-`rag:index:build` **no existe en wasm** (no hay LMDB donde vivir). En el navegador
-`rag:query` recorre el corpus: con 706 trozos eso es más rápido que montar un
-índice. En un nodo con 30.000 documentos, el índice marca la diferencia (×283).
+`rag:index:build` **does not exist in wasm** (there is no LMDB to live in). In the
+browser `rag:query` walks the corpus: with 706 chunks that is faster than building
+an index. In a node with 30,000 documents, the index makes the difference (×283).
 
-Y el device **devuelve ~260 caracteres por trozo**: si el dato está al final del
-trozo, se pierde. Por eso el corpus lleva un encabezado `[datos: …]` al principio
-de cada trozo, con las cifras extraídas del propio texto.
+And the device **returns ~260 characters per chunk**: if the data is at the end of
+the chunk, it is lost. That is why the corpus carries a `[datos: …]` header at the
+start of each chunk, with the figures extracted from the text itself.

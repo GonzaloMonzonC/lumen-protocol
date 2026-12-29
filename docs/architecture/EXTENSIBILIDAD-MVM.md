@@ -1,114 +1,116 @@
-# EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1)
+# EXTENSIBILITY — MVM (Lumen M-Light) — Internet Access (F1)
 
-> Estado: **CERRADA** — verificada E2E 2026-08-17. Verificada E2E.
-> Ver también: `docs/PDB-SYNC.md`, skill `lumen-mvm-development`.
+> Status: **CLOSED** — verified E2E 2026-08-17.
+> See also: `docs/PDB-SYNC.md`, skill `lumen-mvm-development`.
 
-## 1. Device HTTP completo (host.rs)
+[Español](EXTENSIBILIDAD-MVM_ES.md)
 
-La MVM (Rust, `lumen-m-light`) ahora accede a Internet con HTTP completo,
-sin deuda técnica. Reemplaza el `get/post` pelado anterior (sin headers,
-sin timeout, sin status).
+## 1. Full HTTP device (host.rs)
 
-### Llamada desde M
+The MVM (Rust, `lumen-m-light`) now reaches the Internet with full HTTP, no
+technical debt. It replaces the previous bare `get/post` (no headers, no timeout,
+no status).
+
+### Call from M
 
 ```
-; GET con timeout
+; GET with timeout
 W $DEVICE("http:get","https://example.com")
 
-; GET con headers + timeout
+; GET with headers + timeout
 W $DEVICE("http:get","https://api.example.com/x","{""User-Agent"":""Mozilla/5.0""}","30")
 
-; POST con body JSON + headers + timeout
+; POST with JSON body + headers + timeout
 W $DEVICE("http:post","https://<tu-worker>.workers.dev/v1/fetch","{""url"":""https://example.com""}","{""x-api-key"":""KEY""}","60")
 
-; HEAD / PUT / DELETE — misma firma
+; HEAD / PUT / DELETE — same signature
 ```
 
-### Contrato JSON de respuesta (siempre estructurado)
+### JSON response contract (always structured)
 
 ```json
 {"status": 200, "ok": true, "body": "...", "truncated": false}
-{"status": 0, "ok": false, "body": "mensaje de error del device"}
+{"status": 0, "ok": false, "body": "device error message"}
 ```
 
-Campos: `status` (HTTP, 0 = fallo de red), `ok` (status 2xx/3xx), `body`
-(texto o JSON serializado), `truncated` (respuesta > 200KB).
+Fields: `status` (HTTP, 0 = network failure), `ok` (status 2xx/3xx), `body`
+(text or serialised JSON), `truncated` (response > 200KB).
 
-### Parámetros del device
+### Device parameters
 
-| # | arg | descripción |
+| # | arg | description |
 |---|-----|-------------|
 | 1 | `action` | `get` \| `head` \| `post` \| `put` \| `delete` |
-| 2 | `url` | URL completa |
-| 3 | `body` | (solo post/put) cuerpo crudo |
-| 4 | `headers` | JSON `{"Header":"valor"}` (opcional) |
-| 5 | `timeout` | segundos 1–300 (opcional, default 30) |
+| 2 | `url` | full URL |
+| 3 | `body` | (post/put only) raw body |
+| 4 | `headers` | JSON `{"Header":"value"}` (optional) |
+| 5 | `timeout` | seconds 1–300 (optional, default 30) |
 
-Defaults aplicados: `User-Agent` de navegador (evita WAF 403), `Content-Type: application/json` si hay body, límite de lectura 200KB.
+Defaults applied: browser `User-Agent` (avoids WAF 403), `Content-Type:
+application/json` if there is a body, 200KB read limit.
 
 ### SSRF guard (2026-08-18)
 
-El device **bloquea antes de conectar** cualquier host local/privado:
-`localhost`, IPs literales privadas/loopback/link-local/unspecified, y
-hostnames que resuelvan (todas sus IPs) a rangos internos (protección
-contra DNS → IP interna). Error claro: `HTTP: SSRF bloqueado: ...`.
-minreq no sigue redirecciones automáticas → el guard se aplica por llamada.
+The device **blocks before connecting** any local/private host: `localhost`,
+literal private/loopback/link-local/unspecified IPs, and hostnames that resolve
+(all their IPs) to internal ranges (protection against DNS → internal IP). Clear
+error: `HTTP: SSRF bloqueado: ...`. minreq does not follow redirects
+automatically → the guard is applied per call.
 
 ```
 $DEVICE("http:get","http://127.0.0.1:8082/health")  → error: HTTP: SSRF bloqueado: IP privada 127.0.0.1
-$DEVICE("http:get","https://example.com")           → OK (público)
+$DEVICE("http:get","https://example.com")           → OK (public)
 ```
 
-## 2. PITFALL M-LIGHT — comillas dobladas (CRÍTICO)
+## 2. M-LIGHT PITFALL — doubled quotes (CRITICAL)
 
-**El lexer M NO entiende `\"`. Las comillas dentro de un string se DOBLAN:**
+**The M lexer does NOT understand `\"`. Quotes inside a string are DOUBLED:**
 
 ```
 OK    : "http:post","url","{""a"":""b""}"
-FALLA : "http:post","url","{\"a\":\"b\"}"   → undefined variable
+FAILS : "http:post","url","{\"a\":\"b\"}"   → undefined variable
 ```
 
-Al generar código M desde Python/JSON:
-`body.replace('"', '""')` antes de interpolar.
+When generating M code from Python/JSON: `body.replace('"', '""')` before
+interpolating.
 
-## 3. Pila de investigación web GRATIS (F1)
+## 3. Free web research stack (F1)
 
 ```
-M (MVM local) ──$DEVICE("http:post")──▶ Tom /v1/fetch (Worker CF, free)
-                                         │ fetch nativo CF + UA navegador
-                                         │ timeout 25s · límite 150KB (streaming)
-                                         │ extracción texto (title + body limpio)
-                                         │ mode=resume → resumen GRANITE (gratis)
-                                         └──▶ {status, title, text|summary, truncated}
+M (local MVM) ──$DEVICE("http:post")──▶ Tom /v1/fetch (CF Worker, free)
+                                        │ CF native fetch + browser UA
+                                        │ 25s timeout · 150KB limit (streaming)
+                                        │ text extraction (title + clean body)
+                                        │ mode=resume → GRANITE summary (free)
+                                        └──▶ {status, title, text|summary, truncated}
 ```
 
-- **Tom `/v1/fetch`** — desplegado en Cloudflare Workers (2026-08-17); la URL del worker es interna del ecosistema, no se publica.
-  Body: `{url, mode: 'text'|'resume'|'raw', max_chars}`. Auth: `X-DDP-HMAC`
-  o `x-tom-key` (middleware global).
-- **Coste: 0 €** (plan free Workers + Workers AI).
-- **Uso desde M** (verificado E2E 2026-08-17: M → Tom → Wikipedia → resumen en M).
+- **Tom `/v1/fetch`** — deployed on Cloudflare Workers (2026-08-17); the worker URL
+  is ecosystem-internal, not published.
+  Body: `{url, mode: 'text'|'resume'|'raw', max_chars}`. Auth: `X-DDP-HMAC` or
+  `x-tom-key` (global middleware).
+- **Cost: 0 €** (Workers free plan + Workers AI).
+- **Use from M** (verified E2E 2026-08-17: M → Tom → Wikipedia → summary in M).
 
-## 4. Fases siguientes (anotadas en Angi)
+## 4. Following phases (noted in Angi)
 
-- **F2** — Límites: CF free = 10ms CPU/request; separar fetch del resumen si
-  hay problemas de tiempo; considerar HTMLRewriter streaming (aportación Porto).
-- **F3 — XLA / device de procesos locales**: MVM lanzando procesos del SO
-  (navegador, Playwright) desde código M — el `$ZF` moderno, con matiz
-  *local per-ámbito* (las VMs viven en equipos locales; la PDB solo
-  sincroniza datos entre núcleos dispersos). Caso de uso: XLA (X Local
-  Agent, business-only) — tarea Angi registrada.
-- **Seguridad Tom**: `TOM_API_KEY` del wrangler.toml local es placeholder
-  (`"***"`) — poner secret real (`wrangler secret put TOM_API_KEY <real>`).
+- **F2** — Limits: CF free = 10ms CPU/request; split fetch from summary if there
+  are timing problems; consider HTMLRewriter streaming (Porto's contribution).
+- **F3 — XLA / local-process device**: MVM launching OS processes (browser,
+  Playwright) from M code — the modern `$ZF`, with the *local per-scope* nuance
+  (the VMs live on local machines; the PDB only syncs data between dispersed
+  cores). Use case: XLA (X Local Agent, business-only) — Angi task registered.
+- **Tom security**: `TOM_API_KEY` in the local wrangler.toml is a placeholder
+  (`"***"`) — put the real secret (`wrangler secret put TOM_API_KEY <real>`).
 
-## 5. Arranque de poli_server (pitfall de procesos)
+## 5. Starting poli_server (process pitfall)
 
-El `poli_server.py` arranca el HTTP `:8082` y LUEGO entra en el loop MCP
-(stdin). **Si el stdin se cierra, el proceso muere** (y con él el HTTP).
-Para lanzarlo como daemon:
+`poli_server.py` starts the HTTP `:8082` and THEN enters the MCP loop (stdin).
+**If stdin is closed, the process dies** (and with it the HTTP).
+To launch it as a daemon:
 
 ```bash
-tail -f /dev/null | python poli_server.py   # stdin abierto para siempre
+tail -f /dev/null | python poli_server.py   # stdin open forever
 ```
 
-(El arranque "a secas" en background puede morir en silencio al cerrarse
-el stdin del padre.)
+(A plain background start can die silently when the parent's stdin closes.)

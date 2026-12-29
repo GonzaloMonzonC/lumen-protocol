@@ -1,66 +1,69 @@
-# Qué es LUMEN
+# What is LUMEN
 
-> Documento de entrada. Si alguien pregunta «¿qué es LUMEN?», la respuesta empieza
-> aquí y no en el wire format.
+> Entry document. If someone asks "what is LUMEN?", the answer starts here, not
+> at the wire format.
 
-## En una frase
+[Español](que-es-lumen_ES.md)
 
-**LUMEN es un motor de ejecución determinista con su propia base de datos y su propio
-protocolo, que puede correr en un servidor, en un navegador o en una máquina de los
-años 90, y que usa modelos de lenguaje como redactores, nunca como jueces.**
+## In one sentence
 
-## Lo que está medido (y lo que no)
+**LUMEN is a deterministic execution engine with its own database and its own
+protocol, that can run on a server, in a browser or on a machine from the 90s,
+and that uses language models as writers, never as judges.**
 
-Cada cifra con su contexto, porque son cosas distintas y mezclarlas lleva a error:
+## What is measured (and what is not)
 
-- **Motor en el navegador (WASM):** una ejecución **tarda 11 ms** con instancia nueva.
-- **Buscador RAG en un nodo:** una consulta **tarda 5,5 ms con índice** y **1.548 ms sin
-  índice**: el índice **acelera 283 veces**.
-- Flota: replicación con hechos firmados, verificada de extremo a extremo.
-- **No medido**: latencia de extremo a extremo con modelos grandes, ni coste por
-  token en producción. Quien lo afirme sin cifras, no lo está midiendo.
+Every figure with its context, because they are different things and mixing them
+leads to error:
 
-## Las cuatro piezas
+- **Engine in the browser (WASM):** one run **takes 11 ms** with a fresh instance.
+- **RAG search in a node:** one query **takes 5.5 ms with an index** and **1,548 ms
+  without**: the index **is 283× faster**.
+- Fleet: replication with signed facts, verified end to end.
+- **Not measured**: end-to-end latency with large models, nor cost per token in
+  production. Whoever claims it without figures is not measuring it.
 
-| pieza | qué es | dónde vive |
+## The four pieces
+
+| piece | what it is | where it lives |
 |---|---|---|
-| **M-Light (MVM)** | el intérprete del lenguaje M: la rutina decide | Rust nativo, WASM en el navegador |
-| **PDB** | base jerárquica con herencia MUMPS (`^GLOBAL(sub,sub)`) | SQLite, LMDB o en memoria |
-| **Protocolo** | trama binaria propia (`LUM\x01` + longitud + compresión) | entre nodos y hacia MCP |
-| **DDP** | replicación entre nodos con **hechos firmados** y digests recalculables | flota |
+| **M-Light (MVM)** | the M language interpreter: the routine decides | native Rust, WASM in the browser |
+| **PDB** | hierarchical database with MUMPS inheritance (`^GLOBAL(sub,sub)`) | SQLite, LMDB or in memory |
+| **Protocol** | own binary frame (`LUM\x01` + length + compression) | between nodes and towards MCP |
+| **DDP** | replication between nodes with **signed facts** and recomputable digests | fleet |
 
-Encima de eso: **MCP** para hablar con agentes, y un **gateway OpenAI-compatible** para
-que un LLM pueda usar el motor como memoria.
+On top of that: **MCP** to talk to agents, and an **OpenAI-compatible gateway** so
+that an LLM can use the engine as memory.
 
-## Lo que NO es
+## What it is NOT
 
-- **No es un framework de agentes.** Un agente, aquí, es una fila en la base: su
-  configuración, su memoria y sus reglas son datos, no código de orquestación.
-- **No es un LLM.** No genera texto: ejecuta reglas y, cuando hace falta redactar,
-  **cede el turno** a un modelo y sigue.
-- **No es una base de datos vectorial.** Tiene RAG (BM25 e índices invertidos) porque
-  el motor lo necesita, no porque sea su producto.
-- **No es un producto cerrado.** El motor es MIT; los nodos, los sitios y las demos
-  se pueden montar en local.
+- **It is not an agent framework.** An agent, here, is a row in the database: its
+  configuration, its memory and its rules are data, not orchestration code.
+- **It is not an LLM.** It does not generate text: it runs rules and, when writing
+  is needed, **yields the turn** to a model and carries on.
+- **It is not a vector database.** It has RAG (BM25 and inverted indexes) because
+  the engine needs it, not because it is its product.
+- **It is not a closed product.** The engine is MIT; the nodes, the sites and the
+  demos can be set up locally.
 
-## Por qué determinista
+## Why deterministic
 
-La decisión no puede depender de un modelo que a veces acierta. En LUMEN:
+The decision cannot depend on a model that is sometimes right. In LUMEN:
 
-1. **La regla decide** (en M, en el motor). Es reproducible y se puede firmar.
-2. **El modelo redacta** a partir de lo que la regla le da.
-3. **Si el modelo cae o no hay red, la regla sigue funcionando** y se dice lo que se
-   ha encontrado, sin inventar.
+1. **The rule decides** (in M, in the engine). It is reproducible and can be signed.
+2. **The model writes** from what the rule gives it.
+3. **If the model falls or there is no network, the rule keeps working** and it says
+   what it has found, without making things up.
 
-Eso es lo que permite tener un digest verificable: dos réplicas que ejecutaron lo
-mismo producen la misma huella, y si no, se detecta.
+That is what allows a verifiable digest: two replicas that executed the same thing
+produce the same fingerprint, and if not, it is detected.
 
-## Por dónde empezar
+## Where to start
 
-| si quieres… | empieza en |
+| if you want… | start at |
 |---|---|
-| entender el modelo de ejecución | [Cognitive OS](cognitive_os.md) |
-| ver el protocolo entre nodos | [DDP de LUMEN](../protocol/ddp-lumen-spec.md) |
-| correr el motor en un navegador | [LUMEN WASM](https://lumen-wasm.cadences.app) |
-| levantar un nodo | [Guía del VM API](../operations/guia_vm_api.md) |
-| ver qué está medido y qué no | [Estado real por afirmación](../research/estado-real-por-afirmacion.md) |
+| to understand the execution model | [Cognitive OS](COGNITIVE_OS.md) |
+| to see the protocol between nodes | [LUMEN DDP](../protocol/ddp-lumen-spec.md) |
+| to run the engine in a browser | [LUMEN WASM](https://lumen-wasm.cadences.app) |
+| to bring up a node | [VM API guide](../operations/guia_vm_api.md) |
+| to see what is measured and what is not | [Real state per claim](../research/estado-real-por-afirmacion.md) |

@@ -23,6 +23,9 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [tls-ml-dsa.md](security/tls-ml-dsa.md) | [tls-ml-dsa_ES.md](security/tls-ml-dsa_ES.md) | ✅ Pair |
 | [M-LIGHT-WASM-JS.md](architecture/M-LIGHT-WASM-JS.md) | [M-LIGHT-WASM-JS_ES.md](architecture/M-LIGHT-WASM-JS_ES.md) | ✅ Pair |
 | [m-light.md](architecture/m-light.md) | [m-light_ES.md](architecture/m-light_ES.md) | ✅ Pair |
+| [que-es-lumen.md](architecture/que-es-lumen.md) | [que-es-lumen_ES.md](architecture/que-es-lumen_ES.md) | ✅ Pair |
+| [rag-rendimiento.md](architecture/rag-rendimiento.md) | [rag-rendimiento_ES.md](architecture/rag-rendimiento_ES.md) | ✅ Pair |
+| [EXTENSIBILIDAD-MVM.md](architecture/EXTENSIBILIDAD-MVM.md) | [EXTENSIBILIDAD-MVM_ES.md](architecture/EXTENSIBILIDAD-MVM_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix
