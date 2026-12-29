@@ -17,7 +17,7 @@ intérprete + base de datos + devices.
 | destino | cómo | por qué importa |
 |---|---|---|
 | **nativo (Rust)** | `lumen-mvm` | nodos de la flota, sirve HTTP y MCP |
-| **WASM en el navegador** | `@gonzalomonzonc/lumen-wasm` | el visitante corre el motor en su pestaña: 0 servidores |
+| **WASM en el navegador** | [`@gonzalomonzonc/lumen-wasm`](M-LIGHT-WASM-JS.md) | el visitante corre el motor en su pestaña: 0 servidores |
 | **32 bits / i686** | build propio | hardware viejo, el «año 90» del discurso |
 
 El mismo código M produce el mismo resultado en los tres. Eso es lo que permite
@@ -58,6 +58,9 @@ Estas cuatro trampas se llevaron horas. Están aquí para no volver a pagarlas.
 
 ## Por dónde seguir
 
+- **M-Light en JavaScript/WASM** — [M-LIGHT-WASM-JS.md](M-LIGHT-WASM-JS.md): la API del
+  módulo en el navegador (lo que usa `lumen-wasm`: consola, RAG, demo de voz).
+  Documentación viva: [lumen-wasm.cadences.app](https://lumen-wasm.cadences.app)
 - [Qué es LUMEN](que-es-lumen.md) — el conjunto
 - [Rendimiento del RAG](rag-rendimiento.md) — lo medido del buscador
 - [Cognitive OS](cognitive_os.md) — el modelo de ejecución

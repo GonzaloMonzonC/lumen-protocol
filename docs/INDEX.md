@@ -10,6 +10,7 @@ Welcome — this is the documentation of **LUMEN**: the protocol, the architectu
 |---|---|
 | [Quickstart](../QUICKSTART.md) / [Empezar aquí](../QUICKSTART_ES.md) | From zero to a local LUMEN stack |
 | [Architecture](architecture/README.md) | Cognitive OS, PDB, MVM and the execution model |
+| [M-Light in WASM/JS](architecture/M-LIGHT-WASM-JS.md) | The engine's JS/WASM API in the browser (what `lumen-wasm` uses) |
 | [Protocol & ledger](protocol/README.md) | Wire, DDP, signed facts and proofs |
 | [Security](security/README.md) | Hybrid PQC, TLS and fleet identity |
 | [Research](research/README.md) | Benchmarks, studies and papers |

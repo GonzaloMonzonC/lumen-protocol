@@ -16,6 +16,7 @@
 | [COGNITIVE_OS_EN.md](COGNITIVE_OS_EN.md) | LUMEN Cognitive OS — Complete Architecture | EN |
 | [DEMO-DE-VOZ.md](DEMO-DE-VOZ.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
 | [EXTENSIBILIDAD-MVM.md](EXTENSIBILIDAD-MVM.md) | EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1) | ES |
+| [M-LIGHT-WASM-JS.md](M-LIGHT-WASM-JS.md) | M-Light en JavaScript/WASM: la API del motor en el navegador (lo que usa lumen-wasm) | ES |
 | [MAP-FULL-DIAGNOSTICO.md](MAP-FULL-DIAGNOSTICO.md) | El "control de flujo" no era control de flujo: era `MDB_MAP_FULL` | ES |
 | [pdb-first-architecture.md](pdb-first-architecture.md) | PDB-First Persistence Architecture | EN |
 | [PDB_PRIMER.md](PDB_PRIMER.md) | PDB — Process Database (MUMPS-style Hierarchical Key-Value Store) — *not* the Protein Data Bank | EN |
