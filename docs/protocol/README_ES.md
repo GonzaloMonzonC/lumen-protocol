@@ -31,7 +31,8 @@
 | [DEVICES-PLANTILLA.md](DEVICES-PLANTILLA.md) | Template for documenting a device | EN |
 | [DEVICES-PLANTILLA_ES.md](DEVICES-PLANTILLA_ES.md) | Plantilla de documentación de un device | ES |
 | [DIGEST-RECALCULABLE.md](DIGEST-RECALCULABLE.md) | Digest recalculable — detectar que dos réplicas materializaron distinto | ES |
-| [FLOTA-EN-RECEPCION.md](FLOTA-EN-RECEPCION.md) | Verificación de flota en la recepción del hub | ES |
+| [FLOTA-EN-RECEPCION.md](FLOTA-EN-RECEPCION.md) | Fleet verification at the hub reception | EN |
+| [FLOTA-EN-RECEPCION_ES.md](FLOTA-EN-RECEPCION_ES.md) | Verificación de flota en la recepción del hub | ES |
 | [FLOTA-REPLICANDO.md](FLOTA-REPLICANDO.md) | Flota replicando — barcos que escriben y convergen en un hub | ES |
 | [HECHO-DE-CONFLICTO.md](HECHO-DE-CONFLICTO.md) | Hecho de conflicto — de detección en memoria a evidencia persistente | ES |
 | [LEDGER.md](LEDGER.md) | The LUMEN ledger — facts that can be proven | EN |

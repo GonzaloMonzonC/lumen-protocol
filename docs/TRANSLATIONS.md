@@ -37,6 +37,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [DDP-FLOTA-E2E.md](protocol/DDP-FLOTA-E2E.md) | [DDP-FLOTA-E2E_ES.md](protocol/DDP-FLOTA-E2E_ES.md) | ✅ Pair |
 | [DDP-EPOCH-CUSTODIA.md](protocol/DDP-EPOCH-CUSTODIA.md) | [DDP-EPOCH-CUSTODIA_ES.md](protocol/DDP-EPOCH-CUSTODIA_ES.md) | ✅ Pair |
 | [DEVICES-PLANTILLA.md](protocol/DEVICES-PLANTILLA.md) | [DEVICES-PLANTILLA_ES.md](protocol/DEVICES-PLANTILLA_ES.md) | ✅ Pair |
+| [FLOTA-EN-RECEPCION.md](protocol/FLOTA-EN-RECEPCION.md) | [FLOTA-EN-RECEPCION_ES.md](protocol/FLOTA-EN-RECEPCION_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

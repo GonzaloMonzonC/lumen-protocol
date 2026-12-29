@@ -1,42 +1,44 @@
-# Verificación de flota en la recepción del hub
+# Fleet verification at the hub reception
 
-> 2026-11-24. Cierra la última deuda: el hub aceptaba hechos de cualquiera con
-> una clave válida. Código: `hechos_wire::recibir_hechos_de_flota`
+> 2026-11-24. Closes the last debt: the hub accepted facts from anyone with a
+> valid key. Code: `hechos_wire::recibir_hechos_de_flota`
+
+[Español](FLOTA-EN-RECEPCION_ES.md)
 
 ---
 
-## 1 · El agujero
+## 1 · The hole
 
-**Antes**, el hub comprobaba:
+**Before**, the hub checked:
 
-| Comprobación | Qué garantiza |
+| Check | What it guarantees |
 |---|---|
-| Cadena de hashes | no falta ni sobra ningún hecho |
-| Sello de bloque | nadie manipuló las 100 muestras |
-| Firma Ed25519 | **alguien con esta clave** lo firmó |
+| Hash chain | no fact is missing or extra |
+| Block seal | nobody tampered with the 100 samples |
+| Ed25519 signature | **someone with this key** signed it |
 
-Con eso, un atacante podía:
+With that, an attacker could:
 
-1. Generarse un par Ed25519.
-2. Escribir 300 muestras encadenadas y firmadas correctamente.
-3. Mandarlas al hub.
+1. Generate an Ed25519 key pair.
+2. Write 300 samples, chained and correctly signed.
+3. Send them to the hub.
 
-**Y el hub las aceptaba.**
+**And the hub accepted them.**
 
-La criptografía estaba impecable. Faltaba la confianza: *¿esa clave es de un
-barco de mi flota?*
+The cryptography was impeccable. What was missing was trust: *is that key from a
+boat of my fleet?*
 
-## 2 · Lo que faltaba, y no era código
+## 2 · What was missing, and it was not code
 
-`verificar_serie_de_flota` **ya existía** y estaba probada desde hace días, con
-los 5 casos (flota propia, flota ajena, certificado prestado, nombre cambiado,
-suplantación). Lo que faltaba era que **el certificado viajara por el cable**: el
-hub no lo recibía, así que no podía comprobar nada.
+`verificar_serie_de_flota` **already existed** and had been tested for days, with
+the 5 cases (own fleet, foreign fleet, borrowed certificate, changed name,
+impersonation). What was missing was that **the certificate travelled over the
+wire**: the hub did not receive it, so it could not check anything.
 
-## 3 · La pieza nueva
+## 3 · The new piece
 
-El certificado va **antes de los hechos**, con prefijo `CERT|` dentro de un
-mensaje `DATA`:
+The certificate goes **before the facts**, with the `CERT|` prefix inside a `DATA`
+message:
 
 ```rust
 pub fn mensaje_de_certificado(c: &CertificadoFlota) -> DdpMessage
@@ -44,28 +46,27 @@ pub fn certificado_de_mensaje(msg: &DdpMessage) -> Option<CertificadoFlota>
 pub fn separar_certificado(msgs: &[DdpMessage]) -> (Option<CertificadoFlota>, Vec<DdpMessage>)
 ```
 
-**Por qué un prefijo y no un tipo DDP nuevo:** los cinco tipos están fijados en la
-spec. Añadir uno obligaría a cambiar el protocolo y el cable. Un prefijo dentro de
-un `DATA` resuelve lo mismo sin tocar nada.
+**Why a prefix and not a new DDP type:** the five types are fixed in the spec.
+Adding one would force changing the protocol and the wire. A prefix inside a `DATA`
+resolves the same without touching anything.
 
-**Por qué el certificado va primero:** el hub necesita la clave del barco para
-verificar. Si los hechos llegaran antes, tendría que guardarlos sin verificar o
-rechazarlos.
+**Why the certificate goes first:** the hub needs the boat's key to verify. If the
+facts arrived first, it would have to store them unverified or reject them.
 
-## 4 · La recepción, en orden
+## 4 · Reception, in order
 
 ```rust
 recibir_hechos_de_flota(host, mensajes, raiz_del_armador, bloque, firma_por_hecho)
 ```
 
-1. **¿Vino certificado?** Si no, se rechaza toda la tanda.
-2. **¿Está firmado por la raíz del armador?** Si no, se rechaza.
-3. **¿La clave del certificado es la que firma?**
-4. **¿Los hechos son de ESE barco?** Si el certificado es de A y los hechos dicen
-   B, se rechaza.
-5. Cadena, sellos y guardado, con la clave ya validada.
+1. **Did a certificate come?** If not, the whole batch is rejected.
+2. **Is it signed by the shipowner root?** If not, rejected.
+3. **Is the certificate's key the one that signs?**
+4. **Are the facts from THAT boat?** If the certificate is from A and the facts say
+   B, rejected.
+5. Chain, seals and storage, with the key already validated.
 
-## 5 · Verificado
+## 5 · Verified
 
 ```
 [OK] barco de la flota                     -> aceptados=5  guardados=5
@@ -76,25 +77,28 @@ recibir_hechos_de_flota(host, mensajes, raiz_del_armador, bloque, firma_por_hech
 [OK] el certificado va y vuelve por el cable
 ```
 
-**210 tests en `lumen-nodo`, todos verdes.**
+**210 tests in `lumen-nodo`, all green.**
 
-## 6 · La frase que esto cambia
+## 6 · The sentence this changes
 
-| Antes | Ahora |
+| Before | Now |
 |---|---|
-| *"alguien con esta clave firmó esto"* | *"**esta clave es de un barco de mi flota, y ese barco es el que dice ser**"* |
+| *"someone with this key signed this"* | *"**this key belongs to a boat of my fleet, and that boat is who it says it is**"* |
 
-Y la segunda mitad importa tanto como la primera: **un barco de la flota no puede
-firmar a nombre de otro**. Su clave es legítima y su certificado es real, pero los
-hechos dicen otro nombre y se rechazan.
+And the second half matters as much as the first: **a fleet boat cannot sign in
+another's name**. Its key is legitimate and its certificate is real, but the facts
+say another name and they are rejected.
 
-## 7 · Lo que sigue sin cubrir
+## 7 · What is still not covered
 
-- **El hub de la simulación no usa esta función todavía.** `sim_flota.rs` sigue
-  con `recibir_hechos` porque los barcos de simulación no llevan certificado. La
-  función está lista y probada; conectarla exige que `sim_flota` emita
-  certificados, que es trabajo de la simulación, no del protocolo.
-- **Revocación de certificados.** Si un barco se compromete, hoy no hay forma de
-  retirarle el certificado sin cambiar la raíz.
-- **El certificado no dice cuándo caduca.** Un certificado de hace 5 años sigue
-  valiendo.
+- **The simulation hub does not use this function yet.** `sim_flota.rs` (in
+  `src/bin/`) uses `recibir_hechos_con_cota` / `recibir_hechos_con_cota_y_fusion`
+  today because the simulation boats carry no certificate. `recibir_hechos_de_flota`
+  is ready and tested; connecting it requires `sim_flota` to emit certificates,
+  which is the simulation's job, not the protocol's.
+  [Updated 2026-12-29: `sim_flota` no longer calls `recibir_hechos`; it uses the
+  quota variants.]
+- **Certificate revocation.** If a boat is compromised, today there is no way to
+  withdraw its certificate without changing the root.
+- **The certificate does not say when it expires.** A 5-year-old certificate still
+  counts.
