@@ -1,30 +1,32 @@
-# Hecho de conflicto — de detección en memoria a evidencia persistente
+# Conflict fact — from in-memory detection to persistent evidence
 
-> 2026-11-26. Tercera pieza del diseño de reconvergencia.
-> Código: `lumen-nodo/src/conflicto.rs`
+> 2026-11-26. Third piece of the reconvergence design.
+> Code: `lumen-nodo/src/conflicto.rs`
+
+[Español](HECHO-DE-CONFLICTO_ES.md)
 
 ---
 
-## 1 · El agujero que cierra
+## 1 · The hole it closes
 
-Smith, en la revisión del diseño:
+Smith, in the design review:
 
-> *"Sin hecho de conflicto explícito, **la unión es una pérdida silenciosa**."*
+> *"Without an explicit conflict fact, **the union is a silent loss**."*
 
-El sistema ya **detectaba** conflictos y las dos ramas coexistían. Pero esa
-detección vivía **solo en memoria**, en un `Vec` del resumen de recepción:
+The system already **detected** conflicts and the two branches coexisted. But that
+detection lived **only in memory**, in a `Vec` of the reception summary:
 
 ```rust
 pub detalle_conflictos: Vec<Conflicto>,   // ← se perdía al reiniciar
 ```
 
-**Un conflicto que se olvida al reiniciar es casi tan malo como uno descartado:**
-el operador ya no puede auditar qué pasó.
+**A conflict that is forgotten on restart is almost as bad as a discarded one:** the
+operator can no longer audit what happened.
 
-## 2 · Qué es ahora
+## 2 · What it is now
 
-Un hecho normal — firmado, encadenado, en su propia serie `conflictos` — con toda
-la evidencia legible:
+A normal fact — signed, chained, in its own series `conflictos` — with all the
+evidence readable:
 
 ```
 motivo=recurso-disputado;
@@ -34,35 +36,35 @@ rama_b=inst:inst-B hash:fb9869b3b9dc15d1... epoch:0;
 pendiente=operador:true
 ```
 
-**Se lee sin herramientas.** Quien consulte la serie ve directamente qué pasó, con
-los dos hashes de las dos ramas.
+**It reads without tools.** Whoever consults the series sees directly what happened,
+with the two hashes of the two branches.
 
-## 3 · Cuatro motivos, y quién decide cada uno
+## 3 · Four reasons, and who decides each one
 
-| Motivo | ¿Requiere operador? | Por qué |
+| Reason | Needs operator? | Why |
 |---|:---:|---|
-| `valores-incompatibles` | ❌ puede tener regla | dos valores, ninguno más verdadero |
-| `recurso-disputado` | ✅ **sí** | *"converge a doble asignación"* (Smith) |
-| `decision-seguridad` | ✅ **sí** | un viraje ejecutado no se reescribe |
-| `epoch-sospechoso` | ✅ **sí** | puede ser reinstalación o ataque |
+| `valores-incompatibles` | ❌ can have a rule | two values, neither more true |
+| `recurso-disputado` | ✅ **yes** | *"converges to double assignment"* (Smith) |
+| `decision-seguridad` | ✅ **yes** | an executed turn is not rewritten |
+| `epoch-sospechoso` | ✅ **yes** | can be a reinstall or an attack |
 
-**Tres de los cuatro exigen un humano.** No es exceso de prudencia: es que
-resolverlos con una regla automática produce un estado **incorrecto pero
-convergente**, que es peor que uno divergente.
+**Three of the four require a human.** It is not excess of prudence: it is that
+resolving them with an automatic rule produces a state that is **incorrect but
+convergent**, which is worse than a divergent one.
 
-## 4 · Lo que NO hace
+## 4 · What it does NOT do
 
-**No resuelve el conflicto.** No elige ganador. Solo deja constancia firmada.
+**It does not resolve the conflict.** It does not choose a winner. It only leaves a
+signed record.
 
-Eso es exactamente lo que pide el diseño:
+That is exactly what the design asks for:
 
-> *"Conflicto semántico = hecho explícito + cuarentena, **jamás pérdida
-> silenciosa**."*
+> *"Semantic conflict = explicit fact + quarantine, **never a silent loss**."*
 
-La resolución, si la hay, será **otro hecho** que lo referencia. **Nada se
-reescribe.**
+The resolution, if any, will be **another fact** that references it. **Nothing is
+rewritten.**
 
-## 5 · Verificado — y un test que hubo que rehacer
+## 5 · Verified — and a test that had to be redone
 
 ```
 [OK] las DOS ramas siguen ahi (no se descarta nada)
@@ -73,30 +75,30 @@ reescribe.**
 [OK] la firma sigue valida tras el disco
 ```
 
-**El test del reinicio estaba mal y se rehizo.** La primera versión usaba
-`MemoryHost`, que **no persiste entre procesos**: el test decía *"sobrevive al
-reinicio"* pero no probaba nada. Se reescribió con **LMDB de verdad**: guardar,
-cerrar el handle, reabrir.
+**The restart test was wrong and was redone.** The first version used `MemoryHost`,
+which **does not persist between processes**: the test said *"survives the restart"*
+but tested nothing. It was rewritten with **real LMDB**: store, close the handle,
+reopen.
 
-Ese es justo el tipo de test que da falsa confianza. Queda escrito.
+That is exactly the kind of test that gives false confidence. It is written down.
 
-## 6 · Estado del diseño
+## 6 · Design state
 
-| Pieza | Estado |
+| Piece | Status |
 |---|---|
-| **Tipado de hechos** | ✅ |
-| **Digest recalculable** | ✅ |
-| **Hecho de conflicto explícito** | ✅ |
-| Cota de epoch (cuarentena) | ⬜ |
-| Propiedad por recurso (escrow) | ⬜ meses |
+| **Typed facts** | ✅ |
+| **Recalculable digest** | ✅ |
+| **Explicit conflict fact** | ✅ |
+| Epoch quota (quarantine) | ⬜ |
+| Per-resource ownership (escrow) | ⬜ months |
 
-**263 tests en `lumen-nodo`, todos verdes.**
+**263 tests in `lumen-nodo`, all green.**
 
-## 7 · Lo que sigue faltando para la reconvergencia completa
+## 7 · What is still missing for full reconvergence
 
-- **Que el hub emita el hecho de conflicto automáticamente** al detectar uno. Hoy
-  la función existe y está probada; falta engancharla a `recibir_hechos`.
-- **La cuarentena**: hoy el conflicto se registra, pero el recurso disputado sigue
-  en juego. Falta marcar que está bloqueado hasta que un operador decida.
-- **El escrow**: el mecanismo que evitaría el conflicto de raíz (un solo emisor
-  por recurso). Es de meses, no de semanas.
+- **For the hub to emit the conflict fact automatically** when it detects one.
+  Today the function exists and is tested; it needs hooking to `recibir_hechos`.
+- **Quarantine**: today the conflict is recorded, but the disputed resource is still
+  in play. It needs marking as blocked until an operator decides.
+- **Escrow**: the mechanism that would avoid the conflict at the root (a single
+  emitter per resource). It is months, not weeks.

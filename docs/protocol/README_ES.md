@@ -35,7 +35,8 @@
 | [FLOTA-EN-RECEPCION.md](FLOTA-EN-RECEPCION.md) | Fleet verification at the hub reception | EN |
 | [FLOTA-EN-RECEPCION_ES.md](FLOTA-EN-RECEPCION_ES.md) | Verificación de flota en la recepción del hub | ES |
 | [FLOTA-REPLICANDO.md](FLOTA-REPLICANDO.md) | Flota replicando — barcos que escriben y convergen en un hub | ES |
-| [HECHO-DE-CONFLICTO.md](HECHO-DE-CONFLICTO.md) | Hecho de conflicto — de detección en memoria a evidencia persistente | ES |
+| [HECHO-DE-CONFLICTO.md](HECHO-DE-CONFLICTO.md) | Conflict fact — from in-memory detection to persistent evidence | EN |
+| [HECHO-DE-CONFLICTO_ES.md](HECHO-DE-CONFLICTO_ES.md) | Hecho de conflicto — de detección en memoria a evidencia persistente | ES |
 | [LEDGER.md](LEDGER.md) | The LUMEN ledger — facts that can be proven | EN |
 | [lumen-universal-protocol-strategy.md](lumen-universal-protocol-strategy.md) | LUMEN Universal Protocol Strategy | EN |
 | [MERKLE-PRUEBA-INCLUSION.md](MERKLE-PRUEBA-INCLUSION.md) | Prueba de inclusión (Merkle) — demostrar un hecho sin entregar el registro | ES |
