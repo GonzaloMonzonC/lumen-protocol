@@ -51,7 +51,8 @@
 | [MERKLE-PRUEBA-INCLUSION_ES.md](MERKLE-PRUEBA-INCLUSION_ES.md) | Prueba de inclusión (Merkle) — demostrar un hecho sin entregar el registro | ES |
 | [NODO-REAL-FLOTA-E2E.md](NODO-REAL-FLOTA-E2E.md) | The real node verifies the fleet end to end | EN |
 | [NODO-REAL-FLOTA-E2E_ES.md](NODO-REAL-FLOTA-E2E_ES.md) | El nodo real verifica flota de punta a punta | ES |
-| [PARTICION-DIAGNOSTICO.md](PARTICION-DIAGNOSTICO.md) | Partición y reconvergencia: estado real | ES |
+| [PARTICION-DIAGNOSTICO.md](PARTICION-DIAGNOSTICO.md) | Partition and reconvergence: real state | EN |
+| [PARTICION-DIAGNOSTICO_ES.md](PARTICION-DIAGNOSTICO_ES.md) | Partición y reconvergencia: estado real | ES |
 | [PROPUESTA-transporte-entre-nodos.md](PROPUESTA-transporte-entre-nodos.md) | Propuesta — transporte entre nodos LUMEN (no HTTP pelado) | ES |
 | [RECONVERGENCIA-DISENO.md](RECONVERGENCIA-DISENO.md) | Reconvergencia del split-brain — diseño | ES |
 | [REVISION-cadena-decisiones.md](REVISION-cadena-decisiones.md) | Revisión de la cadena de decisiones — Poli, Astrid, Smith y Zalo | ES |

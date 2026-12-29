@@ -1,11 +1,13 @@
-# Partición y reconvergencia: estado real
+# Partition and reconvergence: real state
 
-> 2026-11-27. **El escenario del paper está cerrado y verificado contra el disco.**
-> Este documento corrige el anterior, que tenía tres cosas mal.
+> 2026-11-27. **The paper's scenario is closed and verified against disk.**
+> This document corrects the previous one, which had three things wrong.
+
+[Español](PARTICION-DIAGNOSTICO_ES.md)
 
 ---
 
-## 1 · El escenario, probado de punta a punta
+## 1 · The scenario, tested end to end
 
 ```
 1. Dos hubs, cada uno con su mitad de la flota    ✅
@@ -13,77 +15,75 @@
 3. Se restablece el enlace: convergen             ✅
 ```
 
-**Medido en disco** (`sim-flota estado <dir>`), tras la reconvergencia:
+**Measured on disk** (`sim-flota estado <dir>`), after reconvergence:
 
 ```
 H1: SERIES 2 · BARCO-A:gps 20 · BARCO-B:gps 20 · TOTAL 40
 H2: SERIES 2 · BARCO-A:gps 20 · BARCO-B:gps 20 · TOTAL 40
 ```
 
-Los dos hubs partidos acaban en el mismo estado. **Cero hechos perdidos.**
+The two partitioned hubs end up in the same state. **Zero facts lost.**
 
 ---
 
-## 2 · Las tres correcciones al diagnóstico anterior
+## 2 · The three corrections to the previous diagnosis
 
-### 2.1 · «El modo `reunir` se perdió en un git stash» — **falso**
+### 2.1 · «The `reunir` mode was lost in a git stash» — **false**
 
-Estaba entero en `stash@{0}`, con su función, su dispatch y las funciones de
-`hechos_wire`. Recuperado con `git stash apply` (previo `checkout` del fichero:
-el working copy tenía cambios y el apply abortaba sin decirlo).
+It was whole in `stash@{0}`, with its function, its dispatch and the `hechos_wire`
+functions. Recovered with `git stash apply` (after a `checkout` of the file: the
+working copy had changes and the apply aborted without saying so).
 
-### 2.2 · «LMDB no admite dos aperturas; hacen falta dos canales mpsc» — **la solución era otra**
+### 2.2 · «LMDB does not allow two opens; two mpsc channels are needed» — **the solution was another**
 
-El fallo era real, pero el diagnóstico se quedó corto. Medido con
+The failure was real, but the diagnosis fell short. Measured with
 `tests/lmdb_multihilo.rs`:
 
-| Vía | Resultado |
+| Path | Result |
 |---|---|
-| Reabrir con `from_lmdb` desde el hilo | ❌ `environment already open in this program` |
-| Reabrir con las MISMAS opciones | ❌ **falla igual** |
-| **Clonar el host** | ✅ **funciona** |
+| Reopen with `from_lmdb` from the thread | ❌ `environment already open in this program` |
+| Reopen with the SAME options | ❌ **fails the same** |
+| **Clone the host** | ✅ **works** |
 
-`heed` registra los entornos abiertos por proceso y `EnvOpenOptions::open()` no
-reutiliza el existente. Pero **`LmdbStore: Clone` comparte el `Env`** (es un
-`Arc` interno), así que un clon lee sin reabrir — y ve lo que el principal
-escriba **después** del clon (medido: 12 de 12).
+`heed` registers the environments open per process and `EnvOpenOptions::open()` does
+not reuse the existing one. But **`LmdbStore: Clone` shares the `Env`** (it is an
+internal `Arc`), so a clone reads without reopening — and sees what the main one
+writes **after** the clone (measured: 12 of 12).
 
-**Los dos canales mpsc eran innecesarios.** Un `.clone()` hace el trabajo, sin
-sincronía manual y sin riesgo de bloqueo.
+**The two mpsc channels were unnecessary.** A `.clone()` does the job, without manual
+synchronisation and without risk of blocking.
 
-### 2.3 · «El hilo no puede abrir el LMDB que el principal tiene abierto» — **cierto, pero no era el bloqueante**
+### 2.3 · «The thread cannot open the LMDB the main one has open» — **true, but it was not the blocker**
 
-El `reunir` abre su **propio** LMDB en su **propio proceso**. Eso nunca falló.
-El problema intra-proceso solo afectaba al hub en caliente, y se resuelve con el
-clon.
+`reunir` opens its **own** LMDB in its **own process**. That never failed.
+The in-process problem only affected the live hub, and it is resolved with the clone.
 
 ---
 
-## 3 · Los bugs reales que aparecieron (y que nadie había visto)
+## 3 · The real bugs that appeared (and which nobody had seen)
 
-Todos son la misma familia: **un índice o una estructura desalineada que
-devuelve un valor plausible (0) en vez de fallar.**
+They are all the same family: **an index or a misaligned structure that returns a
+plausible value (0) instead of failing.**
 
-| # | Bug | Cómo se vio | Arreglo |
+| # | Bug | How it was seen | Fix |
 |---|---|---|---|
-| 1 | El hub hacía `join()` antes de leer el canal | el catálogo veía 1 serie de 2 y 9 hechos de 20 | persistir según llegan |
-| 2 | `contabilidad[i]` con el índice del bucle exterior, no del canal | `certificado de 'BARCO-B' pero los hechos son de 'BARCO-A'` | `enumerate()` y usar `j` |
-| 3 | `pendientes.remove(i)` desplazaba el vector | contabilidad desalineada | `Option::take()`, índices estables |
-| 4 | El bucle de espera avanzaba en orden estricto | si la conexión 0 tardaba, la 1 no se miraba nunca | recorrer TODAS en cada vuelta |
+| 1 | The hub did `join()` before reading the channel | the catalogue saw 1 series out of 2 and 9 facts out of 20 | persist as they arrive |
+| 2 | `contabilidad[i]` with the outer loop's index, not the channel's | `certificado de 'BARCO-B' pero los hechos son de 'BARCO-A'` | `enumerate()` and use `j` |
+| 3 | `pendientes.remove(i)` shifted the vector | misaligned accounting | `Option::take()`, stable indices |
+| 4 | The wait loop advanced in strict order | if connection 0 was slow, 1 was never looked at | go over ALL of them each round |
 
-Y uno que **no era un bug**: `aceptados=0` cuando el `reunir` apunta al mismo
-directorio que el hub. Son duplicados, y la idempotencia funciona (probado en
+And one that **was not a bug**: `aceptados=0` when `reunir` points at the same
+directory as the hub. They are duplicates, and idempotency works (tested in
 `reconverger_dos_veces_no_duplica_hechos`).
 
 ---
 
-## 4 · Cómo se descubre qué pedir (el catálogo)
+## 4 · How it discovers what to ask for (the catalogue)
 
-Antes había que decirle a mano cada serie por `LUMEN_SERIES`. En cuanto la flota
-cambia, la lista se queda vieja y la reconvergencia trae **cero hechos en
-silencio**.
+Before, each series had to be named by hand via `LUMEN_SERIES`. As soon as the fleet
+changes, the list goes stale and reconvergence brings **zero facts in silence**.
 
-Ahora el nodo pregunta:
+Now the node asks:
 
 ```
 CATALOGO                    -> petición
@@ -91,48 +91,48 @@ CATALOGOR|<nodo>|<serie>    -> una entrada por mensaje
 FIN                         -> fin de la lista
 ```
 
-Y luego pide cada serie con `SERIE|<nodo>|<serie>`.
+And then it asks each series with `SERIE|<nodo>|<serie>`.
 
-`LUMEN_SERIES` sigue existiendo como atajo manual para depurar, pero ya no hace
-falta.
+`LUMEN_SERIES` still exists as a manual shortcut for debugging, but it is no longer
+needed.
 
 ---
 
-## 5 · Estado del código
+## 5 · Code state
 
-| Pieza | Dónde | Probado |
+| Piece | Where | Tested |
 |---|---|---|
-| `hechos_store::catalogo()` | recorre HECHOS→nodo→serie | `reconvergencia.rs` |
-| Mensajes `CATALOGO`/`CATALOGOR` | `hechos_wire.rs` | `reconvergencia.rs` |
-| Servicio en el hub (por clon) | `sim_flota.rs` | escenario E2E |
-| `reunir` con descubrimiento | `sim_flota.rs` | escenario E2E |
-| Persistir según llegan | `sim_flota.rs` | escenario E2E |
-| `estado <dir>` (verificación) | `sim_flota.rs` | manual |
-| Lectura multihilo por clon | `lmdb_multihilo.rs` | 3 tests |
+| `hechos_store::catalogo()` | walks HECHOS→nodo→serie | `reconvergencia.rs` |
+| `CATALOGO`/`CATALOGOR` messages | `hechos_wire.rs` | `reconvergencia.rs` |
+| Service in the hub (by clone) | `sim_flota.rs` | E2E scenario |
+| `reunir` with discovery | `sim_flota.rs` | E2E scenario |
+| Persist as they arrive | `sim_flota.rs` | E2E scenario |
+| `estado <dir>` (verification) | `sim_flota.rs` | manual |
+| Multithreaded read by clone | `lmdb_multihilo.rs` | 3 tests |
 
-**304 tests verdes, 0 fallos.**
-
----
-
-## 6 · Lo que NO está hecho
-
-- **Fusión automática de dos ramas.** Hoy se detecta, se registra el conflicto
-  firmado y se guardan las dos ramas. No se elige ganador. Eso es deliberado
-  (Smith: *"no resuelvas implícitamente por max"*), pero significa que un
-  conflicto real necesita un operador.
-- **Escrow de propiedad.** Meses.
-- **Revocación y caducidad de certificados.**
-- **Réplica parcial a escala.**
-- **El paper dice «sin conflictos» y «orden total».** El sistema registra
-  conflictos explícitos y usa `epoch + instancia`, no un reloj de pared. Hay que
-  corregir el paper para que diga lo que el sistema hace.
+**304 tests green, 0 failures.**
 
 ---
 
-## 7 · La lección
+## 6 · What is NOT done
 
-**Cuando un fallo deja de enseñarte algo, para.**
+- **Automatic merge of two branches.** Today it is detected, the signed conflict is
+  recorded and both branches are stored. No winner is chosen. That is deliberate
+  (Smith: *"do not resolve implicitly by max"*), but it means a real conflict needs an
+  operator.
+- **Ownership escrow.** Months.
+- **Certificate revocation and expiry.**
+- **Partial replica at scale.**
+- **The paper says «no conflicts» and «total order».** The system records explicit
+  conflicts and uses `epoch + instance`, not a wall clock. The paper has to be
+  corrected to say what the system does.
 
-Y la segunda: **verifica contra el artefacto, no contra el informe.** Tres veces
-en esta sesión el informe (mío o del documento) decía una cosa y el disco decía
-otra. `sim-flota estado <dir>` existe para eso.
+---
+
+## 7 · The lesson
+
+**When a failure stops teaching you something, stop.**
+
+And the second: **verify against the artefact, not against the report.** Three times in
+this session the report (mine or the document's) said one thing and the disk said
+another. `sim-flota estado <dir>` exists for that.
