@@ -1,58 +1,66 @@
-# Cadena de custodia del epoch
+# Chain of custody of the epoch
 
-> 2026-11-24. Cierra el punto 4: el epoch ya no se puede subir a lo bruto.
-> Código: `src/epoch.rs` · Tests: `tests/epoch_custodia.rs`
+> 2026-11-24. Closes point 4: the epoch can no longer be raised at will.
+> Code: `src/epoch.rs` · Tests: `tests/epoch_custodia.rs`
+
+[Español](DDP-EPOCH-CUSTODIA_ES.md)
 
 ---
 
-## 1 · El agujero que cierra
+## 1 · The hole it closes
 
-Con `instance_id` y `epoch` (formato v2) ya se distingue una reinstalación de una
-suplantación. Pero **faltaba controlar el salto**: cualquiera con la clave del
-barco podía declarar `epoch = 999999` y ganar siempre en cualquier comparación.
+With `instance_id` and `epoch` (v2 format) a reinstall can already be told apart
+from an impersonation. But **the jump was not controlled**: anyone with the boat's
+key could declare `epoch = 999999` and win every comparison.
 
-La clave del barco ya es poderosa (firma hechos). Pero **el epoch es el orden
-entre historias**. Si lo decide quien grita más alto, no hay orden.
+The boat's key is already powerful (it signs facts). But **the epoch is the order
+between histories**. If whoever shouts loudest decides it, there is no order.
 
-## 2 · La regla
+## 2 · The rule
 
-Cada salto de epoch va **firmado con la clave del barco sobre el epoch anterior**:
+Each epoch jump is **signed with the boat's key over the previous epoch**:
 
 ```text
 E0 ──firma(E0)──▶ E1 ──firma(E1)──▶ E2 ──firma(E2)──▶ E3
 ```
 
-Para estar en `E3` hay que presentar la cadena completa. **No basta con tener la
-clave: hay que demostrar continuidad.**
+To be at `E3` you have to present the whole chain. **Having the key is not enough:
+you have to prove continuity.**
 
-Y el salto es **de uno en uno** (`SALTO_MAXIMO = 1`). Permitir saltos de N abriría
-la puerta a "estaba en el 3 y ahora en el 1000" sin presentar los 997 pasos.
+And the jump is **one at a time** (`SALTO_MAXIMO = 1`). Allowing jumps of N would
+open the door to "I was at 3 and now at 1000" without presenting the 997 steps.
 
-## 3 · Implementación
+## 3 · Implementation
 
 ```rust
 let salto = SaltoEpoch::crear(0, 1, "inst-NUEVA", &identidad)?;
-// ...viaja con los hechos...
+// ...travels with the facts...
 verificar_cadena(epoch_conocido, epoch_pretendido, &saltos, &clave) -> Custodia
 ```
 
-`Custodia` distingue cinco casos, para que el operador sepa **qué** falló:
+`Custodia` distinguishes five cases, so the operator knows **what** failed:
 
-| Variante | Qué pasó |
+| Variant | What happened |
 |---|---|
-| `Valido` | se llega, con cadena |
-| `FaltanSaltos { desde, hacia }` | hay un hueco en la cadena |
-| `FirmaInvalida { desde, hacia }` | un salto no verifica |
-| `SaltoDemasiadoGrande` | un salto salta más de uno |
-| `Retroceso` | el epoch pretendido es anterior |
+| `Valido` | reached, with chain |
+| `FaltanSaltos { desde, hacia }` | there is a gap in the chain |
+| `FirmaInvalida { desde, hacia }` | a jump does not verify |
+| `SaltoDemasiadoGrande` | a jump jumps more than one |
+| `Retroceso` | the claimed epoch is earlier |
+| `FueraDeCota { veredicto, motivo }` | an impossible jump: **not absorbed, goes to quarantine** (added; see [Epoch quota](COTA-DE-EPOCH.md)) |
 
-Y está **conectado a la recepción**: `recibir_hechos_custodiados()` filtra los
-hechos cuyo epoch no supera la custodia antes de guardarlos.
+`verificar_con_cota()` checks the quota first ([Epoch quota](COTA-DE-EPOCH.md)): an
+impossible jump does not get to verify 1,000 signatures (which an attacker could
+provoke at will — CPU denial). Within the quota, it verifies the chain.
+[Updated 2026-12-29: the enum has 6 variants; `FueraDeCota` was missing.]
 
-**El módulo solo no servía.** Un verificador que nadie llama es una ilusión de
-seguridad — el mismo error que ya apareció con el sello de bloque.
+And it is **connected to reception**: `recibir_hechos_custodiados()` filters the
+facts whose epoch does not pass custody before storing them.
 
-## 4 · Verificado
+**The module alone was not enough.** A verifier nobody calls is an illusion of
+security — the same mistake that already appeared with the block seal.
+
+## 4 · Verified
 
 ```
 [OK] reinstalacion con salto firmado (0->1)      -> Valido
@@ -67,32 +75,32 @@ seguridad — el mismo error que ya apareció con el sello de bloque.
 [OK] cadena con el salto 1->2 quitado            -> FaltanSaltos
 ```
 
-**202 tests en `lumen-nodo`, todos verdes.**
+**202 tests in `lumen-nodo`, all green.**
 
-## 5 · Por qué esto NO es consenso
+## 5 · Why this is NOT consensus
 
-No hay votación ni quórum. Es una **cadena de firmas verificable**: un nodo
-comprueba por sí solo si un epoch es legítimo, sin hablar con nadie.
+There is no voting or quorum. It is a **verifiable chain of signatures**: a node
+checks by itself whether an epoch is legitimate, without talking to anyone.
 
-Eso es justo lo que necesita un barco sin cobertura. El paper no pide consenso, y
-meterlo habría añadido latencia y complejidad para un problema que no lo necesita.
+That is exactly what a boat without coverage needs. The paper does not ask for
+consensus, and adding it would have brought latency and complexity for a problem
+that does not need it.
 
-## 6 · Lo que NO resuelve (y hay que decidirlo algún día)
+## 6 · What it does NOT solve (and has to be decided someday)
 
-**Si se pierde la clave, no se puede firmar el salto.**
+**If the key is lost, the jump cannot be signed.**
 
-El barco queda atrapado en su epoch: puede seguir escribiendo hechos, pero no
-reinstalarse con uno nuevo. La única salida sería un **epoch de recuperación
-firmado por la raíz del armador** — y hoy la raíz **firma certificados, no
-recuperaciones**.
+The boat is trapped in its epoch: it can keep writing facts, but cannot reinstall
+with a new one. The only way out would be a **recovery epoch signed by the
+shipowner root** — and today the root **signs certificates, not recoveries**.
 
-Está deliberadamente fuera de este módulo: **no queremos que un mecanismo
-automático pueda saltarse la custodia**. Es una decisión de operador con firma de
-flota, no un atajo del protocolo.
+It is deliberately outside this module: **we do not want an automatic mechanism to
+be able to bypass custody**. It is an operator decision with a fleet signature, not
+a protocol shortcut.
 
-## 7 · Lo que queda
+## 7 · What is left
 
-1. **Epoch de recuperación** (arriba): decidir si se añade y con qué firma.
-2. **Políticas de conflicto por rama**: `por_epoch` y `por_rama`. Ahora que el
-   epoch es fiable, `por_epoch` ya tiene sentido.
-3. **Flota replicando a un hub** con custodia de epoch incluida.
+1. **Recovery epoch** (above): decide whether to add it and with which signature.
+2. **Conflict policies per branch**: `por_epoch` and `por_rama`. Now that the epoch
+   is reliable, `por_epoch` already makes sense.
+3. **Fleet replicating to a hub** with epoch custody included.
