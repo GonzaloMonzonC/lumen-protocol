@@ -20,7 +20,7 @@ lives in `git log` and the GitHub Releases.
   funciones se resuelven de ella (libloading). Contrato C puro con args y punteros:
   número→`long`, cadena→`const char*`, lista→`const long*`; dispatch por aridad 0..4.
   `$DEVICE("ext:call","<lib>:<fun>",args…)`, `ext:list`, `ext:info`.
-  Allowlist `^CONFIG("ext_allow")` (sin ella, deshabilitado). Ver `docs/IDEA-EXTENSIONES-C.md`.
+  Allowlist `^CONFIG("ext_allow")` (sin ella, deshabilitado). Ver `docs/research/IDEA-EXTENSIONES-C.md`.
 - **M-Light — `json:set` / `json:del`**: modificar un JSON desde M (lo hace serde:
   rutas con puntos/índices). Los necesitan los POST de inmo (demanda-estado, cambio-estado).
 - **M-Light — `pdb:json` / `pdb:jsonv` / `pdb:jsonarr`**: leer un global y devolverlo
@@ -63,7 +63,7 @@ lives in `git log` and the GitHub Releases.
   (antes 92 devices, 45 sin doc). Descripciones añadidas para los devices nuevos.
 - `docs/protocol/DEVICES-NUEVOS-2026-12.md`: firma, salida, errores y uso de los
   devices de diciembre (json:set/del, pdb:json*, shell:exec, py:call, ext:*, file:*).
-- `docs/IDEA-EXTENSIONES-C.md`: diseño de las extensiones nativas C/C++.
+- `docs/research/IDEA-EXTENSIONES-C.md`: diseño de las extensiones nativas C/C++.
 
 ### Fixes
 

@@ -109,7 +109,7 @@ resuelven de la librería (no se declaran una a una).
 dispatch por aridad 0..4.
 **Seguridad**: allowlist `^CONFIG("ext_allow")` (sin ella, deshabilitado).
 
-Ver `docs/IDEA-EXTENSIONES-C.md`.
+Ver `docs/research/IDEA-EXTENSIONES-C.md`.
 
 ## Ficheros: `file:*`
 
