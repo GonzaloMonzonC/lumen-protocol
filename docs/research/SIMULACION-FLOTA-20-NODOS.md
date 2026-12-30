@@ -1,21 +1,22 @@
-# Simulación de flota — 20 nodos reales
+# Fleet simulation — 20 real nodes
 
-> 2026-11-24. Veinte procesos `mvm-nas` reales, cada uno con su LMDB, escribiendo
-> a la vez. Orquestador: `simular_flota.py`.
+> 2026-11-24. Twenty real `mvm-nas` processes, each with its own LMDB, writing at the
+> same time. Orchestrator: `simular_flota.py`.
+
+[Español](SIMULACION-FLOTA-20-NODOS_ES.md)
 
 ---
 
-## 1 · Qué simula y qué no
+## 1 · What it simulates and what it does not
 
-**Simula:** N nodos independientes escribiendo telemetría en paralelo, cada uno
-con su proceso y su base. Eso estresa CPU, disco, memoria y descriptor de
-ficheros de forma realista.
+**Simulates:** N independent nodes writing telemetry in parallel, each with its own
+process and its own database. That stresses CPU, disk, memory and file descriptors in a
+realistic way.
 
-**No simula:** la red. Aquí no hay replicación por QUIC entre nodos; cada uno
-escribe en local. La replicación está probada aparte (`quic_e2e`,
-`flota_multinodo`).
+**Does not simulate:** the network. Here there is no QUIC replication between nodes; each
+one writes locally. Replication is tested separately (`quic_e2e`, `flota_multinodo`).
 
-## 2 · Resultado
+## 2 · Result
 
 ```
 SIMULACION DE FLOTA — 20 nodos, 300 muestras cada uno
@@ -34,67 +35,64 @@ total muestras a escribir: 6000
     ocupado: 671 MB (33 MB por nodo)
 ```
 
-**La flota aguanta.** Ni un error, ni una muestra perdida.
+**The fleet holds up.** Not one error, not one lost sample.
 
-Los tiempos por nodo están **muy agrupados** (7,7 – 8,5 s): no hay uno que se
-quede atrás, que es lo que pasaría si hubiera contención seria.
+The times per node are **tightly grouped** (7.7 – 8.5 s): there is none left behind, which
+is what would happen if there were serious contention.
 
-## 3 · Tres cosas que salieron al ejecutarlo
+## 3 · Three things that came out when running it
 
-Ninguna era del sistema. Las tres eran del entorno, y las tres importan.
+None was from the system. All three were from the environment, and all three matter.
 
-### 3.1 LMDB reserva 1 GB de mmap por defecto
+### 3.1 LMDB reserves 1 GB of mmap by default
 
-Con 20 nodos son **20 GB de espacio de direcciones**. En un disco con poco
-margen da `error 112: Espacio en disco insuficiente`.
+With 20 nodes that is **20 GB of address space**. On a disk with little margin it gives
+`error 112: Espacio en disco insuficiente`.
 
-Solución: `LUMEN_LMDB_MAPSIZE_MB`. En la simulación se usa 32 MB, y sigue siendo
-realista — un barco no necesita 1 GB de mapa.
+Solution: `LUMEN_LMDB_MAPSIZE_MB`. In the simulation 32 MB is used, and it is still
+realistic — a boat does not need a 1 GB map.
 
-**Es un ajuste que el perfil debería poder fijar**, igual que la durabilidad.
-Hoy es variable de entorno.
+**It is a setting the profile should be able to fix**, just like durability. Today it is
+an environment variable.
 
-### 3.2 El disco del PC estaba al 100 %
+### 3.2 The PC's disk was at 100 %
 
-**117 MB libres.** Mis propias simulaciones anteriores dejaron 2,2 GB de
-temporales, y eso hizo fallar la de 20 nodos de una forma que **parecía un bug
-del sistema**:
+**117 MB free.** My own previous simulations had left 2.2 GB of temporaries, and that made
+the 20-node one fail in a way that **looked like a system bug**:
 
 ```
 nodos que terminaron bien: 0 de 3
 ```
 
-Antes de acusar al software, mirar el disco. Costó dos intentos darse cuenta.
+Before accusing the software, look at the disk. It took two attempts to realise.
 
-### 3.3 `data.mdb` de 1 GB no es lo ocupado
+### 3.3 A 1 GB `data.mdb` is not what is occupied
 
-Al medir el espacio, `data.mdb` aparece con 1 GB por nodo: es el **mmap
-reservado**, no disco escrito. El consumo real se ve en los bloques asignados
-(o bajando `MAPSIZE`).
+When measuring space, `data.mdb` appears with 1 GB per node: it is the **reserved mmap**,
+not written disk. The real consumption is seen in the allocated blocks (or by lowering
+`MAPSIZE`).
 
-## 4 · Lo que esto NO prueba
+## 4 · What this does NOT prove
 
-- **No prueba replicación entre los 20.** Cada nodo escribe en su LMDB y nadie
-  se lo lleva. La verificación de flota con varios nodos está en
-  `flota_multinodo.rs`, con 5 barcos por QUIC.
-- **No prueba cortes ni particiones.** Todos escriben de corrido.
-- **No prueba el hub.** No hay hub central en esta simulación.
+- **It does not prove replication between the 20.** Each node writes to its LMDB and
+  nobody takes it. Fleet verification with several nodes is in `flota_multinodo.rs`, with
+  5 boats over QUIC.
+- **It does not prove cuts or partitions.** They all write non-stop.
+- **It does not prove the hub.** There is no central hub in this simulation.
 
-## 5 · Siguiente paso natural
+## 5 · Natural next step
 
-**Juntar las dos cosas:** los 20 nodos escribiendo *y* replicando a un hub por
-QUIC. Eso sí sería el escenario del paper: una flota convergiendo.
+**Join the two things:** the 20 nodes writing *and* replicating to a hub over QUIC. That
+would indeed be the paper's scenario: a converging fleet.
 
-Hoy están separadas porque la replicación necesita el módulo de `lumen-nodo` y
-`mvm-nas` no lo lleva. Habría que portarlo o compilar el nodo desde
-`lumen-nodo`.
+Today they are separate because replication needs the `lumen-nodo` module and `mvm-nas`
+does not carry it. It would have to be ported or the node compiled from `lumen-nodo`.
 
-## 6 · Cómo repetirlo
+## 6 · How to repeat it
 
 ```bash
 cd ~/AppData/Local/hermes/scripts
 LUMEN_LMDB_MAPSIZE_MB=32 python simular_flota.py 20 300
 ```
 
-Parámetros: `[n_nodos] [n_muestras]`. Con `--keep` conserva los datos para
-inspeccionarlos.
+Parameters: `[n_nodos] [n_muestras]`. With `--keep` it keeps the data to inspect them.
