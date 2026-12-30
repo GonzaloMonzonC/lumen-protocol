@@ -1,13 +1,15 @@
-# RESUELTO — una `$$FUNC` que cede perdía su valor de retorno
+# RESOLVED — a `$$FUNC` that yields lost its return value
 
-> Detectado y cerrado el 23-nov-2026 depurando Smith.
-> Commit: `27c330f8` en `lumen-protocol`.
+> Found and closed on 2026-11-23 while debugging Smith.
+> Commit: `27c330f8` in `lumen-protocol`.
 
-## Síntoma
+[Español](BUG-func-yield-return_ES.md)
 
-Una función M que hace una llamada a un device que produce `yield`
-(`llm:call`, `user:ask`) y luego devuelve un valor con `QUIT`, **perdía ese
-valor** cuando el motor reanudaba.
+## Symptom
+
+An M function that makes a call to a device that produces `yield` (`llm:call`,
+`user:ask`) and then returns a value with `QUIT`, **lost that value** when the engine
+resumed.
 
 ```m
 A1(n)              ; sin ceder -> funcionaba
@@ -21,23 +23,22 @@ A2(n)              ; cedía en llm:call -> NO funcionaba
      W $$A2^T(1)   ->  ""       ❌ (debería ser 1)
 ```
 
-Fallaba **en silencio**: sin error, sin excepción, valor vacío. El peor modo.
+It failed **in silence**: no error, no exception, empty value. The worst mode.
 
-## Por qué se rompía — dos causas encadenadas
+## Why it broke — two chained causes
 
-El primer intento de arreglo se quedó a medias porque el fallo tenía dos
-capas, y la segunda no se veía hasta quitar la primera.
+The first fix attempt fell short because the failure had two layers, and the second was
+not visible until the first was removed.
 
-### Capa 1 — el bucle infinito del `yield_future`
+### Layer 1 — the infinite loop of `yield_future`
 
-`reanudar_funcion` hacía `yield_future = None` al reanudar, con la idea de que
-"el device ya se resolvió". Pero `$DEVICE("llm:call")` es **re-ejecutable por
-diseño**: si encuentra un id en `yield_future`, reutiliza ese future y hace
-`poll` en vez de crear otro fork.
+`reanudar_funcion` did `yield_future = None` on resuming, with the idea that "the device
+is already resolved". But `$DEVICE("llm:call")` is **re-executable by design**: if it
+finds an id in `yield_future`, it reuses that future and does `poll` instead of creating
+another fork.
 
-Al borrar el id, la instrucción `SET r=$DEVICE(...)` re-ejecutada creaba una
-llamada al LLM **nueva**, que volvía a ceder, que volvía a reanudar… Traza
-real del bucle:
+By deleting the id, the re-executed `SET r=$DEVICE(...)` instruction created a **new**
+LLM call, which yielded again, which resumed again… Real trace of the loop:
 
 ```
 [REANUDAR] entrada inner_ip=4 recogido=false
@@ -45,41 +46,40 @@ real del bucle:
 [REANUDAR] entrada inner_ip=4 recogido=false      ← y otra vez, 60+ veces
 ```
 
-`inner_ip` clavado en el `SET` para siempre. El id **no debe borrarse**: lo
-limpia el propio device cuando `llm_poll` devuelve `Some`.
+`inner_ip` nailed to the `SET` forever. The id **must not be deleted**: the device itself
+cleans it when `llm_poll` returns `Some`.
 
-### Capa 2 — el valor viajaba en un registro efímero
+### Layer 2 — the value travelled in an ephemeral register
 
-Quitada la capa 1, la función ya llegaba al `QUIT`. Pero el valor seguía
-perdiéndose, y la razón es de diseño:
+With layer 1 removed, the function already reached the `QUIT`. But the value was still
+lost, and the reason is by design:
 
-- El valor del `QUIT` viajaba en `return_value`, un registro **único y
-  efímero**.
-- La instrucción del principal (`W "|",$$A2^T(1),"|"`) ya se había ejecutado
-  con el `Null` que devolvió `eval_function` al ceder.
-- Ese `Null` ya estaba impreso. Cuando el valor real llegaba, **no tenía
-  dónde ir**: la instrucción ya se había consumido.
+- The `QUIT` value travelled in `return_value`, a **single and ephemeral** register.
+- The main instruction (`W "|",$$A2^T(1),"|"`) had already been executed with the `Null`
+  that `eval_function` returned on yielding.
+- That `Null` was already printed. When the real value arrived, **it had nowhere to go**:
+  the instruction had already been consumed.
 
-## El arreglo — el mismo mecanismo por el que ya funcionaba `.REF`
+## The fix — the same mechanism by which `.REF` already worked
 
-La clave conceptual: **`.REF` funciona porque escribe en `state.vars`, que
-sobrevive al yield**. El `$$FUNC` no tenía ese sitio. Había que dárselo, no
-arreglar "el viaje" del valor.
+The conceptual key: **`.REF` works because it writes to `state.vars`, which survives the
+yield**. `$$FUNC` had no such place. It had to be given one, not to fix "the journey" of
+the value.
 
-1. **El `QUIT` del resume deposita el valor en `state.vars`**, con clave
-   `%QUITFUNC:LABEL.RUT#depth` (label + rutina + profundidad, para no
-   colisionar con `$$FUNC` anidadas).
-2. **Se rebobina el ip del principal** y se re-evalúa la expresión.
-3. **`eval_function` recoge el valor** de `state.vars` y lo devuelve, **sin
-   re-entrar en la función** (re-entrar dispararía un segundo `llm:call`).
-4. **Al rebobinar se trunca `state.output`** a lo que había antes de la
-   instrucción. Sin esto el WRITE parcial de cada intento se acumulaba:
-   `"|||1|"` en vez de `"|1|"`.
+1. **The resume's `QUIT` deposits the value in `state.vars`**, with key
+   `%QUITFUNC:LABEL.RUT#depth` (label + routine + depth, so as not to collide with nested
+   `$$FUNC`s).
+2. **The main ip is rewound** and the expression is re-evaluated.
+3. **`eval_function` collects the value** from `state.vars` and returns it, **without
+   re-entering the function** (re-entering would trigger a second `llm:call`).
+4. **On rewinding `state.output` is truncated** to what there was before the instruction.
+   Without this the partial WRITE of each attempt accumulated: `"|||1|"` instead of
+   `"|1|"`.
 
-Ese último punto costó verlo y es imprescindible: el rebobinado re-ejecuta la
-instrucción entera, incluido su `WRITE`.
+That last point took a while to see and is essential: the rewinding re-executes the whole
+instruction, including its `WRITE`.
 
-## Verificación (salida real)
+## Verification (real output)
 
 ```
 A1 sin ceder     '|7|'          control
@@ -87,34 +87,34 @@ A2 cede, QUIT 1  '|1|'          antes: ''
 A3 cede, QUIT r  '|OP:sys|'     antes: ''
 ```
 
-Smith de punta a punta, con `^LLMROUTER(mode)="local^m"` apuntando al mock:
+Smith end to end, with `^LLMROUTER(mode)="local^m"` pointing at the mock:
 
 ```
 $$STREAM^SMITH  ->  '|RET=1|OUT_LEN=223|'
 ```
 
-Las **dos** vías a la vez: valor de retorno (`RET=1`) y `.REF` con 223
-caracteres de texto de los asesores.
+**Both** paths at once: return value (`RET=1`) and `.REF` with 223 characters of text from
+the advisers.
 
-Tests: **80/80** (79 previos + `funcion_que_cede_devuelve_su_valor_de_retorno`).
-Verdes los que protegen el camino que no debía cambiar:
+Tests: **80/80** (79 previous + `funcion_que_cede_devuelve_su_valor_de_retorno`).
+Green are those that protect the path that should not change:
 
 - `yield_inside_local_do_resumes_no_replay`
 - `yield_inside_do_block_no_duplicate_effects`
 - `yield_inside_for_body_no_duplicate_effects`
 - `nested_for_with_device_resumes_without_collision`
 
-## Lo descartado por el camino (con pruebas, no suposiciones)
+## What was discarded along the way (with tests, not guesses)
 
-| Hipótesis | Resultado |
+| Hypothesis | Result |
 |---|---|
-| El `QUIT` con valor no se compila bien | **No.** `vm.rs` evalúa el argumento y pone `return_value` |
-| La función no llega al `QUIT` | **No.** Un `WRITE` antes del `QUIT` sí se imprime |
-| `.REF` está roto | **No.** Es el canal que siempre funcionó |
-| El valor se pierde en `reanudar_funcion` | **Parcial.** Ahí estaba la capa 1; la capa 2 era anterior |
-| Rebobinar el ip basta | **No.** Hay que truncar `state.output` y depositar el valor en `state.vars` |
+| `QUIT` with a value does not compile well | **No.** `vm.rs` evaluates the argument and sets `return_value` |
+| The function does not reach the `QUIT` | **No.** A `WRITE` before the `QUIT` does print |
+| `.REF` is broken | **No.** It is the channel that always worked |
+| The value is lost in `reanudar_funcion` | **Partial.** There was layer 1; layer 2 was earlier |
+| Rewinding the ip is enough | **No.** `state.output` must be truncated and the value deposited in `state.vars` |
 
-## Reproducir
+## Reproduce
 
 ```bash
 # Caso mínimo (necesita el mock en 127.0.0.1:58099)
@@ -124,18 +124,17 @@ python ~/AppData/Local/hermes/scripts/diag_quit_yield.py
 python ~/AppData/Local/hermes/scripts/smith_e2e2.py
 ```
 
-Traza del motor:
+Engine trace:
 
 ```bash
 LUMEN_TRACE_FUNC=1 python diag_quit_yield.py
 ```
 
-## Lección de método
+## Method lesson
 
-El arreglo salió de una observación de Gonzalo: *"el paso por referencia
-funciona, ahora usamos `D FUNC^RUTINA(.variable)`"*.
+The fix came from an observation by Gonzalo: *"pass-by-reference works, now we use
+`D FUNC^RUTINA(.variable)`"*.
 
-No porque hubiera que usar `.REF` en Smith, sino porque el `.REF` funciona
-**porque escribe en un sitio que sobrevive**. Eso es lo que había que copiar
-al retorno. Se estaba intentando arreglar el viaje del valor cuando el
-problema era el destino.
+Not because `.REF` had to be used in Smith, but because `.REF` works **because it writes
+to a place that survives**. That is what had to be copied to the return. The journey of
+the value was being fixed when the problem was the destination.

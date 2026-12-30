@@ -12,7 +12,8 @@
 | [asus-llm-puerta-nodos_ES.md](asus-llm-puerta-nodos_ES.md) | Puerta de los nodos para la demo: asus-llm | ES |
 | [BUG-CONTAR-SERIE.md](BUG-CONTAR-SERIE.md) | The contar_serie / leer_serie bug — closed at the root | EN |
 | [BUG-CONTAR-SERIE_ES.md](BUG-CONTAR-SERIE_ES.md) | El bug de contar_serie / leer_serie — cerrado de raíz | ES |
-| [BUG-func-yield-return.md](BUG-func-yield-return.md) | RESUELTO — una `$$FUNC` que cede perdía su valor de retorno | ES |
+| [BUG-func-yield-return.md](BUG-func-yield-return.md) | RESOLVED — a $$FUNC that yields lost its return value | EN |
+| [BUG-func-yield-return_ES.md](BUG-func-yield-return_ES.md) | RESUELTO — una $$FUNC que cede perdía su valor de retorno | ES |
 | [BUILD-I686-SO-VERIFICADO.md](BUILD-I686-SO-VERIFICADO.md) | .SO build verified (2026-10-01) — step by step | EN |
 | [BUILD-I686-SO-VERIFICADO_ES.md](BUILD-I686-SO-VERIFICADO_ES.md) | .SO compilación verificada (2026-10-01) — paso a paso | ES |
 | [build-wasm.md](build-wasm.md) | WASM build | EN |
