@@ -15,7 +15,8 @@
 | [BUG-func-yield-return.md](BUG-func-yield-return.md) | RESUELTO — una `$$FUNC` que cede perdía su valor de retorno | ES |
 | [BUILD-I686-SO-VERIFICADO.md](BUILD-I686-SO-VERIFICADO.md) | .SO build verified (2026-10-01) — step by step | EN |
 | [BUILD-I686-SO-VERIFICADO_ES.md](BUILD-I686-SO-VERIFICADO_ES.md) | .SO compilación verificada (2026-10-01) — paso a paso | ES |
-| [build-wasm.md](build-wasm.md) | Build de WASM | ES |
+| [build-wasm.md](build-wasm.md) | WASM build | EN |
+| [build-wasm_ES.md](build-wasm_ES.md) | Build de WASM | ES |
 | [COSTE-VERIFICACION-MEDIDO.md](COSTE-VERIFICACION-MEDIDO.md) | Real cost of verifying — the bottleneck of a ledger | EN |
 | [COSTE-VERIFICACION-MEDIDO_ES.md](COSTE-VERIFICACION-MEDIDO_ES.md) | Coste real de verificar — el cuello de un ledger | ES |
 | [COSTE-VERIFICACION-NAS-VS-PC.md](COSTE-VERIFICACION-NAS-VS-PC.md) | Cost of verifying — PC versus NAS (ARMv7) | EN |
