@@ -1,114 +1,114 @@
-# Cierre de la reconvergencia — y el bug que apareció al cerrarla
+# Closing reconvergence — and the bug that appeared while closing it
 
-> 2026-11-26. Últimas dos piezas cableadas: cuarentena persistida y digest en uso.
-> **Y en el proceso apareció un bug real de producción.**
+> 2026-11-26. Last two pieces wired: quarantine persisted and digest in use.
+> **And in the process a real production bug appeared.**
+
+[Español](CIERRE-RECONVERGENCIA_ES.md)
 
 ---
 
-## 1 · Lo que se cerró
+## 1 · What was closed
 
-### Cuarentena persistida
+### Quarantine persisted
 
-La cuarentena vivía en memoria: al reiniciar, el nodo **olvidaba qué ramas había
-apartado** y las volvía a admitir sin revisión. **El mismo error que corregimos
-con los conflictos**, un nivel más arriba.
+Quarantine lived in memory: on restart, the node **forgot which branches it had set
+aside** and admitted them again without review. **The same mistake we fixed with
+conflicts**, one level up.
 
-Ahora es una **serie de hechos** (`cuarentena`), como todo lo demás:
+Now it is a **series of facts** (`cuarentena`), like everything else:
 
 ```
 accion=apartar; motivo=epoch 0 -> 9999: salto de 9999, cota 1...
 accion=liberar; motivo=revisado por operador
 ```
 
-Ventajas de que sea una serie y no una tabla aparte:
-- Se guarda en la PDB/LMDB **como todo lo demás**.
-- Queda **firmada y encadenada**: nadie borra una cuarentena sin que se note.
-- Hay **historia**: cuándo se apartó y cuándo se liberó.
+Advantages of it being a series and not a separate table:
 
-`reconstruir()` recorre los eventos y se queda con el último por rama: si una rama
-se apartó y luego se liberó, **no está en cuarentena**.
+- It is stored in the PDB/LMDB **like everything else**.
+- It remains **signed and chained**: nobody deletes a quarantine without it showing.
+- There is **history**: when it was set aside and when it was released.
 
-### Digest en uso
+`reconstruir()` walks the events and keeps the last per branch: if a branch was set
+aside and later released, **it is not in quarantine**.
 
-`digest_de_rama()` y `comparar_digest()` calculan el digest **en el nodo**, no solo
-en tests. Dos nodos intercambian 32 bytes y saben si han materializado lo mismo.
+### Digest in use
 
-## 2 · EL BUG DE PRODUCCIÓN
+`digest_de_rama()` and `comparar_digest()` compute the digest **in the node**, not only
+in tests. Two nodes exchange 32 bytes and know whether they materialised the same.
 
-Y este es el hallazgo del día.
+## 2 · THE PRODUCTION BUG
 
-### Síntoma
+And this is the finding of the day.
 
-El test decía: **5 eventos de cuarentena, solo 1 guardado.**
+### Symptom
 
-### Causa
+The test said: **5 quarantine events, only 1 stored.**
+
+### Cause
 
 ```rust
 let seq = hechos_store::contar_serie(host, nodo, SERIE_CUARENTENA);  // ← MAL
 ```
 
-`contar_serie` cuenta la rama **principal** (instancia `""`):
+`contar_serie` counts the **main** branch (instance `""`):
 
 ```rust
 .get(NS_HECHOS, &subs(nodo, serie, n, ""))   // ← instancia ""
 ```
 
-Pero los eventos se guardan en la instancia del nodo (`"hub"`). Así que
-`contar_serie` devolvía **0 siempre**, y **todos los eventos se escribían en
-`seq 0` y se sobrescribían entre sí**.
+But the events are stored in the node's instance (`"hub"`). So `contar_serie` returned
+**0 always**, and **all events were written at `seq 0` and overwrote each other**.
 
-**Cinco eventos de cuarentena, uno guardado. Los otros cuatro, perdidos en
-silencio.**
+**Five quarantine events, one stored. The other four, lost in silence.**
 
-### Alcance
+### Scope
 
-El mismo bug estaba en **`persistir_conflictos`**: los conflictos también se
-escribían en `seq 0`. **Si había tres conflictos, solo quedaba el último.**
+The same bug was in **`persistir_conflictos`**: the conflicts were also written at
+`seq 0`. **If there were three conflicts, only the last remained.**
 
-Es exactamente el tipo de fallo que el diseño quería evitar: *"jamás pérdida
-silenciosa"*.
+It is exactly the kind of failure the design wanted to avoid: *"never a silent
+loss"*.
 
-### Arreglo
+### Fix
 
-Nueva función `contar_serie_rama(host, nodo, serie, instancia)`, y las dos
-llamadas corregidas.
+New function `contar_serie_rama(host, nodo, serie, instancia)`, and both calls fixed.
 
 ```
 antes:  5 eventos -> 1 guardado
 ahora:  5 eventos -> 5 guardados y encadenados
 ```
 
-## 3 · La lección, que ya apareció dos veces
+## 3 · The lesson, which has already appeared twice
 
-**`contar_serie` y `leer_serie_de_rama` no miran lo mismo.**
+**`contar_serie` and `leer_serie_de_rama` do not look at the same thing.**
 
-- `contar_serie` → rama principal (instancia `""`)
-- `leer_serie_de_rama` → la instancia que le pidas
+- `contar_serie` → main branch (instance `""`)
+- `leer_serie_de_rama` → the instance you ask for
 
-Confundirlos **falla en silencio** con un valor plausible (0). No da error, no
-avisa: simplemente escribe encima de lo anterior.
+Confusing them **fails silently** with a plausible value (0). It raises no error,
+gives no warning: it simply writes over the previous one.
 
-Ya me pasó una vez en un test (y lo achacré a un bug de escritura). La segunda vez
-era **código de producción**.
+It already happened to me once in a test (and I blamed a write bug). The second time
+it was **production code**.
 
-Debería haber una sola función, o un nombre que no invite a confundirlos. Queda
-apuntado.
+There should be a single function, or a name that does not invite confusion. It is
+noted.
 
-## 4 · Tres tests mal planteados, corregidos
+## 4 · Three badly posed tests, corrected
 
-Al cerrar aparecieron tres tests que fallaban **por estar mal escritos**, no por
-el código:
+While closing, three tests appeared that failed **for being badly written**, not for
+the code:
 
-| Test | Qué creía | Realidad |
+| Test | What it thought | Reality |
 |---|---|---|
-| "orden distinto → mismo digest" | B recibía al revés y guardaría todo | La cadena **rechaza** un hecho sin su predecesor. Correcto. |
-| "20 hechos → 20 claves" | cada hecho es una clave | Los 20 eran de la misma clave: **1 clave**. Correcto. |
-| "serie de cuarentena" | — | El bug real del `contar_serie` |
+| "different order → same digest" | B received backwards and would store everything | The chain **rejects** a fact without its predecessor. Correct. |
+| "20 facts → 20 keys" | each fact is a key | The 20 were from the same key: **1 key**. Correct. |
+| "quarantine series" | — | The real `contar_serie` bug |
 
-**Los dos primeros eran expectativas equivocadas mías.** El tercero era un bug de
-verdad. Distinguirlos es lo que cuesta.
+**The first two were my wrong expectations.** The third was a real bug. Telling them
+apart is what costs.
 
-## 5 · Verificado
+## 5 · Verified
 
 ```
 [OK] tras 'reiniciar', la rama sigue apartada
@@ -122,27 +122,27 @@ verdad. Distinguirlos es lo que cuesta.
 [OK] y derivar no depende del orden del vector
 ```
 
-**290 tests en `lumen-nodo`, todos verdes.**
+**290 tests in `lumen-nodo`, all green.**
 
-## 6 · Estado final del diseño de reconvergencia
+## 6 · Final state of the reconvergence design
 
-| Pieza | Construida | Cableada |
+| Piece | Built | Wired |
 |---|:---:|:---:|
-| Tipado de hechos | ✅ | ✅ |
-| Digest recalculable | ✅ | ✅ |
-| Hecho de conflicto | ✅ | ✅ |
-| Cota de epoch | ✅ | ✅ |
-| Cuarentena persistida | ✅ | ✅ |
+| Typed facts | ✅ | ✅ |
+| Recalculable digest | ✅ | ✅ |
+| Conflict fact | ✅ | ✅ |
+| Epoch quota | ✅ | ✅ |
+| Quarantine persisted | ✅ | ✅ |
 
-**Las cinco piezas del diseño están construidas y en uso.**
+**The five pieces of the design are built and in use.**
 
-## 7 · Lo que sigue sin estar
+## 7 · What is still not there
 
-- **`sim_flota` no usa `recibir_hechos_con_cota`.** La flota de simulación sigue
-  sin cota ni conflictos persistidos.
-- **El escrow no existe.** Nada impide que dos ramas reserven el mismo recurso: se
-  detecta y se registra, pero no se previene.
-- **La reconvergencia completa no está.** Las piezas permiten **detectar** y
-  **registrar**; la fusión automática de dos ramas no se ha escrito.
-- **Soak de 40 drones.** Smith avisó que las particiones simétricas son las
-  fáciles y que solo semanas de prueba real dicen algo.
+- **`sim_flota` does not use `recibir_hechos_con_cota`.** The simulation fleet still has
+  no quota or persisted conflicts.
+- **Escrow does not exist.** Nothing prevents two branches reserving the same resource:
+  it is detected and recorded, but not prevented.
+- **Full reconvergence is not there.** The pieces allow **detecting** and **recording**;
+  the automatic merge of two branches has not been written.
+- **Soak of 40 drones.** Smith warned that symmetric partitions are the easy ones and
+  that only weeks of real testing say anything.
