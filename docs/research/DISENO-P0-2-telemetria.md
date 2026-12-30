@@ -1,44 +1,47 @@
-# P0-2 — Telemetría por tool: diseño y plan
+# P0-2 — Per-tool telemetry: design and plan
 
-**Fecha:** 2026-10-19 · **Repo:** `lumen-protocol` @ `a29a964c`
-**Estado:** diseño (19-oct). **Implementado y probado después** — ver `P0-2-RESULTADO.md` (14/14 checks). _(Actualizado 17-dic-2026: esta línea decía «Sin código todavía».)_
-**Origen:** revisión de la cadena (`REVISION-cadena-decisiones.md`) — Astrid: *"sin telemetría, la poda es un
-acto de fe"*.
+**Date:** 2026-10-19 · **Repo:** `lumen-protocol` @ `a29a964c`
+**Status:** design (19-oct). **Implemented and tested afterwards** — see `P0-2-RESULTADO.md` (14/14 checks). _(Updated 2026-12-17: this line said «No code yet».)_
+**Origin:** review of the chain (`REVISION-cadena-decisiones.md`) — Astrid: *"without telemetry, pruning is an
+act of faith"*.
 
----
-
-## El requisito, en una línea
-
-> Saber **qué tool se usa, cuántas veces, cuánto tarda y cuántas veces falla** — y que sobreviva a un reinicio.
-
-## El criterio de aceptación (fijado antes de codificar)
-
-Del `05` original, que sigue valiendo:
-
-> *"Contador `{tool: {calls, errors, p50_ms}`, persistido junto al estado, expuesto en `server_stats`.
-> Tras 10 llamadas, `server_stats` muestra el desglose; **sobrevive a un reinicio**."*
+[Español](DISENO-P0-2-telemetria_ES.md)
 
 ---
 
-## Estado actual (medido, no supuesto)
+## The requirement, in one line
 
-| Server | Qué tiene hoy | Persiste | Sirve para podar |
+> To know **which tool is used, how many times, how long it takes and how many times it fails** — and that it
+> survives a restart.
+
+## The acceptance criterion (fixed before coding)
+
+From the original `05`, which still holds:
+
+> *"Counter `{tool: {calls, errors, p50_ms}`, persisted next to the state, exposed in `server_stats`.
+> After 10 calls, `server_stats` shows the breakdown; **it survives a restart**."*
+
+---
+
+## Current state (measured, not assumed)
+
+| Server | What it has today | Persists | Useful for pruning |
 |---|---|---|---|
-| **thinking** | `_global_tool_calls` (un solo contador), `_tool_recent` (últimas 12, **en RAM**) | ❌ solo el global | ❌ |
-| **filesystem** | `_tool_usage: {tool: count}` + `server_stats` | ❌ RAM, se pierde al reiniciar | ⚠️ parcial |
-| **pdb** | nada | — | ❌ |
-| **web** | nada | — | ❌ |
+| **thinking** | `_global_tool_calls` (a single counter), `_tool_recent` (last 12, **in RAM**) | ❌ only the global one | ❌ |
+| **filesystem** | `_tool_usage: {tool: count}` + `server_stats` | ❌ RAM, lost on restart | ⚠️ partial |
+| **pdb** | nothing | — | ❌ |
+| **web** | nothing | — | ❌ |
 
-**Conclusión:** hoy **no hay forma de saber** si `pattern_record` se ha usado alguna vez en producción. La
-poda de mañana sería a ciegas — exactamente lo que Astrid señaló.
+**Conclusion:** today **there is no way of knowing** whether `pattern_record` has ever been used in
+production. Tomorrow's pruning would be blind — exactly what Astrid pointed out.
 
 ---
 
-## Dónde se instrumenta
+## Where it is instrumented
 
-### El punto único en `thinking/server.py`
+### The single point in `thinking/server.py`
 
-Existe **un solo** sitio donde se ejecuta cualquier tool (línea ~4263, método `tools/call`):
+There is **a single** place where any tool is executed (line ~4263, `tools/call` method):
 
 ```python
 handler = HANDLERS.get(tool_name)
@@ -50,9 +53,9 @@ if handler:
         send({"error": ...})
 ```
 
-**Es el sitio correcto:** cubre todas las tools sin tocar 89 handlers.
+**It is the right place:** it covers all the tools without touching 89 handlers.
 
-### La estructura
+### The structure
 
 ```python
 _tool_stats: dict[str, dict] = {}
@@ -61,10 +64,10 @@ _tool_stats: dict[str, dict] = {}
 # }
 ```
 
-**p50** se calcula sobre la lista de tiempos. Para no crecer sin límite: **ventana deslizante de 200 muestras**
-por tool (deque). Con 200 muestras el p50 ya es estable y la memoria queda acotada.
+**p50** is computed over the list of times. To avoid growing without limit: **sliding window of 200 samples**
+per tool (deque). With 200 samples the p50 is already stable and the memory is bounded.
 
-### El instrumento
+### The instrument
 
 ```python
 def _record_tool(tool: str, ms: float, ok: bool) -> None:
@@ -75,7 +78,7 @@ def _record_tool(tool: str, ms: float, ok: bool) -> None:
     st["times_ms"].append(ms)
 ```
 
-Envolviendo el handler existente:
+Wrapping the existing handler:
 
 ```python
 t0 = time.perf_counter()
@@ -87,38 +90,38 @@ except Exception:
     raise
 ```
 
-**3 líneas de instrumentación por server.** Nada más.
+**3 lines of instrumentation per server.** Nothing else.
 
 ---
 
-## La persistencia (aquí está el trabajo real)
+## Persistence (here is the real work)
 
-### No usar `_auto_save()` para esto
+### Do not use `_auto_save()` for this
 
-`_auto_save()` serializa **el estado entero** (18 KB) y ya cuesta **34 ms** en el PC y **127 ms** en el Asus
-(D4 del estudio). Meter la telemetría ahí **empeora el defecto que estamos midiendo**.
+`_auto_save()` serialises **the whole state** (18 KB) and already costs **34 ms on the PC** and **127 ms on the
+Asus** (D4 of the study). Putting telemetry in there **worsens the defect we are measuring**.
 
-### Diseño: fichero propio, volcado perezoso
+### Design: its own file, lazy dump
 
 ```
 LUMEN_STATE_DIR/tool_stats.json      (default %LOCALAPPDATA%/lumen/thinking)
 ```
 
-| Regla | Por qué |
+| Rule | Why |
 |---|---|
-| Volcar **cada 50 llamadas o 60 s**, lo que llegue antes | Con 1 volcado cada 50 llamadas, el coste amortizado es despreciable |
-| Volcar **también al cerrar** (SIGTERM/atexit) | No perder la sesión |
-| Escritura **atómica** (`tmp` único por `pid+uuid` + rename) | Es el bug P1-5: dos procesos compitiendo por el mismo `.tmp` → EACCES silencioso |
-| Fuera del árbol del repo | P1-5: hoy hay 35 ficheros `.thinking*` contaminando `git status` |
+| Dump **every 50 calls or 60 s**, whichever comes first | With 1 dump every 50 calls, the amortised cost is negligible |
+| Dump **also on close** (SIGTERM/atexit) | So as not to lose the session |
+| **Atomic** write (`tmp` unique per `pid+uuid` + rename) | It is bug P1-5: two processes competing for the same `.tmp` → silent EACCES |
+| Outside the repo tree | P1-5: today there are 35 `.thinking*` files polluting `git status` |
 
-**Esto resuelve P1-5 de paso**, al menos para el fichero nuevo. No arregla los `.thinking_state.*` existentes
-(eso es su propia entrada), pero **no añade uno más al problema**.
+**This solves P1-5 along the way**, at least for the new file. It does not fix the existing
+`.thinking_state.*` (that is its own entry), but **it does not add one more to the problem**.
 
 ---
 
-## La exposición
+## Exposure
 
-`server_stats` hoy devuelve métricas del server. Se le añade:
+`server_stats` today returns server metrics. This is added to it:
 
 ```json
 {
@@ -131,53 +134,53 @@ LUMEN_STATE_DIR/tool_stats.json      (default %LOCALAPPDATA%/lumen/thinking)
 }
 ```
 
-**`p50_ms: null` para tools nunca llamadas** — la distinción importa: *"nunca usada"* ≠ *"usada y rápida"*.
+**`p50_ms: null` for tools never called** — the distinction matters: *"never used"* ≠ *"used and fast"*.
 
 ---
 
-## Cobertura por server (alcance realista)
+## Coverage per server (realistic scope)
 
-| Server | Fase | Esfuerzo | Por qué |
+| Server | Phase | Effort | Why |
 |---|---|---|---|
-| **thinking** | **1 (ahora)** | bajo — 1 punto de instrumentación + 1 fichero | 82 tools, el 74 % del catálogo. Es donde está la decisión |
-| **filesystem** | 2 | bajo — ya tiene `_tool_usage`, solo falta persistir y añadir ms | 13 tools |
-| **pdb** | 2 | bajo — mismo patrón | 20 tools, pero el server ya tiene perfil |
-| **web** | 3 | trivial | 2 tools; no hay decisión que tomar |
+| **thinking** | **1 (now)** | low — 1 instrumentation point + 1 file | 82 tools, 74 % of the catalogue. That is where the decision is |
+| **filesystem** | 2 | low — it already has `_tool_usage`, only persisting and adding ms is missing | 13 tools |
+| **pdb** | 2 | low — same pattern | 20 tools, but the server already has a profile |
+| **web** | 3 | trivial | 2 tools; there is no decision to take |
 
-**Fase 1 sola responde la pregunta que bloquea P0-1:** ¿cuáles de las 82 tools de thinking se usan?
-Las demás fases no bloquean nada.
+**Phase 1 alone answers the question that blocks P0-1:** which of the 82 thinking tools are used?
+The other phases block nothing.
 
 ---
 
-## Plan de ejecución
+## Execution plan
 
-| # | paso | verificación |
+| # | step | verification |
 |---|---|---|
-| 1 | `_tool_stats` + `_record_tool` + instrumentar el dispatch | 10 llamadas → `server_stats` muestra desglose |
-| 2 | Persistencia en `LUMEN_STATE_DIR` (atómica, fuera del repo) | reiniciar → los contadores siguen |
-| 3 | Volcado por umbral (50 llamadas / 60 s) + `atexit` | `work_start` no se degrada (medir antes/después) |
-| 4 | `server_stats` expone `tool_stats` | formato de arriba |
-| 5 | Test: `test_tool_telemetry.py` | 0 llamadas ≠ p50 null; reinicio conserva |
+| 1 | `_tool_stats` + `_record_tool` + instrument the dispatch | 10 calls → `server_stats` shows the breakdown |
+| 2 | Persistence in `LUMEN_STATE_DIR` (atomic, outside the repo) | restart → the counters remain |
+| 3 | Dump by threshold (50 calls / 60 s) + `atexit` | `work_start` does not degrade (measure before/after) |
+| 4 | `server_stats` exposes `tool_stats` | format above |
+| 5 | Test: `test_tool_telemetry.py` | 0 calls ≠ p50 null; restart preserves it |
 
-**Criterio de cierre:** tras una sesión de trabajo real, `server_stats` responde *"¿se ha usado
-`pattern_record`?"* con un número, no con una intuición.
-
----
-
-## Lo que NO hace esta entrada
-
-- **No** decide qué podar. Solo mide. La poda es P0-1, y va **después**.
-- **No** reconcilia las 5 cifras de agentes. Eso es otra entrada (y otra ontología).
-- **No** arregla los 35 ficheros `.thinking*` existentes. Solo no añade uno más.
-- **No** toca `_auto_save()` ni el presupuesto de 100 (P0-4 y D3).
+**Closure criterion:** after a real work session, `server_stats` answers *"has `pattern_record` been used?"* with
+a number, not with an intuition.
 
 ---
 
-## Riesgo principal y mitigación
+## What this entry does NOT do
 
-**Riesgo:** que la instrumentación degrade `work_start` (que ya está a 34 ms / 127 ms) y acabemos midiendo
-un sistema más lento por medirlo.
+- **Does not** decide what to prune. It only measures. Pruning is P0-1, and comes **after**.
+- **Does not** reconcile the 5 agent figures. That is another entry (and another ontology).
+- **Does not** fix the 35 existing `.thinking*` files. It only does not add one more.
+- **Does not** touch `_auto_save()` nor the 100 budget (P0-4 and D3).
 
-**Mitigación:** el volcado **no** va en el camino de la llamada. `_record_tool` solo toca un `dict` en memoria
-(~µs). El volcado a disco ocurre cada 50 llamadas, fuera del handler. **Medir antes y después con
-`bench_handlers.py` y publicar el delta** — si `work_start` sube, el diseño está mal.
+---
+
+## Main risk and mitigation
+
+**Risk:** that the instrumentation degrades `work_start` (which is already at 34 ms / 127 ms) and we end up
+measuring a slower system for measuring it.
+
+**Mitigation:** the dump **does not** go on the call path. `_record_tool` only touches a `dict` in memory
+(~µs). The dump to disk happens every 50 calls, outside the handler. **Measure before and after with
+`bench_handlers.py` and publish the delta** — if `work_start` goes up, the design is wrong.
