@@ -96,6 +96,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [ADR-001-lumen-tasks-proyeccion.md](adr/ADR-001-lumen-tasks-proyeccion.md) | [ADR-001-lumen-tasks-proyeccion_ES.md](adr/ADR-001-lumen-tasks-proyeccion_ES.md) | ✅ Pair |
 | [ADR-002-perfil-de-nodo.md](adr/ADR-002-perfil-de-nodo.md) | [ADR-002-perfil-de-nodo_ES.md](adr/ADR-002-perfil-de-nodo_ES.md) | ✅ Pair |
 | [ADR-003-identidad-de-flota.md](adr/ADR-003-identidad-de-flota.md) | [ADR-003-identidad-de-flota_ES.md](adr/ADR-003-identidad-de-flota_ES.md) | ✅ Pair |
+| [ADR-004-descubrimiento.md](adr/ADR-004-descubrimiento.md) | [ADR-004-descubrimiento_ES.md](adr/ADR-004-descubrimiento_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix
