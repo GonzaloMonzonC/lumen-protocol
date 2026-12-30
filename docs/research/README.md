@@ -22,7 +22,8 @@
 | [enterprise-stress-testing-2026-06-20.md](enterprise-stress-testing-2026-06-20.md) | Enterprise Stress Testing — LUMEN MCP Servers | EN |
 | [ESTADO-REAL-POR-AFIRMACION_ES.md](ESTADO-REAL-POR-AFIRMACION_ES.md) | Estado real por afirmación — LUMEN | ES |
 | [ESTADO-REAL-POR-AFIRMACION.md](ESTADO-REAL-POR-AFIRMACION.md) | Real status by claim — LUMEN | EN |
-| [ESTUDIO-kanban-compartido-nodos.md](ESTUDIO-kanban-compartido-nodos.md) | Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad) | ES |
+| [ESTUDIO-kanban-compartido-nodos.md](ESTUDIO-kanban-compartido-nodos.md) | Study — Shared kanban between LUMEN nodes and Hermes (single point of truth) | EN |
+| [ESTUDIO-kanban-compartido-nodos_ES.md](ESTUDIO-kanban-compartido-nodos_ES.md) | Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad) | ES |
 | [ESTUDIO-lumen-puente-saas-nodos.md](ESTUDIO-lumen-puente-saas-nodos.md) | Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos | ES |
 | [IDEA-EXTENSIONES-C.md](IDEA-EXTENSIONES-C.md) | Native C/C++ extensions in the MVM — design (2026-12-28) | EN |
 | [IDEA-EXTENSIONES-C_ES.md](IDEA-EXTENSIONES-C_ES.md) | Extensiones nativas C/C++ en el MVM — diseño (28-dic-2026) | ES |

@@ -1,47 +1,50 @@
-# Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad)
+# Study — Shared kanban between LUMEN nodes and Hermes (single point of truth)
 
-**Fecha:** 2026-10-19 · **Estado:** estudio previo, sin código
-**Idea de Gonzalo:** *"conectar sesiones LUMEN con el kanban/tareas/proyectos de cadences.app para que hubiera
-un punto final compartido entre nodos LUMEN y nodos Hermes vía MCP"*
+**Date:** 2026-10-19 · **Status:** prior study, no code
+**Gonzalo's idea:** *"connect LUMEN sessions with the kanban/tasks/projects of cadences.app so that there would
+be a final shared point between LUMEN nodes and Hermes nodes via MCP"*
+
+[Español](ESTUDIO-kanban-compartido-nodos_ES.md)
 
 ---
 
-## El hallazgo que ordena el problema: **ya hay TRES kanbans**
+## The finding that orders the problem: **there are already THREE kanbans**
 
-Antes de diseñar nada, el inventario real:
+Before designing anything, the real inventory:
 
-| # | Kanban | Dónde vive | Quién lo escribe | Filas hoy |
+| # | Kanban | Where it lives | Who writes it | Rows today |
 |---|---|---|---|---|
-| **A** | **PDB `^KANBAN`** | `~/pdb-data/lumen-pdb.db` (SQLite local) | MCP thinking (`task_*`), Poli, agentes M | **4.330** |
-| **B** | **`tasks` (D1 ProjectOS)** | Cloudflare D1 `projectos-db` | cadences.app (UI), API | ? (producción) |
-| **C** | **`synapse_tasks` (D1)** | mismo D1, `0097_synapse_studio.sql` | Synapse Studio | ? |
+| **A** | **PDB `^KANBAN`** | `~/pdb-data/lumen-pdb.db` (local SQLite) | MCP thinking (`task_*`), Poli, M agents | **4,330** |
+| **B** | **`tasks` (D1 ProjectOS)** | Cloudflare D1 `projectos-db` | cadences.app (UI), API | ? (production) |
+| **C** | **`synapse_tasks` (D1)** | same D1, `0097_synapse_studio.sql` | Synapse Studio | ? |
 
-**Y no se hablan entre sí.** El de Hermes/Poli es A; el de la web es B. Son **dos verdades distintas del mismo
-concepto**, cada una con su esquema.
+**And they do not talk to each other.** Hermes/Poli's is A; the web's is B. They are **two
+different truths of the same concept**, each with its own schema.
 
-### Por qué esto importa más que el transporte
+### Why this matters more than the transport
 
-La pregunta natural sería *"¿cómo conecto A con B por MCP?"*. Pero el problema real es anterior:
+The natural question would be *"how do I connect A with B over MCP?"*. But the real problem
+is earlier:
 
-> **`^KANBAN` y `tasks` no comparten ni identificadores ni semántica de estado.**
+> **`^KANBAN` and `tasks` share neither identifiers nor state semantics.**
 
 | | `^KANBAN` (PDB) | `tasks` (D1) |
 |---|---|---|
-| ID | `task_257` (secuencial, regenerable) | `id TEXT PRIMARY KEY` (uuid) |
-| Estado | columnas kanban: `backlog/in progress/review/done` | `pending/in_progress/completed/cancelled/blocked` |
-| Proyecto | `niche_id` (14 nichos, algunos "Test") | `projectId` + `customerId` |
-| Prioridad | `critical/high/medium/low` | `0/1/2/3` numérico |
-| Jerarquía | plana + nichos | tareas + sub-tareas (`checklist` JSON) |
+| ID | `task_257` (sequential, regenerable) | `id TEXT PRIMARY KEY` (uuid) |
+| State | kanban columns: `backlog/in progress/review/done` | `pending/in_progress/completed/cancelled/blocked` |
+| Project | `niche_id` (14 niches, some "Test") | `projectId` + `customerId` |
+| Priority | `critical/high/medium/low` | `0/1/2/3` numeric |
+| Hierarchy | flat + niches | tasks + sub-tasks (`checklist` JSON) |
 
-**Mapear esto a posteriori es imposible sin pérdida.** Si se sincronizan sin un identificador común, cada
-sync crea duplicados — y ya hemos visto lo que pasa con eso (`task_230` infló el kanban de 709 a 232 por
-escrituras fallidas).
+**Mapping this afterwards is impossible without loss.** If they are synchronised without a
+common identifier, each sync creates duplicates — and we have already seen what happens
+with that (`task_230` inflated the kanban from 709 to 232 because of failed writes).
 
 ---
 
-## Las tres arquitecturas posibles
+## The three possible architectures
 
-### Opción A — Hub-and-spoke: **cadences.app como verdad única** (recomendada)
+### Option A — Hub-and-spoke: **cadences.app as single truth** (recommended)
 
 ```
    Hermes (PC)  ──┐
@@ -51,33 +54,34 @@ escrituras fallidas).
    Agentes M     ─┘                    └──►  UI web
 ```
 
-**Cómo:** un **servidor MCP** (`lumen-kanban-mcp`) que expone las operaciones del kanban y habla con la API de
-cadences.app. Todos los nodos usan *ese* MCP. La PDB local deja de tener `^KANBAN` propio: pasa a ser **caché
-de lectura** o desaparece.
+**How:** an **MCP server** (`lumen-kanban-mcp`) that exposes the kanban operations and
+talks to the cadences.app API. All nodes use *that* MCP. The local PDB stops having its
+own `^KANBAN`: it becomes a **read cache** or disappears.
 
-| ✅ A favor | ❌ En contra |
+| ✅ In favour | ❌ Against |
 |---|---|
-| **Un solo punto de verdad** — es literalmente lo que pides | Requiere red; offline no funciona |
-| La UI web es un cliente más, no un caso especial | Latencia (~100-300 ms por op) |
-| Sin conflictos: D1 serializa | Hay que migrar los 4.330 registros de `^KANBAN` |
-| Los agentes M lo usan por `mcp:call` (ya existe) | cadences.app pasa a ser dependencia crítica |
+| **A single point of truth** — it is literally what you ask for | Requires network; offline does not work |
+| The web UI is one more client, not a special case | Latency (~100-300 ms per op) |
+| No conflicts: D1 serialises | The 4,330 `^KANBAN` records have to be migrated |
+| M agents use it via `mcp:call` (already exists) | cadences.app becomes a critical dependency |
 
-### Opción B — PDB como verdad única, la web como cliente
+### Option B — PDB as single truth, the web as client
 
 ```
    cadences.app UI ──► pdb-edge ──► D1 edge ──► DDP ──► PDB local
    Hermes/Poli ──────► PDB local (directo, 0,14 ms)
 ```
 
-**Cómo:** ya existe DDP (`^COLAB`, pdb-edge). El kanban vive en PDB y la web lee vía edge.
+**How:** DDP already exists (`^COLAB`, pdb-edge). The kanban lives in PDB and the web reads
+via edge.
 
-| ✅ A favor | ❌ En contra |
+| ✅ In favour | ❌ Against |
 |---|---|
-| Los agentes leen a **0,14 ms** (local) | La web depende de que un nodo esté online |
-| Funciona offline en el nodo | DDP es unidireccional en la práctica (`^COLAB` lo dice) |
-| Coherente con "PDB first" | Conflictos si dos nodos editan sin conexión |
+| Agents read at **0.14 ms** (local) | The web depends on a node being online |
+| Works offline on the node | DDP is unidirectional in practice (`^COLAB` says so) |
+| Coherent with "PDB first" | Conflicts if two nodes edit without connection |
 
-### Opción C — Federación con LWW y IDs canónicos
+### Option C — Federation with LWW and canonical IDs
 
 ```
    Hermes PC ──┐
@@ -85,22 +89,23 @@ de lectura** o desaparece.
    Hermes Asus─┘
 ```
 
-**Cómo:** cada nodo mantiene su kanban; DDP sincroniza con *last-write-wins* y un ID global (`uuid` + `node_id`).
+**How:** each node keeps its kanban; DDP synchronises with *last-write-wins* and a global ID
+(`uuid` + `node_id`).
 
-| ✅ A favor | ❌ En contra |
+| ✅ In favour | ❌ Against |
 |---|---|
-| Robusto sin red; escala a N nodos | **El más caro** y el más difícil de depurar |
-| No hay punto único de fallo | LWW pierde ediciones concurrentes silenciosamente |
-| | Ya está el bug DDP de "pierde datos en silencio" (`task_221`) |
+| Robust without network; scales to N nodes | **The most expensive** and the hardest to debug |
+| There is no single point of failure | LWW loses concurrent edits silently |
+| | The DDP bug of "loses data silently" is already there (`task_221`) |
 
 ---
 
-## Recomendación: **A, pero por fases**
+## Recommendation: **A, but in phases**
 
-### Fase 0 — El identificador común (sin esto, nada funciona)
+### Phase 0 — The common identifier (without this, nothing works)
 
-**Añadir `uid` (UUID v4) a `^KANBAN` y a `tasks`.** Un `uid` no cambia con el sync, no se regenera y no depende
-del nodo.
+**Add `uid` (UUID v4) to `^KANBAN` and to `tasks`.** A `uid` does not change with sync, is
+not regenerated and does not depend on the node.
 
 ```python
 # en la creación, ambos lados
@@ -108,75 +113,81 @@ task["uid"] = str(uuid.uuid4())   # inmutable, viaja en el sync
 task["id"]  = "task_257"          # local, no viaja
 ```
 
-Emparejamiento: `^UID_MAP(uid) -> {node, local_id}`. Es la pieza que evita los duplicados.
+Pairing: `^UID_MAP(uid) -> {node, local_id}`. It is the piece that avoids duplicates.
 
-**Coste:** bajo. **Sin esto, A, B y C fallan todas.**
+**Cost:** low. **Without this, A, B and C all fail.**
 
-### Fase 1 — MCP de kanban (el conector que pides)
+### Phase 1 — Kanban MCP (the connector you ask for)
 
-Un servidor MCP nuevo, `lumen-kanban`, con las **7 tools de `task_*`** que ya existen, pero **respaldado por
-cadences.app**:
+A new MCP server, `lumen-kanban`, with the **7 `task_*` tools** that already exist, but
+**backed by cadences.app**:
 
-| Tool | Implementación |
+| Tool | Implementation |
 |---|---|
 | `task_list` | `GET /api/kanban/tasks` |
-| `task_create` | `POST /api/kanban/tasks` (con `uid`) |
-| `task_move` | `PATCH /api/kanban/tasks/:uid` (cambio de columna) |
+| `task_create` | `POST /api/kanban/tasks` (with `uid`) |
+| `task_move` | `PATCH /api/kanban/tasks/:uid` (column change) |
 | `task_search` | `GET /api/kanban/tasks?q=` |
 | `task_delete` | `DELETE /api/kanban/tasks/:uid` |
-| `task_link` / `task_link_url` | igual, por `uid` |
+| `task_link` / `task_link_url` | same, by `uid` |
 
-**Y aquí está la conexión con lo que ya hicimos:** la MVM ya tiene `mcp:call` y `^TOOLS` acepta
-`kind = "mcp:server/tool"`. **Un agente M podría usar el kanban compartido sin escribir una línea de Rust.**
-Solo registraría `^SYS("MCP","kanban",url,"http")` y pondría las entradas en `^TOOLS`.
+**And here is the connection with what we already did:** the MVM already has `mcp:call` and
+`^TOOLS` accepts `kind = "mcp:server/tool"`. **An M agent could use the shared kanban
+without writing a line of Rust.** It would only register `^SYS("MCP","kanban",url,"http")`
+and put the entries in `^TOOLS`.
 
-### Fase 2 — Migración de los 4.330 registros
+### Phase 2 — Migration of the 4,330 records
 
-Con `uid` asignado, volcar `^KANBAN` → D1. **Una vez**, con dry-run y verificación de conteo.
+With `uid` assigned, dump `^KANBAN` → D1. **Once**, with dry-run and count verification.
 
-### Fase 3 — La PDB local como caché
+### Phase 3 — The local PDB as cache
 
-`^KANBAN` deja de ser la verdad. Se llena desde la API (con TTL corto) para lecturas rápidas. Si el nodo está
-offline: **lee la caché, no escribe** (modo degradado explícito, no silencioso).
+`^KANBAN` stops being the truth. It is filled from the API (with short TTL) for fast reads.
+If the node is offline: **reads the cache, does not write** (explicit degraded mode, not
+silent).
 
 ---
 
-## Lo que hay que decidir antes de empezar
+## What has to be decided before starting
 
-| Decisión | Opciones | Mi recomendación |
+| Decision | Options | My recommendation |
 |---|---|---|
-| **¿Dónde está la verdad?** | A (cadences.app) / B (PDB) / C (federado) | **A** — es lo que pediste y evita conflictos |
-| **¿Migrar los 4.330 registros?** | Volcado único con `uid` | **Sí, Fase 2** |
-| **¿Los 14 nichos → qué?** | `projectId` en D1 | Necesita mapeo; **9 nichos son "Test"** que conviene borrar antes |
-| **¿Offline?** | Caché solo-lectura / sin soporte | **Caché solo-lectura** (degradación explícita) |
-| **¿Autenticación?** | API key + HMAC (como el resto) | **HMAC** (`X-DDP-HMAC`), ya probado |
+| **Where is the truth?** | A (cadences.app) / B (PDB) / C (federated) | **A** — it is what you asked for and avoids conflicts |
+| **Migrate the 4,330 records?** | single dump with `uid` | **Yes, Phase 2** |
+| **The 14 niches → what?** | `projectId` in D1 | Needs mapping; **9 niches are "Test"** worth deleting first |
+| **Offline?** | read-only cache / no support | **Read-only cache** (explicit degradation) |
+| **Authentication?** | API key + HMAC (like the rest) | **HMAC** (`X-DDP-HMAC`), already tested |
 
 ---
 
-## Riesgos
+## Risks
 
-| Riesgo | Mitigación |
+| Risk | Mitigation |
 |---|---|
-| **Migrar 4.330 filas con duplicados** | Fase 0 (`uid`) **antes** de cualquier volcado; dry-run y verificación de conteo |
-| **Latencia en cada op** (~100-300 ms) | Caché local de lectura; escrituras asíncronas en el agente |
-| **cadences.app cae → agentes sin kanban** | Caché solo-lectura; degradación explícita |
-| **Dos escrituras simultáneas del mismo `uid`** | D1 serializa; con `uid` es un `PATCH`, no un insert |
-| **Se pierde el trabajo local offline** | Modo solo-lectura: **no se escribe**, se avisa |
+| **Migrating 4,330 rows with duplicates** | Phase 0 (`uid`) **before** any dump; dry-run and count verification |
+| **Latency on each op** (~100-300 ms) | Local read cache; asynchronous writes in the agent |
+| **cadences.app down → agents without kanban** | Read-only cache; explicit degradation |
+| **Two simultaneous writes of the same `uid`** | D1 serialises; with `uid` it is a `PATCH`, not an insert |
+| **Local offline work is lost** | Read-only mode: **does not write**, warns |
 
 ---
 
-## Lo que NO propongo
+## What I do NOT propose
 
-- **No** federar (C) ahora: el bug de DDP que pierde datos (`task_221`) sigue abierto. Sincronizar dos kanban
-  sobre un transporte que pierde datos en silencio es garantizar corrupción.
-- **No** sincronizar `^KANBAN` ↔ `tasks` directamente: sin `uid` común, es una fábrica de duplicados.
-- **No** empezar por el MCP: sin `uid` y sin decidir la verdad, el MCP solo hace más rápido lo incorrecto.
+- **Not** federating (C) now: the DDP bug that loses data (`task_221`) is still open.
+  Synchronising two kanbans over a transport that loses data silently is guaranteeing
+  corruption.
+- **Not** synchronising `^KANBAN` ↔ `tasks` directly: without a common `uid`, it is a
+  duplicate factory.
+- **Not** starting with the MCP: without `uid` and without deciding the truth, the MCP only
+  makes the incorrect faster.
 
 ---
 
-## Primer paso concreto (y barato)
+## First concrete step (and cheap)
 
-**Fase 0: añadir `uid` a `^KANBAN`.** Es un paso, no toca la web, no toca el transporte y **desbloquea las tres
-arquitecturas**. Se puede hacer hoy y verificar con un test de idempotencia.
+**Phase 0: adding `uid` to `^KANBAN`.** It is one step, it does not touch the web, it does
+not touch the transport and **it unlocks the three architectures**. It can be done today
+and verified with an idempotence test.
 
-Todo lo demás depende de eso.
+Everything else depends on that.
