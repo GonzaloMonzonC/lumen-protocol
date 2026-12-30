@@ -1,169 +1,163 @@
-# ADR-010 — El RAG de la demo de voz: enumerar, medir y no degradar
+# ADR-010 — The voice demo's RAG: enumerate, measure and do not degrade
 
-**Estado:** propuesto · 19-dic-2026 · se ejecuta **una pieza a la vez**, cada una con
-su banco y su medida antes de entrar
-**Contexto previo:** ADR-006 (foro), ADR-007 (cifrado), demo de voz `lumen-wasm`
+**Status:** proposed · 2026-12-19 · **one piece at a time**, each with its bench and its measurement before
+entering
+**Prior context:** ADR-006 (forum), ADR-007 (encryption), voice demo `lumen-wasm`
 
-## El problema
+[Español](ADR-010-rag-demo-evaluacion_ES.md)
 
-La demo de voz (`lumen-wasm/demo/voz`) ya responde con RAG y cita fuentes, y desde
-el 17-19-dic tiene palancas medidas: cabecera por trozo, re-rank por estado
-(`vigente 1.10 · aceptada 1.05 · propuesta 0.85`), expansión acotada, subconsultas
-por partes, rama LISTA e índice por carpeta. Pero la sesión del 19-dic dejó a la
-vista **seis techos** que no se arreglan con otra vuelta de tuerca en `voz.m`:
+## The problem
 
-1. **El motor no sabe enumerar ni filtrar.** `rag:query` devuelve **como máximo 20
-   líneas** aunque se pida k=32 o k=60: de los 9 documentos ADR sólo entraron 7 en
-   el top-20 (ADR-002 y ADR-008 quedaron fuera). Y el **filtro** medido por el 2º
-   argumento (`"adr/"`) devolvió **0 líneas**, cuando el contrato de `serve.rs`
-   (comentario `filtro_de_scope`, líneas 1229-1255) dice que es una lista de
-   **prefijos de id** en dialecto `a|b`. Una de las dos cosas está mal y no está
-   probada.
-2. **Los README/INDEX de sección no están en el corpus** (se excluyen a propósito:
-   son menús que ganaban BM25 y arruinaban respuestas). El listado de una familia
-   se resolvió con un parche bueno — un trozo sintético `<carpeta>/_indice#0` con
-   una línea por documento (6 carpetas, 760 trozos / 123 docs) — pero un índice
-   debe ser **dato**, no sustituto de que el motor sepa listar.
-3. **El corpus es TF-IDF.** Existe el diseño de búsqueda vectorial
-   (`rag-embeddings`, `rag-mvm-nativa`) y embeddings locales medidos; no está
-   integrado en la demo ni comparado contra el banco.
-4. **No hay evaluación continua.** Cada palanca se mide a mano; en la ronda de
-   agentes del 17-dic apareció una regresión real (#24 smith, la expansión plena) y
-   se detectó por casualidad. Sin banco fijo con métricas y controles, todo lo
-   demás se degrada en silencio.
-5. **Voz: la continuación no se dispara en flujo.** Medido 19-dic en prod: la
-   respuesta a «hablame de los doc ADR, haz una lista…» se corta a mitad de frase
-   («El ADR-004 (7-dic-2026, vigente) es «» con `1 llamada(s)` y sin chip
-   `continuada ×N`), pese a que `cadena.js` ya la encadena en `responder` y en
-   flujo y ya pide ≥800 tokens (con 500 la frontera daba 502). Sonda directa al
-   worker: `max_tokens:1400` + texto largo → `finish_reason:"length"` a **≈992
-   tokens**: el proveedor capa en torno a **1024**. Y el chip `/600` es la **cuota
-   diaria de llamadas** (KV `CUOTA`, `ip:<ip>:<día>`), no tokens.
-6. **La cadena es a mano**: corpus → bancos → `site_gen` → deploy → verificar. El
-   corpus ya quedó desfasado una vez (17-dic) y no hay forma de saber si el
-   `corpus.json` desplegado salió de los docs que están en el repo.
+The voice demo (`lumen-wasm/demo/voz`) already answers with RAG and cites sources, and since 17-19 Dec it has
+measured levers: header per chunk, re-rank by state (`vigente 1.10 · aceptada 1.05 · propuesta 0.85`), bounded
+expansion, subqueries by parts, LIST branch and per-folder index. But the session of the 19th left **six
+ceilings** in sight that are not fixed with another twist in `voz.m`:
 
-## Decisión
+1. **The engine does not know how to enumerate nor filter.** `rag:query` returns **at most 20 lines** even
+   when k=32 or k=60 is asked: of the 9 ADR documents only 7 entered the top-20 (ADR-002 and ADR-008 were left
+   out). And the **filter** measured by the 2nd argument (`"adr/"`) returned **0 lines**, when the `serve.rs`
+   contract (comment `filtro_de_scope`, lines 1229-1255) says it is a list of **id prefixes** in `a|b` dialect.
+   One of the two things is wrong and it is not tested.
+2. **The section README/INDEX are not in the corpus** (they are excluded on purpose: they are menus that won
+   BM25 and ruined answers). The listing of a family was solved with a good patch — a synthetic chunk
+   `<carpeta>/_indice#0` with one line per document (6 folders, 760 chunks / 123 docs) — but an index must be
+   **data**, not a substitute for the engine knowing how to list.
+3. **The corpus is TF-IDF.** The vector search design exists (`rag-embeddings`, `rag-mvm-nativa`) and local
+   embeddings are measured; it is not integrated in the demo nor compared against the bench.
+4. **There is no continuous evaluation.** Each lever is measured by hand; in the agent round of the 17th a
+   real regression appeared (#24 smith, the full expansion) and it was detected by chance. Without a fixed
+   bench with metrics and controls, everything else degrades in silence.
+5. **Voice: the continuation does not trigger in streaming.** Measured 19 Dec in prod: the answer to «hablame
+   de los doc ADR, haz una lista…» is cut mid-sentence («El ADR-004 (7-dic-2026, vigente) es «» with
+   `1 llamada(s)` and without the `continuada ×N` chip), even though `cadena.js` already chains it in
+   `responder` and in streaming and already asks for ≥800 tokens (with 500 the boundary gave 502). Direct probe
+   to the worker: `max_tokens:1400` + long text → `finish_reason:"length"` at **≈992 tokens**: the provider
+   caps around **1024**. And the `/600` chip is the **daily call quota** (KV `CUOTA`, `ip:<ip>:<day>`), not
+   tokens.
+6. **The chain is by hand**: corpus → benches → `site_gen` → deploy → verify. The corpus already became
+   outdated once (17 Dec) and there is no way of knowing whether the deployed `corpus.json` came from the
+   docs in the repo.
 
-Seis piezas, en este orden. Ninguna entra sin su prueba; las que tocan el motor
-llevan banco determinista (no gastan cuota) y las de voz, medida de latencia.
+## Decision
 
-### D1 · Motor: que `rag:query` sepa enumerar y filtrar (y `rag:docs`)
+Six pieces, in this order. None enters without its test; those touching the engine carry a deterministic
+bench (do not spend quota) and the voice ones, a latency measurement.
 
-- **k real**: quitar el tope de 20 líneas del motor (devolver hasta k, tope duro
-  ~100) — o, si el coste lo desaconseja, un `rag:query` con **cursor** (`desde`).
-- **Filtro por prefijo de id** funcionando y **probado**: `adr/` → sólo docs de
-  `adr/`; `adr/|protocol/` → dos carpetas. Un test de host (Rust) que lo fije, y
-  su eco en `voz.m`.
-- **Estado/fecha**: filtro opcional (p. ej. sólo `vigente|aceptada`).
-- **`rag:docs`** (nuevo): lista de fichas `id · título · fecha · estado · nºtrozos`
-  por carpeta. «¿Qué documentos hay sobre X?» deja de ser búsqueda y pasa a ser
-  consulta; la rama LISTA de `voz.m` lo usa si está y el índice sintético queda
-  como respaldo.
-- Criterio de aceptación: «lista de los ADR» trae **los 9** en una sola llamada;
-  filtro `adr/` devuelve sólo ADR; banco actual sigue 13/13 y sin empeorar la
-  latencia mediana.
+### D1 · Engine: that `rag:query` knows how to enumerate and filter (and `rag:docs`)
 
-### D2 · Índice por carpeta: se queda, es dato
+- **Real k**: remove the 20-line cap from the engine (return up to k, hard cap ~100) — or, if the cost advises
+  against it, a `rag:query` with **cursor** (`desde`).
+- **Filter by id prefix** working and **tested**: `adr/` → only docs of `adr/`; `adr/|protocol/` → two
+  folders. A host test (Rust) that fixes it, and its echo in `voz.m`.
+- **State/date**: optional filter (e.g. only `vigente|aceptada`).
+- **`rag:docs`** (new): list of cards `id · título · fecha · estado · nºtrozos` per folder. «What documents
+  are there about X?» stops being a search and becomes a query; the LIST branch of `voz.m` uses it if it
+  exists and the synthetic index remains as fallback.
+- Acceptance criterion: «lista de los ADR» brings **all 9** in a single call; filter `adr/` returns only ADR;
+  current bench still 13/13 and without worsening the median latency.
 
-- Se mantiene `<carpeta>/_indice#0` (una línea por documento: título · fecha ·
-  estado; sin descripciones), generado por `tools/corpus_rag.py`.
-- Cuando D1 esté, el índice pasa a ser **respaldo y atajo** (una consulta por
-  familia sin depender de k), no la única vía.
-- Regla: ningún README/INDEX vuelve al corpus (son menús).
+### D2 · Per-folder index: it stays, it is data
 
-### D3 · Evaluación como contrato
+- `<carpeta>/_indice#0` is kept (one line per document: título · fecha · estado; without descriptions),
+  generated by `tools/corpus_rag.py`.
+- When D1 is done, the index becomes **fallback and shortcut** (one query per family without depending on k),
+  not the only path.
+- Rule: no README/INDEX returns to the corpus (they are menus).
 
-- **Banco fijo con métricas**, en `corpus/_t_bench.mjs`:
-  - `recall@4` (¿está el trozo/documento correcto en los 4 del ctx?),
-  - `MRR` (posición del primero correcto),
-  - **abstención correcta** (banco de control: preguntas cuya respuesta es «no
-    consta» — la respuesta debe abstenerse, no inventar),
-  - latencias (mediana y p90) del turno, con modelo simulado.
-- **Regla de entrada**: ninguna palanca (D4 o de voz) se acepta si baja recall@4
-  o MRR en el banco, o si falla un control.
-- **Página pública**: los resultados del banco, con fecha y trozos, para que la
-  demo sea evidencia verificable y no una impresión.
-- Criterio: el banco corre en < 30 s, sin cuota, y un fallo devuelve código ≠ 0.
+### D3 · Evaluation as contract
 
-### D4 · Retrieval híbrido, medido contra D3
+- **Fixed bench with metrics**, in `corpus/_t_bench.mjs`:
+  - `recall@4` (is the right chunk/document among the 4 of the ctx?),
+  - `MRR` (position of the first correct one),
+  - **correct abstention** (control bench: questions whose answer is «no consta» — the answer must abstain,
+    not invent),
+  - latencies (median and p90) of the turn, with simulated model.
+- **Entry rule**: no lever (D4 or voice) is accepted if it lowers recall@4 or MRR in the bench, or if a
+  control fails.
+- **Public page**: the bench results, with date and chunks, so that the demo is verifiable evidence and not
+  an impression.
+- Criterion: the bench runs in < 30 s, without quota, and a failure returns code ≠ 0.
 
-- **Embeddings** precomputados en `corpus.json` (vectores cortos, p. ej. 384 dims
-  cuantizados) o en el motor; fusión **BM25 + vectorial con RRF**. Se compara
-  contra el banco antes/después; si no gana, no entra.
-- **Chunking**: medir tamaño y solapamiento; troceado semántico sólo si gana.
-- **Re-rank**: mantener estado (`vigente/aceptada/propuesta`) y añadir
-  decaimiento por fecha suave, medido.
-- **Vecinos ±1** por si la pregunta necesita el contexto anterior/siguiente del
-  trozo; sólo si gana.
-- Criterio: recall@4 y MRR suben o empatan, controles pasan, y el peso del
-  `corpus.json` no pasa de ~1,5 MB.
+### D4 · Hybrid retrieval, measured against D3
 
-### D5 · Voz: cerrar la continuación y medir el turno
+- **Embeddings** precomputed in `corpus.json` (short vectors, e.g. 384 dims quantised) or in the engine;
+  fusion **BM25 + vectorial with RRF**. It is compared against the bench before/after; if it does not win, it
+  does not enter.
+- **Chunking**: measure size and overlap; semantic chunking only if it wins.
+- **Re-rank**: keep state (`vigente/aceptada/propuesta`) and add soft date decay, measured.
+- **Neighbours ±1** in case the question needs the previous/next context of the chunk; only if it wins.
+- Criterion: recall@4 and MRR rise or tie, controls pass, and the weight of `corpus.json` does not exceed
+  ~1.5 MB.
 
-- **Causa del corte en flujo**: instrumentar `responderFlujo` (log antes de
-  `completar`, y su `catch`) para ver si `terminada()` da verdadero (carácter
-  invisible al final) o si hay una excepción de ámbito — hoy no se llama.
-- **Plan con el proveedor capado en ~1024 tokens**: no depender de una tirada
-  larga — **continuación encadenada** (2 × ~1000 = sobra para 9 ADR) y
-  detección por **`finish_reason == "length"`** además del signo de cierre.
-- **Panel de latencias** por turno: STT → RAG → LLM → TTS con **p50/p90** (hoy se
-  ve `llamada 3911 ms` de la sonda directa, no del turno).
-- **Half-duplex**: hoy se pierden palabras mientras suena «Vale, dime»; probar AEC
-  del dispositivo con WebAudio (`getUserMedia`) y barge-in (pack 1–5, fade-out
-  del TTS al parar, reprompt por silencio).
-- Criterio: «lista de los ADR» termina con los 9 y frase cerrada, `continuada ×1`
-  o `×2` como máximo; p50 del turno medido y publicado.
+### D5 · Voice: close the continuation and measure the turn
 
-### D6 · Cadena automática
+- **Cause of the streaming cut**: instrument `responderFlujo` (log before `completar`, and its `catch`) to see
+  if `terminada()` returns true (invisible character at the end) or if there is a scope exception — today it
+  is not called.
+- **Plan with the provider capped at ~1024 tokens**: do not depend on one long shot — **chained
+  continuation** (2 × ~1000 = enough for 9 ADR) and detection by **`finish_reason == "length"`** in addition
+  to the closing sign.
+- **Latency panel** per turn: STT → RAG → LLM → TTS with **p50/p90** (today `llamada 3911 ms` of the direct
+  probe is seen, not of the turn).
+- **Half-duplex**: today words are lost while «Vale, dime» sounds; try the device's AEC with WebAudio
+  (`getUserMedia`) and barge-in (pack 1–5, fade-out of the TTS on stop, reprompt by silence).
+- Criterion: «lista de los ADR» ends with all 9 and a closed sentence, `continuada ×1` or `×2` at most; p50 of
+  the turn measured and published.
 
-- **Un comando**: `tools/cadena.sh` (o `make`) = `corpus_rag.py` → bancos →
-  `site_gen.py` → commit/deploy → **verificación en prod** (corpus desplegado,
-  página viva, cuenta de trozos).
-- **Cron** al cambiar `docs/`: regenerar y desplegar si los bancos están verdes.
-- **Anclaje**: `corpus.json` guarda `meta.hash_docs` (hash de los `.md` de los que
-  salió) y el `site_gen` lo estampa; así se detecta si lo desplegado no corresponde
-  al repo.
-- Criterio: un cambio de doc en `lumen-protocol` acaba en prod sin mano humana, y
-  un banco rojo bloquea el despliegue.
+### D6 · Automatic chain
 
-## Lo que este ADR NO incluye
+- **One command**: `tools/cadena.sh` (or `make`) = `corpus_rag.py` → benches → `site_gen.py` → commit/deploy →
+  **verification in prod** (deployed corpus, live page, chunk count).
+- **Cron** on changing `docs/`: regenerate and deploy if the benches are green.
+- **Anchoring**: `corpus.json` stores `meta.hash_docs` (hash of the `.md` files it came from) and `site_gen`
+  stamps it; that way it is detected if what is deployed does not correspond to the repo.
+- Criterion: a doc change in `lumen-protocol` ends in prod without human hand, and a red bench blocks the
+  deployment.
 
-- Más perfiles de voz, historial compacto, o infraestructura nueva: rinden poco
-  por lo que cuestan y añaden carga.
-- Cifrado o cambios de protocolo (eso es ADR-007).
-- Un LLM propio para el ranking (no hay evidencia de que gane a D4 con los datos
-  de este corpus).
+## What this ADR does NOT include
 
-## Orden y criterio por pieza
+- More voice profiles, compact history, or new infrastructure: they yield little for what they cost and add
+  load.
+- Encryption or protocol changes (that is ADR-007).
+- An own LLM for ranking (there is no evidence it beats D4 with this corpus's data).
 
-| Fase | Qué | Su prueba | Criterio para pasar |
+## Order and criterion per piece
+
+| Phase | What | Its test | Criterion to pass |
 |---|---|---|---|
-| F1 | D1 motor (k, filtro, `rag:docs`) | host (Rust) + `_t_recupera` | lista ADR = 9/9; filtro `adr/` correcto; banco 13/13 |
+| F1 | D1 engine (k, filter, `rag:docs`) | host (Rust) + `_t_recupera` | ADR list = 9/9; filter `adr/` correct; bench 13/13 |
 
-_(19-dic-2026: k y filtro **hechos y medidos** — `.clamp(1, 20)` → `clamp(1, 100)` en los tres sitios del host; `rag:query("ADR","",k,"adr/","0")` devuelve solo docs de `adr/`; la rama LISTA de `voz.m` pasa el filtro por el tema y trae **los 10 ADR + el índice**. El wasm no compilaba: `llm_call_stream_json` re-exportado sin `#[cfg(feature = "minreq")]` en `lib.rs` → corregido. `rag:docs` hecho (`$DEVICE("rag:docs",[ns],[filtro])` → fichas `id · n trozo(s) · fecha estado`; 124 docs, `adr/` → 11).)_
+_(2026-12-19: k and filter **done and measured** — `.clamp(1, 20)` → `clamp(1, 100)` in the three places of
+the host; `rag:query("ADR","",k,"adr/","0")` returns only docs of `adr/`; the LIST branch of `voz.m` passes
+the filter by topic and brings **the 10 ADR + the index**. The wasm did not compile: `llm_call_stream_json`
+re-exported without `#[cfg(feature = "minreq")]` in `lib.rs` → fixed. `rag:docs` done
+(`$DEVICE("rag:docs",[ns],[filtro])` → cards `id · n trozo(s) · fecha estado`; 124 docs, `adr/` → 11).)_
 
-_(D4 19-dic: **identificador genérico** en `voz.m` (token con dígito/guion o ≥6 letras que salpica 1–4 ids de `rag:docs` → `rag:query` filtrado a esos docs): recall@4 **16/16 = 100 %**, MRR **0.729**; la abstención **sigue 3/6**: el umbral 0.70 no separa (controles 0.00–1.59 vs reales 0.87–1.66) y el **anclaje léxico** probado (ninguna palabra ≥5 en el texto → abstenerse) **se descarta por ahora**: 2/6 y rompía listas válidas. Híbrido con embeddings: pendiente.)_
+_(D4 19 Dec: **generic identifier** in `voz.m` (token with digit/hyphen or ≥6 letters that splashes 1–4 ids of
+`rag:docs` → `rag:query` filtered to those docs): recall@4 **16/16 = 100 %**, MRR **0.729**; abstention
+**still 3/6**: the 0.70 threshold does not separate (controls 0.00–1.59 vs real 0.87–1.66) and the **lexical
+anchoring** tested (no word ≥5 in the text → abstain) **is discarded for now**: 2/6 and it broke valid lists.
+Hybrid with embeddings: pending.)_
 
-_(D6 19-dic: `tools/cadena.sh` (corpus → rutinas → bancos → banco con métricas → site; con `deploy` commitea/publica; un banco rojo para) y `meta.hash_docs` + `meta.fecha_gen` en `corpus.json`.)_
+_(D6 19 Dec: `tools/cadena.sh` (corpus → routines → benches → bench with metrics → site; with `deploy` it
+commits/publishes; a red bench stops) and `meta.hash_docs` + `meta.fecha_gen` in `corpus.json`.)_
 
-_(Banco con métricas, línea base 19-dic: **recall@4 15/16 = 94 %**, **MRR 0.661**, **abstención en 6 controles 3/6** — el umbral 0.70 del motor NO separa lo que está fuera de dominio: es el primer hueco que D4 tiene que atacar. `node corpus/_t_bench.mjs`, código ≠ 0 si recall < 75 %.)_
-| F2 | D3 banco con métricas + página pública | `_t_bench.mjs` | recall@4, MRR y controles con número; < 30 s |
-| F3 | D4 híbrido embeddings + re-rank fecha | `_t_bench.mjs` | gana o empata en recall@4/MRR; `corpus.json` ≤ 1,5 MB |
-| F4 | D5 voz (continuación, panel p50/p90, half-duplex) | `_t_pregunta` + banco voz | lista completa y cerrada; p50/p90 publicados |
-| F5 | D6 cadena + cron + hash_docs | prueba de un cambio doc→prod | sin manos; banco rojo bloquea deploy |
+_(Bench with metrics, baseline 19 Dec: **recall@4 15/16 = 94 %**, **MRR 0.661**, **abstention in 6 controls
+3/6** — the engine's 0.70 threshold does NOT separate what is out of domain: it is the first hole that D4 has
+to attack. `node corpus/_t_bench.mjs`, code ≠ 0 if recall < 75 %.)_
+| F2 | D3 bench with metrics + public page | `_t_bench.mjs` | recall@4, MRR and controls with a number; < 30 s |
+| F3 | D4 hybrid embeddings + date re-rank | `_t_bench.mjs` | wins or ties in recall@4/MRR; `corpus.json` ≤ 1.5 MB |
+| F4 | D5 voice (continuation, p50/p90 panel, half-duplex) | `_t_pregunta` + voice bench | complete and closed list; p50/p90 published |
+| F5 | D6 chain + cron + hash_docs | test of one doc→prod change | no hands; red bench blocks deploy |
 
-## Referencias
+## References
 
-- `lumen-wasm/tools/corpus_rag.py` (índices por carpeta, fechas/estado, exclusiones)
-- `lumen-wasm/demo/voz/voz.m` — rama LISTA (tope 10 documentos), subconsultas por
-  partes con promoción de candidato en el pool (`KZ2`), re-rank por estado
-- `lumen-wasm/demo/voz/core/cadena.js` — `completar`, continuación en flujo,
-  tope ≥800 en la continuación
-- `lumen-wasm/demo/voz/core/sesion.js` — tope por largo y por pregunta de lista
-- `lumen-mvm/src/serve.rs` — `filtro_de_scope` (prefijos de id, dialecto `a|b`)
-- `lumen-wasm/workers/asus-llm/src/index.js` — cuota por IP/día (KV `CUOTA`),
-  `max_tokens` hasta 2000
-- Bancos: `corpus/_t_recupera.mjs` (13), `_t_corpus_meta.mjs` (12),
-  `_t_conflictos.mjs` (7), `_t_perfiles.mjs` (22), `_t_rutinas.mjs` (22),
-  `_t_historial.mjs` (6)
+- `lumen-wasm/tools/corpus_rag.py` (per-folder indexes, dates/state, exclusions)
+- `lumen-wasm/demo/voz/voz.m` — LIST branch (cap 10 documents), subqueries by parts with candidate promotion
+  in the pool (`KZ2`), re-rank by state
+- `lumen-wasm/demo/voz/core/cadena.js` — `completar`, continuation in streaming, cap ≥800 in the continuation
+- `lumen-wasm/demo/voz/core/sesion.js` — cap by length and by list question
+- `lumen-mvm/src/serve.rs` — `filtro_de_scope` (id prefixes, `a|b` dialect)
+- `lumen-wasm/workers/asus-llm/src/index.js` — quota per IP/day (KV `CUOTA`), `max_tokens` up to 2000
+- Benches: `corpus/_t_recupera.mjs` (13), `_t_corpus_meta.mjs` (12), `_t_conflictos.mjs` (7), `_t_perfiles.mjs`
+  (22), `_t_rutinas.mjs` (22), `_t_historial.mjs` (6)
