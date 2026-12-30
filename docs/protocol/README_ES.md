@@ -55,7 +55,8 @@
 | [NODO-REAL-FLOTA-E2E_ES.md](NODO-REAL-FLOTA-E2E_ES.md) | El nodo real verifica flota de punta a punta | ES |
 | [PARTICION-DIAGNOSTICO.md](PARTICION-DIAGNOSTICO.md) | Partition and reconvergence: real state | EN |
 | [PARTICION-DIAGNOSTICO_ES.md](PARTICION-DIAGNOSTICO_ES.md) | Partición y reconvergencia: estado real | ES |
-| [PROPUESTA-transporte-entre-nodos.md](PROPUESTA-transporte-entre-nodos.md) | Propuesta — transporte entre nodos LUMEN (no HTTP pelado) | ES |
+| [PROPUESTA-transporte-entre-nodos.md](PROPUESTA-transporte-entre-nodos.md) | Proposal — transport between LUMEN nodes (not plain HTTP) | EN |
+| [PROPUESTA-transporte-entre-nodos_ES.md](PROPUESTA-transporte-entre-nodos_ES.md) | Propuesta — transporte entre nodos LUMEN (no HTTP pelado) | ES |
 | [RECONVERGENCIA-DISENO.md](RECONVERGENCIA-DISENO.md) | Split-brain reconvergence — design | EN |
 | [RECONVERGENCIA-DISENO_ES.md](RECONVERGENCIA-DISENO_ES.md) | Reconvergencia del split-brain — diseño | ES |
 | [REVISION-cadena-decisiones.md](REVISION-cadena-decisiones.md) | Review of the decision chain — Poli, Astrid, Smith and Zalo | EN |

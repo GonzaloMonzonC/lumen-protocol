@@ -1,82 +1,97 @@
-# Propuesta — transporte entre nodos LUMEN (no HTTP pelado)
+# Proposal — transport between LUMEN nodes (not plain HTTP)
 
-**Fecha:** 2026-10-19 · **Repo:** `lumen-protocol` @ `d0245c85`
-**Estado:** propuesta para decidir. Nada implementado.
-**Sustituye** la idea anterior de "endpoint HTTP JSON-RPC" — era la solución perezosa.
+**Date:** 2026-10-19 · **Repo:** `lumen-protocol` @ `d0245c85`
+**Status:** proposal to decide. Nothing implemented.
+**Replaces** the previous idea of "HTTP JSON-RPC endpoint" — it was the lazy solution.
+
+> **Note (2026-12-29) — how it evolved.**
+> - **QUIC between nodes already works**: 200 DDP messages over a TLS 1.3 socket, with
+>   fingerprint pin (`DDP-QUIC-E2E.md`, 24 Nov). → Phase 1 (transport) is done for DDP.
+> - `quic.rs` no longer says "local development only": it works with a certificate
+>   fingerprint (`QuicEndpoint::aceptar_conexion`, `huella_hex`).
+> - **The MVM still speaks MCP over HTTP** (`mcp_http_request` in host.rs has no
+>   `type="quic"` branch): decision 3 below **is still not taken**.
+> - The canonical format is still `frame.rs` (the note in
+>   `lumen-universal-protocol-strategy.md` already warns that «LUM\x01 + zlib» is the
+>   dashboard lineage, not the canonical one).
+
+[Español](PROPUESTA-transporte-entre-nodos_ES.md)
 
 ---
 
-## Tu pregunta, respondida
+## Your question, answered
 
-> *"Me gustaría un método de comunicación entre nodos más eficiente binario — creo que ya aplicamos LUMEN
-> protocol sobre el HTTP, ¿no?"*
+> *"I would like a more efficient binary communication method between nodes — I think we
+> already apply the LUMEN protocol over HTTP, right?"*
 
-**Sí. Y hay más de lo que recuerdas: el protocolo LUMEN binario ya está implementado en Rust y en Python.**
-Pero está mal aprovechado, y ese es el problema real.
+**Yes. And there is more than you remember: the LUMEN binary protocol is already
+implemented in Rust and in Python.**
+But it is badly used, and that is the real problem.
 
 ---
 
-## Inventario verificado: qué hay de verdad
+## Verified inventory: what really exists
 
-### El protocolo real (`implementations/rust/src/`)
+### The real protocol (`implementations/rust/src/`)
 
-| módulo | qué hace |
+| module | what it does |
 |---|---|
-| **`frame.rs`** | frame LUMEN: `[LEN:Hyb128][TYPE:1B][FLAGS:1B][PAYLOAD]` — **overhead 3-7 bytes** |
-| **`compress.rs`** | compresión con **diccionario estático** (JSON → binario compacto, roundtrip sin pérdida) |
-| **`hyb128.rs`** | longitud variable: ≤63 → 1 byte |
-| **`transport.rs`** | transporte LTA sobre streams |
-| **`quic.rs`** | **QUIC (RFC 9000)**: TLS 1.3 obligatorio, 0-RTT, migración de IP, multiplexado |
-| **`mux.rs`** | multiplexación de streams |
-| **`datagram.rs`** | datagramas |
-| **`shm.rs`** | SHM zero-copy entre procesos (mismo host) |
+| **`frame.rs`** | LUMEN frame: `[LEN:Hyb128][TYPE:1B][FLAGS:1B][PAYLOAD]` — **overhead 3-7 bytes** |
+| **`compress.rs`** | compression with a **static dictionary** (JSON → compact binary, lossless roundtrip) |
+| **`hyb128.rs`** | variable length: ≤63 → 1 byte |
+| **`transport.rs`** | LTA transport over streams |
+| **`quic.rs`** | **QUIC (RFC 9000)**: mandatory TLS 1.3, 0-RTT, IP migration, multiplexing |
+| **`mux.rs`** | stream multiplexing |
+| **`datagram.rs`** | datagrams |
+| **`shm.rs`** | zero-copy SHM between processes (same host) |
 
-**Tipos de frame**: `REQUEST(0x01)`, `RESPONSE(0x02)`, `NOTIFY(0x03)`, `STREAM_DATA(0x04)`,
+**Frame types**: `REQUEST(0x01)`, `RESPONSE(0x02)`, `NOTIFY(0x03)`, `STREAM_DATA(0x04)`,
 `SCHEMA_PATCH(0x05)`, `STREAM_INIT(0x06)`, `DICT_SYNC(0x07)`.
 
-### Implementaciones en Python (verificadas)
+### Python implementations (verified)
 
-| fichero | qué implementa |
+| file | what it implements |
 |---|---|
-| `implementations/mcp-servers/lumen_server.py` | **el frame Rust completo**: `_hyb128_encode` + `_build_lumen_frame` + `compress_value` |
-| `implementations/python/src/lumen/shm.py` | SHM con magic `"LUME"` |
-| `implementations/mcp-servers/thinking/lumen_transport.py` | WebSocket + otro framing (`LUM\x01`+zlib, el del dashboard) |
+| `implementations/mcp-servers/lumen_server.py` | **the complete Rust frame**: `_hyb128_encode` + `_build_lumen_frame` + `compress_value` |
+| `implementations/python/src/lumen/shm.py` | SHM with magic `"LUME"` |
+| `implementations/mcp-servers/thinking/lumen_transport.py` | WebSocket + another framing (`LUM\x01`+zlib, the dashboard's) |
 
-### El problema: **tres formatos distintos** conviviendo
+### The problem: **three different formats** coexisting
 
-| formato | dónde | magic | compresión |
+| format | where | magic | compression |
 |---|---|---|---|
-| **LUMEN frame canónico** | `frame.rs` + `lumen_server.py` | **ninguno** (LEN:Hyb128 primero) | diccionario estático |
-| **SHM** | `shm.rs` + `shm.py` | `0x4C554D45` "LUME" | ninguna (zero-copy) |
+| **Canonical LUMEN frame** | `frame.rs` + `lumen_server.py` | **none** (LEN:Hyb128 first) | static dictionary |
+| **SHM** | `shm.rs` + `shm.py` | `0x4C554D45` "LUME" | none (zero-copy) |
 | **Dashboard WS** | `lumen_transport.py` | `"LUM\x01"` | **zlib** |
 
-> **Tres linajes incompatibles entre sí.** El de `lumen_transport.py` lo dice su propio doc:
-> *"passthrough for legacy JSON"* — es el que se quedó atrás.
+> **Three lineages incompatible with each other.** The one in `lumen_transport.py` says
+> so in its own doc: *"passthrough for legacy JSON"* — it is the one left behind.
 >
-> `docs/protocol/lumen-universal-protocol-strategy.md` describe el formato como *"LUM\x01 + u32 length + zlib"*,
-> que es **el del dashboard, no el canónico**. La documentación estratégica está describiendo el linaje
-> secundario.
+> `docs/protocol/lumen-universal-protocol-strategy.md` describes the format as
+> *"LUM\x01 + u32 length + zlib"*, which is **the dashboard's, not the canonical one**.
+> The strategy documentation is describing the secondary lineage.
 
 ---
 
-## La propuesta: **LUMEN sobre QUIC, no sobre HTTP**
+## The proposal: **LUMEN over QUIC, not over HTTP**
 
-### Por qué QUIC y no HTTP
+### Why QUIC and not HTTP
 
-| | HTTP/1.1 o /2 con LUMEN encima | **QUIC (ya implementado)** |
+| | HTTP/1.1 or /2 with LUMEN on top | **QUIC (already implemented)** |
 |---|---|---|
-| Ya existe en Rust | ❌ | ✅ `quic.rs` |
-| Multiplexado sin head-of-line | ❌ (1.1) / ⚠️ (2) | ✅ nativo |
-| TLS 1.3 obligatorio | ⚠️ opcional | ✅ **forzado** |
-| 0-RTT (reconexión sin handshake) | ❌ | ✅ |
-| Cambio de IP sin cortar (móvil/WiFi) | ❌ | ✅ |
-| Streams bidireccionales por stream | ❌ | ✅ |
-| Overhead de frame | HTTP headers (~200-800 B) | **3-7 B** |
+| Already exists in Rust | ❌ | ✅ `quic.rs` |
+| Multiplexing without head-of-line | ❌ (1.1) / ⚠️ (2) | ✅ native |
+| Mandatory TLS 1.3 | ⚠️ optional | ✅ **forced** |
+| 0-RTT (reconnect without handshake) | ❌ | ✅ |
+| IP change without cutting (mobile/WiFi) | ❌ | ✅ |
+| Bidirectional streams per stream | ❌ | ✅ |
+| Frame overhead | HTTP headers (~200-800 B) | **3-7 B** |
 
-**HTTP + LUMEN encima es lo peor de los dos mundos**: pagas cabeceras HTTP de texto para luego comprimir el
-cuerpo. Si ya tienes `quic.rs` con TLS y multiplexado, HTTP solo añade una capa.
+**HTTP + LUMEN on top is the worst of both worlds**: you pay text HTTP headers and then
+compress the body. If you already have `quic.rs` with TLS and multiplexing, HTTP only
+adds a layer.
 
-### El modelo de transporte por tipo de enlace
+### The transport model per link type
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -91,109 +106,121 @@ cuerpo. Si ya tienes `quic.rs` con TLS y multiplexado, HTTP solo añade una capa
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**HTTP no desaparece: queda como *fallback* donde QUIC no pasa** (proxies corporativos, CF Workers, redes que
-bloquean UDP). Pero **no es la vía principal entre nodos LUMEN**.
+**HTTP does not disappear: it remains as a *fallback* where QUIC does not pass**
+(corporate proxies, CF Workers, networks blocking UDP). But **it is not the main path
+between LUMEN nodes**.
 
-### Y aquí está la clave para lo que preguntabas del sistema operativo
+### And here is the key to what you asked about the operating system
 
-> *"tendremos nodos lumen corriendo sobre windows o linux o mac, con nuestras versiones de lumen-os"*
+> *"we will have lumen nodes running on Windows or Linux or Mac, with our versions of
+> lumen-os"*
 
-Ese es **el argumento decisivo a favor de QUIC + binario**:
+That is **the decisive argument for QUIC + binary**:
 
-- **HTTP obliga a un stack de servidor** distinto en cada SO (IIS/Kestrel, nginx, launchd…). Más superficie,
-  más diferencias.
-- **QUIC corre sobre UDP del sistema**, y `quic.rs` es **el mismo código Rust** en las tres plataformas.
-- `lumen-os` en ARM32 (neferu), x86 (taller), Windows y macOS → **un solo binario de protocolo**, no cuatro
-  servidores web que configurar.
-- El frame de **3-7 bytes** frente a ~200-800 de cabeceras HTTP importa en ARMv7 a 100 Mbps y en LoRa.
+- **HTTP forces a different server stack** on each OS (IIS/Kestrel, nginx, launchd…).
+  More surface, more differences.
+- **QUIC runs over the system UDP**, and `quic.rs` is **the same Rust code** on all
+  three platforms.
+- `lumen-os` on ARM32 (neferu), x86 (taller), Windows and macOS → **a single protocol
+  binary**, not four web servers to configure.
+- The **3-7 byte** frame versus ~200-800 of HTTP headers matters on ARMv7 at 100 Mbps
+  and on LoRa.
 
-**Un protocolo, un binario, tres sistemas operativos.** Eso es lo que HTTP no te da.
+**One protocol, one binary, three operating systems.** That is what HTTP does not give
+you.
 
 ---
 
-## Qué habría que hacer (con lo que ya existe)
+## What would have to be done (with what already exists)
 
-### Fase 0 — decidir el formato canónico (hoy, sin código)
+### Phase 0 — decide the canonical format (today, no code)
 
-**Tres linajes, uno debe ganar.** Propongo: **`frame.rs` (LEN:Hyb128 + diccionario)**.
+**Three lineages, one must win.** I propose: **`frame.rs` (LEN:Hyb128 + dictionary)**.
 
-Motivo: está en Rust (la MVM), tiene Python equivalente (`lumen_server.py`), overhead mínimo, y
-`DICT_SYNC`/`SCHEMA_PATCH` ya previstos. El de `lumen_transport.py` (zlib + `LUM\x01`) es el que hay que
-migrar, porque su propio código lo llama "legacy".
+Reason: it is in Rust (the MVM), it has a Python equivalent (`lumen_server.py`), minimal
+overhead, and `DICT_SYNC`/`SCHEMA_PATCH` are already foreseen. The one in
+`lumen_transport.py` (zlib + `LUM\x01`) is the one to migrate, because its own code calls
+it "legacy".
 
-**Acción:** corregir `docs/protocol/lumen-universal-protocol-strategy.md`, que hoy documenta el linaje secundario.
+**Action:** fix `docs/protocol/lumen-universal-protocol-strategy.md`, which today
+documents the secondary lineage.
 
-### Fase 1 — puente MCP sobre LUMEN-QUIC
+### Phase 1 — MCP bridge over LUMEN-QUIC
 
-Reemplaza mi propuesta anterior (endpoint HTTP):
+Replaces my previous proposal (HTTP endpoint):
 
-| pieza | qué |
+| piece | what |
 |---|---|
-| `pdb`/`thinking` exponen MCP por **LUMEN frame sobre QUIC** | reusar `lumen_server.py` (ya tiene el frame) + `quic.rs` |
-| La MVM usa `$DEVICE("mcp:call")` **por QUIC** en vez de `mcp_http_request` | añadir rama `type="quic"` en el registro `^SYS("MCP",…)` |
+| `pdb`/`thinking` expose MCP over **LUMEN frame over QUIC** | reuse `lumen_server.py` (already has the frame) + `quic.rs` |
+| The MVM uses `$DEVICE("mcp:call")` **over QUIC** instead of `mcp_http_request` | add `type="quic"` branch in the `^SYS("MCP",…)` registry |
 
-El registro `^SYS("MCP",server,"type")` **ya acepta un tipo** (`"http"` por defecto). La extensión es natural:
-`type = "quic"` o `"lumen"`.
+The registry `^SYS("MCP",server,"type")` **already accepts a type** (`"http"` by
+default). The extension is natural: `type = "quic"` or `"lumen"`.
 
-### Fase 2 — fallback HTTP
+### Phase 2 — HTTP fallback
 
-Donde QUIC no pase (CF Workers, proxies), **mismo frame LUMEN sobre HTTP/2**. El frame es agnóstico al
-transporte: eso ya lo permite el diseño.
+Where QUIC does not pass (CF Workers, proxies), **the same LUMEN frame over HTTP/2**.
+The frame is transport-agnostic: the design already allows that.
 
 ---
 
-## Lo que esto cambia de la propuesta anterior
+## What this changes from the previous proposal
 
-| Antes (mi propuesta) | Ahora |
+| Before (my proposal) | Now |
 |---|---|
-| "endpoint HTTP JSON-RPC en pdb/thinking" | **LUMEN frame sobre QUIC**; HTTP solo fallback |
-| "media hora de configuración" | sigue siendo el cuello de botella, pero ahora **aprovecha `quic.rs`** |
-| JSON en el cable | **binario con diccionario y zlib/dict** |
-| 4 servidores web que mantener | **1 binario Rust** en las 3 plataformas |
+| "HTTP JSON-RPC endpoint in pdb/thinking" | **LUMEN frame over QUIC**; HTTP only fallback |
+| "half an hour of configuration" | still the bottleneck, but now **uses `quic.rs`** |
+| JSON on the wire | **binary with dictionary and zlib/dict** |
+| 4 web servers to maintain | **1 Rust binary** on the 3 platforms |
 
 ---
 
-## Medición real (esta máquina, 2026-10-19)
+## Real measurement (this machine, 2026-10-19)
 
-Con el código del repo, frame canónico + `compress_value` (diccionario):
+With the repo's code, canonical frame + `compress_value` (dictionary):
 
-| payload | JSON | **HTTP+JSON** | **LUMEN** | ahorro vs HTTP |
+| payload | JSON | **HTTP+JSON** | **LUMEN** | saving vs HTTP |
 |---|---|---|---|---|
-| 1 llamada `pdb_get` (123 B) | 123 B | **244 B** | **61 B** | **−75 %** |
+| 1 `pdb_get` call (123 B) | 123 B | **244 B** | **61 B** | **−75 %** |
 | 5 items (570 B) | 570 B | **667 B** | **392 B** | **−41 %** |
-| 50 items (5,3 KB) | 5.330 B | **5.428 B** | **3.717 B** | **−32 %** |
-| 500 items (53 KB) | 53.830 B | **53.929 B** | **37.858 B** | **−30 %** |
+| 50 items (5.3 KB) | 5,330 B | **5,428 B** | **3,717 B** | **−32 %** |
+| 500 items (53 KB) | 53,830 B | **53,929 B** | **37,858 B** | **−30 %** |
 
-**Dos hallazgos:**
+**Two findings:**
 
-1. **El overhead del frame LUMEN es 4 bytes** (confirmado: `Hyb128(4) + type + flags`). Las cabeceras HTTP son
-   **121 bytes**. En llamadas pequeñas —que son la mayoría— el frame ahorra **el 75 %**.
-2. **La compresión rinde 30-50 %**, y **más en payloads pequeños** (donde el diccionario estático brilla)
-   que en grandes (donde JSON ya repite y el diccionario no gana tanto).
+1. **The LUMEN frame overhead is 4 bytes** (confirmed: `Hyb128(4) + type + flags`). HTTP
+   headers are **121 bytes**. On small calls — which are the majority — the frame saves
+   **75 %**.
+2. **Compression delivers 30-50 %**, and **more on small payloads** (where the static
+   dictionary shines) than on large ones (where JSON already repeats and the dictionary
+   does not gain as much).
 
-> **Conclusión medida:** LUMEN sobre QUIC no es una optimización teórica. En el caso dominante (llamada de
-> tool pequeña) es **4 × más pequeño** que HTTP+JSON.
+> **Measured conclusion:** LUMEN over QUIC is not a theoretical optimisation. In the
+> dominant case (small tool call) it is **4× smaller** than HTTP+JSON.
 
 ---
 
-## Riesgos reales (no adornados)
+## Real risks (not adorned)
 
-| riesgo | por qué importa | mitigación |
+| risk | why it matters | mitigation |
 |---|---|---|
-| **`quic.rs` avisa de que el cliente NO verifica certificados** | su propio doc: *"suitable ONLY for local development"* | exige `rustls::ClientConfig` antes de producción entre nodos |
-| UDP bloqueado en redes corporativas/hoteles | QUIC no pasa | fallback HTTP/2 obligatorio desde el día 1 |
-| Tres linajes → si no se decide, se consolidan cuatro | ya pasó una vez | Fase 0 **antes** de escribir nada |
-| `lumen_session_contract` y otros skills documentan el estado actual | pueden quedar obsoletos | actualizar tras Fase 0 |
-| El formato canónico no tiene magic → no hay versionado | un peer viejo no se detecta | proponer `PROBE`/`PROBE_ACK` (ya existe `_build_probe_response`) |
+| **`quic.rs` warns that the client does NOT verify certificates** | its own doc: *"suitable ONLY for local development"* | demand `rustls::ClientConfig` before production between nodes |
+| UDP blocked on corporate/hotel networks | QUIC does not pass | mandatory HTTP/2 fallback from day 1 |
+| Three lineages → if not decided, four consolidate | it happened once already | Phase 0 **before** writing anything |
+| `lumen_session_contract` and other skills document the current state | they may become obsolete | update after Phase 0 |
+| The canonical format has no magic → no versioning | an old peer is not detected | propose `PROBE`/`PROBE_ACK` (`_build_probe_response` already exists) |
 
 ---
 
-## Decisión que necesito
+## Decision I need
 
-1. **¿`frame.rs` es el formato canónico?** Mi recomendación sí. Si dices que sí, hay que migrar
-   `lumen_transport.py` y corregir el doc de estrategia.
-2. **¿QUIC como transporte principal entre nodos** y HTTP solo como fallback? Es lo que el código ya soporta.
-3. **¿La MVM habla MCP por QUIC** (`^SYS("MCP",…,"type")="quic"`) o seguimos con expectativa HTTP?
-4. **La medición ya está hecha** (tabla arriba). Lo que falta es tu decisión sobre el formato canónico.
+1. **Is `frame.rs` the canonical format?** My recommendation: yes. If you say yes,
+   `lumen_transport.py` has to be migrated and the strategy doc corrected.
+2. **QUIC as the main transport between nodes** and HTTP only as fallback? It is what the
+   code already supports.
+3. **Does the MVM speak MCP over QUIC** (`^SYS("MCP",…,"type")="quic"`) or do we keep
+   expecting HTTP?
+4. **The measurement is already done** (table above). What is missing is your decision on
+   the canonical format.
 
-**Nada de este documento está implementado.** La Fase 0 no requiere escribir código, solo decidir.
+**None of this document is implemented.** Phase 0 requires no code, only deciding.
