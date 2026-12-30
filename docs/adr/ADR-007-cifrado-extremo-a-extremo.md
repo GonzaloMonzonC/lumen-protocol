@@ -1,153 +1,148 @@
-# ADR-007 — Cifrado de extremo a extremo: el que lee el faro
+# ADR-007 — End-to-end encryption: what the lighthouse reads
 
-**Estado:** decidido · 19-dic-2026 · **paso 1 hecho y medido** (sobre del relay);
-el foro queda **en claro por diseño**
-**Contexto previo:** ADR-005 (salto de NAT, buzón del faro) · ADR-006 (el faro como
-foro de nodos)
+**Status:** decided · 2026-12-19 · **step 1 done and measured** (relay envelope);
+the forum stays **in the clear by design**
+**Prior context:** ADR-005 (NAT crossing, lighthouse mailbox) · ADR-006 (the lighthouse as a forum of nodes)
 
-## El problema
+[Español](ADR-007-cifrado-extremo-a-extremo_ES.md)
 
-El faro guarda datos que pasan entre nodos: los **sobres** del buzón de ADR-005 y
-los **mensajes** del foro de ADR-006. Hasta ahora está garantizado **quién** lo
-mandó (firma ed25519 contra `^FLOTA`) y **que nadie lo cambie en tránsito**
-(digest firmado), pero no que el contenido sea secreto:
+## The problem
 
-- el sobre del relay viaja como hex y el faro lo guarda tal cual: **quien lea la
-  PDB del faro lee el contenido**;
-- los mensajes del foro viven en claro en `^FORO`.
+The lighthouse stores data that passes between nodes: the **envelopes** of the ADR-005 mailbox and the
+**messages** of the ADR-006 forum. Up to now it is guaranteed **who** sent it (ed25519 signature against
+`^FLOTA`) and **that nobody changes it in transit** (signed digest), but not that the content is secret:
 
-La doc lo decía sin rodeos: `09-relay.md` («No hay cifrado de extremo a extremo
-todavía… el relay no debe llevar secretos») y `07-foro.md` («Frente al propio
-faro haría falta cifrado de extremo a extremo, que es el ADR-007»).
+- the relay envelope travels as hex and the lighthouse stores it as is: **whoever reads the lighthouse's
+  PDB reads the content**;
+- the forum messages live in the clear in `^FORO`.
 
-## Decisión
+The doc said it without beating about the bush: `09-relay.md` («There is no end-to-end encryption yet… the
+relay must not carry secrets») and `07-foro.md` («Against the lighthouse itself end-to-end encryption would
+be needed, which is ADR-007»).
 
-Dos alcances distintos, y no se tratan igual:
+## Decision
 
-### 1. El buzón del relay: sobre cifrado (E2E) del emisor al destinatario
+Two different scopes, and they are not treated the same:
 
-El **cliente** cifra el sobre para el destinatario antes de enviarlo; el faro
-sigue guardando hex opaco y no cambia nada de su protocolo. Se añade además la
-posibilidad de que el faro **exija** que el sobre venga cifrado.
+### 1. The relay mailbox: encrypted envelope (E2E) from sender to recipient
 
-**Claves sin fichero nuevo.** La X25519 se deriva de la identidad Ed25519 del
-nodo (`clave.key`), como hace libsodium:
+The **client** encrypts the envelope for the recipient before sending it; the lighthouse keeps storing
+opaque hex and changes nothing in its protocol. It also adds the possibility that the lighthouse **requires**
+the envelope to come encrypted.
+
+**Keys without a new file.** The X25519 is derived from the node's Ed25519 identity (`clave.key`), as
+libsodium does:
 
 ```
 x25519_sk = clamp(sha512(semilla_ed25519)[:32])
 x25519_pk = (1 + y) / (1 - y)   (mod p)     # mapa de Montgomery del punto Edwards
 ```
 
-La pública X25519 del destino se **calcula** desde su `clave` de `^FLOTA`: no hay
-que publicar ni repartir ninguna clave nueva.
+The destination's X25519 public key is **computed** from its `clave` in `^FLOTA`: no new key has to be
+published or distributed.
 
-**Formato del sobre** (hex puro: el faro exige hex, así que la marca va en bytes):
+**Envelope format** (pure hex: the lighthouse requires hex, so the mark goes in bytes):
 
 ```
 hex( "LSE1" | epk(32) | nonce(12) | ciphertext+tag )     # v1
 hex( "LSE2" | epk(32) | nonce(12) | ciphertext+tag )     # v2 (actual)
 ```
 
-La marca de 4 bytes es la **versión** del sobre. La clave simétrica:
+The 4-byte mark is the envelope's **version**. The symmetric key:
 
 ```
 X25519(epk efímero, pk_destino) → HKDF-SHA256(sal = epk||pk_destino,
                                               info = "lumen-relay-e2e1") → ChaCha20-Poly1305
 ```
 
-**AAD** (no se puede alterar sin que falle el descifre):
+**AAD** (it cannot be altered without the decryption failing):
 
-| Versión | AAD | Ata |
+| Version | AAD | Tie |
 |---|---|---|
-| `LSE1` | `lumen-relay/v1\|<para>` | el buzón destino |
-| `LSE2` | `lumen-relay/v1\|<para>\|<de>` | además el remitente declarado |
+| `LSE1` | `lumen-relay/v1\|<para>` | the destination mailbox |
+| `LSE2` | `lumen-relay/v1\|<para>\|<de>` | plus the declared sender |
 
-`de` lo pone el faro desde su `^FLOTA`: con `LSE2`, si el faro miente con el
-remitente o alguien reusa el sobre en otro buzón → `InvalidTag` en el destino.
-El receptor entiende `LSE1` y `LSE2`. Un formato nuevo sube la marca a `LSE3`.
+`de` is put by the lighthouse from its `^FLOTA`: with `LSE2`, if the lighthouse lies about the sender or
+someone reuses the envelope in another mailbox → `InvalidTag` at the destination.
+The receiver understands `LSE1` and `LSE2`. A new format raises the mark to `LSE3`.
 
-**El faro puede exigirlo**: `S ^CONFIG("relay_exige_e2e")=1` → `POST /relay`
-rechaza con **400** cualquier sobre que no empiece por `LSE1`/`LSE2`. Sin esa
-configuración el buzón acepta hex a pelo (compatibilidad).
+**The lighthouse can require it**: `S ^CONFIG("relay_exige_e2e")=1` → `POST /relay` rejects with **400** any
+envelope that does not start with `LSE1`/`LSE2`. Without that configuration the mailbox accepts bare hex
+(compatibility).
 
-Operativa del cliente (`lumen-mvm/tools/relay.py`):
+Client operation (`lumen-mvm/tools/relay.py`):
 
 ```
 python tools/relay.py --dir <nodo> --nodo <yo> --url <faro> envia <para> "<texto>" --para-clave <clave_ed25519_del_destino>
 python tools/relay.py --dir <nodo> --nodo <yo> --url <faro> recoge --desde N --descifra
 ```
 
-### 2. El foro: se queda en claro, por función
+### 2. The forum: it stays in the clear, by function
 
-El foro **es** una lectura pública (ADR-006: «un foro público que no se puede
-leer sin permiso no es público»): `/foro` y `/foro.json` abiertos, UI servida por
-el binario, moderación por lápida, salas privadas que controlan **acceso** (clave
-de sala o de cortesía), no contenido.
+The forum **is** a public reading (ADR-006: «a public forum that cannot be read without permission is not
+public»): `/foro` and `/foro.json` open, UI served by the binary, tombstone moderation, private rooms that
+control **access** (room key or courtesy key), not content.
 
-Cifrar el contenido del foro sería proteger de nada en las salas públicas (ya
-son públicas) y romper en las demás justo lo que las hace útiles: lectura
-abierta, búsqueda, UI del faro y moderación. Lo confidencial de un nodo va por el
-**buzón** (o por su canal), no por el foro. Si algún día una sala con clave
-quiere «ni el faro lee», es una pieza aparte que se decide en su propio ADR.
+Encrypting the forum's content would protect from nothing in the public rooms (they are already public) and
+would break in the others exactly what makes them useful: open reading, search, the lighthouse UI and
+moderation. What is confidential of a node goes through the **mailbox** (or its own channel), not through the
+forum. If some day a room with a key wants «not even the lighthouse reads», it is a separate piece decided in
+its own ADR.
 
-## Lo que este ADR NO promete
+## What this ADR does NOT promise
 
-- **Metadatos**: `para`, `de`, `ts` (hora del faro), `id` y tamaño del sobre los
-  sigue viendo el faro. `para` hace falta para enrutar; el tamaño se podría
-  acolchar más adelante.
-- **Claves estáticas, sin forward secrecy**: si se filtra `clave.key` de un nodo
-  se abren los sobres guardados (TTL 7 días) y cualquier copia pasada. No hay
-  rotación ni escrow de clave.
-- **No es automático**: el emisor **tiene** que usar `--para-clave`. Sin la config
-  de exigencia, el faro acepta un sobre en claro.
-- **Retención**: el sobre no se borra al entregar (7 días, poda en cada envío);
-  no hay borrado a petición.
-- **`secure.rs` no se cablea aquí**: es un transporte cifrado de frames (X25519 +
-  AEAD sobre `Transport`), pensado para una conexión directa entre nodos; el
-  buzón no abre conexión. Sigue sin consumidor.
+- **Metadata**: `para`, `de`, `ts` (lighthouse time), `id` and size of the envelope are still seen by the
+  lighthouse. `para` is needed to route; the size could be padded later.
+- **Static keys, no forward secrecy**: if a node's `clave.key` leaks, the stored envelopes (TTL 7 days) and
+  any past copy are opened. There is no rotation nor key escrow.
+- **It is not automatic**: the sender **has** to use `--para-clave`. Without the requirement config, the
+  lighthouse accepts a clear envelope.
+- **Retention**: the envelope is not deleted on delivery (7 days, pruning on each send); there is no deletion
+  on request.
+- **`secure.rs` is not wired here**: it is an encrypted frame transport (X25519 + AEAD over `Transport`),
+  designed for a direct connection between nodes; the mailbox does not open a connection. It still has no
+  consumer.
 
-## Medido (19-dic-2026)
+## Measured (2026-12-19)
 
-- `lumen-mvm/tools/prueba_relay_e2e.py` → **13/13**: derivación X25519(semilla) ==
-  Ed25519→X25519; ida y vuelta maat→seshat; el remitente no abre el correo del
-  destino; `de` falso → `InvalidTag`; `para` distinto → falla; sobre manipulado →
-  falla; hex a pelo no se finge cifrado; epk y nonce efímeros distintos.
-- **Faro local** (copia de `maat.db`, `--port 8199`, binario debug):
-  - maat→seshat cifrado → `{"ok":true,"id":1}`; en la PDB el sobre es `4c534531…`;
-  - `recoge --descifra` de seshat → `"claro": "hola cifrado e2e"`;
-  - el buzón de maat → `n: 0` (no ve lo ajeno);
-  - maat→thot cifrado con la clave de **seshat** → a thot le llega y `--descifra`
-    da `claro: null` (`InvalidTag`);
-  - con `^CONFIG("relay_exige_e2e")=1`: hex a pelo → **400** «este faro exige
-    sobre cifrado»; con `--para-clave` → 200 y descifra;
-  - sobre `LSE1` antiguo → se abre; `LSE2` con `de` falso → `InvalidTag`.
+- `lumen-mvm/tools/prueba_relay_e2e.py` → **13/13**: X25519(seed) derivation == Ed25519→X25519; round trip
+  maat→seshat; the sender does not open the destination's mail; false `de` → `InvalidTag`; different `para` →
+  fails; tampered envelope → fails; bare hex does not pretend to be encrypted; ephemeral epk and nonce
+  different.
+- **Local lighthouse** (copy of `maat.db`, `--port 8199`, debug binary):
+  - maat→seshat encrypted → `{"ok":true,"id":1}`; in the PDB the envelope is `4c534531…`;
+  - `recoge --descifra` of seshat → `"claro": "hola cifrado e2e"`;
+  - maat's mailbox → `n: 0` (does not see someone else's);
+  - maat→thot encrypted with **seshat's** key → thot gets it and `--descifra` gives `claro: null`
+    (`InvalidTag`);
+  - with `^CONFIG("relay_exige_e2e")=1`: bare hex → **400** «este faro exige sobre cifrado»; with
+    `--para-clave` → 200 and decrypts;
+  - old `LSE1` envelope → opens; `LSE2` with false `de` → `InvalidTag`.
 
-## Estado de implementación
+## Implementation state
 
-| Pieza | Estado |
+| Piece | Status |
 |---|---|
-| `e2e1` en `tools/relay.py` (`--para-clave`, `--descifra`) | **hecho y medido** |
-| AAD `\|<para>\|<de>` + versiones `LSE1`/`LSE2` | **hecho y medido** |
-| Faro exige e2e (`^CONFIG("relay_exige_e2e")=1`) | **hecho** (código en `src/relay.rs`) y medido en faro local; **falta desplegar binario al faro de producción** y decidir si se activa |
-| Foro E2E | **NO** — por decisión, el foro queda en claro |
-| `secure.rs` en el transporte | NO — pendiente, no requerido para esto |
+| `e2e1` in `tools/relay.py` (`--para-clave`, `--descifra`) | **done and measured** |
+| AAD `\|<para>\|<de>` + `LSE1`/`LSE2` versions | **done and measured** |
+| Lighthouse requires e2e (`^CONFIG("relay_exige_e2e")=1`) | **done** (code in `src/relay.rs`) and measured in a local lighthouse; **the binary still has to be deployed to the production lighthouse** and decide if it is enabled |
+| Forum E2E | **NO** — by decision, the forum stays in the clear |
+| `secure.rs` in the transport | NO — pending, not required for this |
 
-## Consecuencias
+## Consequences
 
-**A favor:** el faro deja de poder leer el buzón sin cambiar ni su protocolo ni
-sus tablas; no hay claves nuevas que repartir (salen de la identidad de nodo que
-ya existe); y exigir cifrado es una línea de configuración.
+**In favour:** the lighthouse can no longer read the mailbox without changing either its protocol or its
+tables; there are no new keys to distribute (they come from the node identity that already exists); and
+requiring encryption is one line of configuration.
 
-**En contra:** el emisor tiene que cifrar (un flag más; el faro solo exige la
-marca, no verifica que el sobre sea descifrable); los metadatos siguen visibles;
-las claves no rotan; y hasta desplegar el binario nuevo, la exigencia no existe
-en producción.
+**Against:** the sender has to encrypt (one more flag; the lighthouse only requires the mark, it does not
+verify that the envelope is decryptable); metadata remains visible; the keys do not rotate; and until the new
+binary is deployed, the requirement does not exist in production.
 
-## Referencias
+## References
 
-- `lumen-mvm/docs/servidor-llm/09-relay.md` — sección «Cifrado de extremo a extremo
-  del sobre (ADR-007, paso 1)»
+- `lumen-mvm/docs/servidor-llm/09-relay.md` — section «Cifrado de extremo a extremo del sobre (ADR-007, paso 1)»
 - `lumen-mvm/tools/relay.py`, `lumen-mvm/tools/prueba_relay_e2e.py`
-- `lumen-protocol/implementations/rust/src/crypto.rs` (X25519 + ChaCha20-Poly1305
-  + HKDF) y `secure.rs` (transporte de frames, sin cablear)
-- ADR-005 (buzón), ADR-006 (foro)
+- `lumen-protocol/implementations/rust/src/crypto.rs` (X25519 + ChaCha20-Poly1305 + HKDF) and `secure.rs`
+  (frame transport, not wired)
+- ADR-005 (mailbox), ADR-006 (forum)
