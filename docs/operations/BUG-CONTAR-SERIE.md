@@ -1,44 +1,45 @@
-# El bug de `contar_serie` / `leer_serie` — cerrado de raíz
+# The `contar_serie` / `leer_serie` bug — closed at the root
 
-> 2026-11-26. El fallo que apareció **tres veces** en una sola sesión.
+> 2026-11-26. The failure that appeared **three times** in a single session.
+
+[Español](BUG-CONTAR-SERIE_ES.md)
 
 ---
 
-## 1 · Qué pasaba
+## 1 · What was happening
 
-`contar_serie` y `leer_serie` solo miraban la rama **principal** (instancia `""`):
+`contar_serie` and `leer_serie` only looked at the **main** branch (instance `""`):
 
 ```rust
 .get(NS_HECHOS, &subs(nodo, serie, n, ""))   // ← instancia ""
 ```
 
-Los hechos que llegan de un nodo con identidad van en **su** instancia (`inst-A`,
-`hub`, `inst-B-A`, ...). Así que las dos devolvían **0** para series reales.
+The facts that arrive from a node with identity go in **its** instance (`inst-A`, `hub`,
+`inst-B-A`, ...). So both returned **0** for real series.
 
-## 2 · Por qué es tan peligroso
+## 2 · Why it is so dangerous
 
-**No da error.** Devuelve un número plausible — `0` — y el llamante concluye *"no
-hay hechos"*. No hay excepción, no hay aviso, no hay log.
+**It raises no error.** It returns a plausible number — `0` — and the caller concludes
+*"there are no facts"*. There is no exception, no warning, no log.
 
-Se parece a un sistema que funciona y no tiene datos.
+It looks like a system that works and has no data.
 
-## 3 · Falló tres veces en la misma sesión
+## 3 · It failed three times in the same session
 
-| # | Dónde | Síntoma |
+| # | Where | Symptom |
 |---|---|---|
-| 1 | `persistir_conflictos` | 3 conflictos → **1 guardado**. Se sobrescribían en `seq 0`. |
-| 2 | `persistir_evento` (cuarentena) | 5 eventos → **1 guardado**. |
-| 3 | Lectura de series para reconvergencia | El hub **no encontraba nada** que dar a otro nodo. |
+| 1 | `persistir_conflictos` | 3 conflicts → **1 stored**. They overwrote each other at `seq 0`. |
+| 2 | `persistir_evento` (quarantine) | 5 events → **1 stored**. |
+| 3 | Reading series for reconvergence | The hub **found nothing** to give another node. |
 
-La primera vez se arregló con una función nueva (`contar_serie_rama`). **La
-segunda y la tercera fueron el mismo bug otra vez**, porque el arreglo había sido
-local y no de raíz.
+The first time it was fixed with a new function (`contar_serie_rama`). **The second and
+third were the same bug again**, because the fix had been local and not at the root.
 
-## 4 · El arreglo de raíz
+## 4 · The root fix
 
 ### `contar_serie`
 
-Ahora cuenta **posiciones ocupadas**, sea cual sea la instancia:
+Now it counts **occupied positions**, whatever the instance:
 
 ```rust
 loop {
@@ -49,24 +50,24 @@ loop {
 
 ### `leer_serie`
 
-Devuelve una entrada por posición: prefiere la rama principal si existe y, si no,
-la primera instancia presente.
+Returns one entry per position: it prefers the main branch if it exists and, if not,
+the first instance present.
 
-### Y una función aparte para todas las ramas
+### And a separate function for all branches
 
-`leer_todas_las_ramas()` devuelve **todas** las instancias. Necesaria para
-split-brain: dos ramas del mismo nodo son 4 posiciones y 8 hechos.
+`leer_todas_las_ramas()` returns **all** the instances. Needed for split-brain: two
+branches of the same node are 4 positions and 8 facts.
 
-**Esas dos cantidades son distintas a propósito:**
+**Those two quantities are different on purpose:**
 
-| Función | Devuelve |
+| Function | Returns |
 |---|---|
-| `contar_serie` | **posiciones** (4 en el ejemplo de dos ramas) |
-| `leer_serie` | una por posición (4) |
-| `leer_todas_las_ramas` | **todas** las ramas (8) |
-| `contar_serie_rama` | las de **una** instancia |
+| `contar_serie` | **positions** (4 in the two-branch example) |
+| `leer_serie` | one per position (4) |
+| `leer_todas_las_ramas` | **all** the branches (8) |
+| `contar_serie_rama` | those of **one** instance |
 
-## 5 · Verificado
+## 5 · Verified
 
 ```
 [OK] contar_serie cuenta los hechos de una instancia con identidad (antes: 0)
@@ -77,27 +78,27 @@ split-brain: dos ramas del mismo nodo son 4 posiciones y 8 hechos.
 [OK] una serie que no existe sigue dando 0 (no un falso positivo)
 ```
 
-**295 tests en `lumen-nodo`, todos verdes.** Ninguno roto: la rama principal
-—donde van los hechos de los tests existentes— se comporta igual.
+**295 tests in `lumen-nodo`, all green.** None broken: the main branch — where the
+existing tests' facts go — behaves the same.
 
-## 6 · La lección
+## 6 · The lesson
 
-**Un fallo que devuelve un valor plausible es peor que uno que lanza.**
+**A failure that returns a plausible value is worse than one that throws.**
 
-Este no rompía nada visiblemente: hacía que el sistema creyera que no había datos.
-Y por eso volvió tres veces — cada vez lo arreglé donde se veía el síntoma, no
-donde estaba la causa.
+This one did not visibly break anything: it made the system believe there was no data.
+And that is why it came back three times — each time I fixed it where the symptom was
+seen, not where the cause was.
 
-Lo que habría evitado las tres: **una sola función**, o nombres que no inviten a
-confundirlas. `contar_serie` vs `contar_serie_rama` se parecen demasiado.
+What would have prevented the three: **a single function**, or names that do not invite
+confusion. `contar_serie` vs `contar_serie_rama` look too much alike.
 
-## 7 · Lo que sigue pendiente
+## 7 · What is still pending
 
-**La prueba de partición no funciona todavía.** El arreglo de raíz era condición
-necesaria, pero no suficiente: el hub no responde a la petición de serie y no he
-conseguido ver por qué (su salida no se captura en la prueba).
+**The partition test does not work yet.** The root fix was a necessary condition, but not
+sufficient: the hub does not respond to the series request and I have not managed to see
+why (its output is not captured in the test).
 
-Eso queda **aparcado**, con el código del modo `reunir` guardado aparte.
+That remains **parked**, with the `reunir` mode's code saved aside.
 
-La partición es el escenario del paper y **no está probada**. Decirlo es parte del
-estado del proyecto.
+The partition is the paper's scenario and **it is not tested**. Saying it is part of the
+project's state.
