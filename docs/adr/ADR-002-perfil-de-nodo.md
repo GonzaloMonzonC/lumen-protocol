@@ -1,41 +1,40 @@
-# ADR-002 — Perfil de nodo: un binario, varias filas
+# ADR-002 — Node profile: one binary, several rows
 
-**Fecha:** 24-nov-2026
-**Estado:** aceptado (decisión de Gonzalo)
-**Contexto:** paper P2P + auditoría del repo (`lumen-znet/tests/quic_e2e.rs`, `host.rs:1440`, `quic.rs:115`)
+**Date:** 2026-11-24
+**Status:** accepted (Gonzalo's decision)
+**Context:** P2P paper + repo audit (`lumen-znet/tests/quic_e2e.rs`, `host.rs:1440`, `quic.rs:115`)
+
+[Español](ADR-002-perfil-de-nodo_ES.md)
 
 ---
 
-## Decisión
+## Decision
 
-Existe **un solo producto de nodo** (`lumen-nodo`). PC, NAS y barco son **el mismo
-binario** con distinta fila de configuración. El **navegador es otro producto**
-y no entra en esta tabla.
+There is **a single node product** (`lumen-nodo`). PC, NAS and boat are **the same binary** with a different
+configuration row. **The browser is another product** and does not enter this table.
 
-## Por qué el navegador queda fuera
+## Why the browser is left out
 
-No es una valoración: es una incapacidad medida.
+It is not a judgement: it is a measured incapacity.
 
-| lo que el nodo necesita | nativo | navegador |
+| what the node needs | native | browser |
 |---|---|---|
-| socket UDP | `UdpSocket::bind` | no existe |
-| QUIC con TLS 1.3 | `quinn` + `rustls` | hay que usar WebTransport (otra API) |
-| disco propio | `std::fs` + sqlite | OPFS, no implementado |
-| reloj estable | `Instant::now` | aproximado, la pestaña duerme |
-| seguir vivo | es un proceso | lo mata el usuario |
-| compilar a wasm | — | **hoy falla** (`getrandom`) |
+| UDP socket | `UdpSocket::bind` | does not exist |
+| QUIC with TLS 1.3 | `quinn` + `rustls` | WebTransport has to be used (another API) |
+| its own disk | `std::fs` + sqlite | OPFS, not implemented |
+| stable clock | `Instant::now` | approximate, the tab sleeps |
+| staying alive | it is a process | the user kills it |
+| compiling to wasm | — | **fails today** (`getrandom`) |
 
-Además `host.rs:2832` devuelve error a propósito en `web:fetch` dentro de WASM:
-por diseño, el navegador no es un par de red. Comparte **el frame** y **el trait
-`Host`**; no comparte ciclo de vida.
+Also `host.rs:2832` returns an error on purpose in `web:fetch` inside WASM: by design, the browser is not a
+network peer. It shares **the frame** and **the `Host` trait**; it does not share a lifecycle.
 
 ---
 
-## El perfil (la tabla)
+## The profile (the table)
 
-La tabla vive en la PDB, bajo `^SYS("NET",...)`. **Solo puede contener valores
-cuyo código existe y tiene test.** Un valor sin implementación no es un valor:
-es una mentira con forma de bandera.
+The table lives in the PDB, under `^SYS("NET",...)`. **It can only contain values whose code exists and has a
+test.** A value without an implementation is not a value: it is a lie shaped like a flag.
 
 ```m
 ^SYS("NET","mode")         = "lan" | "wan" | "offline"
@@ -51,107 +50,100 @@ es una mentira con forma de bandera.
 ^SYS("NET","auth")         = "macaroon" | "hmac" | "dev"
 ```
 
-`*` = **no implementado**. El binario arranca y lo dice en la cara, no en un log.
+`*` = **not implemented**. The binary starts and says it to your face, not in a log.
 
-### Estado real de cada valor (medido, no supuesto)
+### Real state of each value (measured, not assumed)
 
-| valor | código | prueba |
+| value | code | proof |
 |---|---|---|
-| `mode=lan` | sí | `quic_e2e` en LAN/localhost |
-| `mode=offline` | sí | no abre endpoint (trivial) |
-| `mode=wan` | **parcial** | QUIC funciona; NAT no (no hay ICE/STUN) |
-| `role=hub` | sí | acepta y escribe en PDB |
-| `role=store` | sí | idem + sirve `pull` |
-| `role=edge` | sí | conecta hacia afuera |
-| `discovery=multicast` | **sí** (ver ADR-004) | `lumen-flota::descubrir` + `anuncio` v2: multicast, `bind_reutilizable`, anuncio binario **firmado con capacidades**, verificado en 3 nodos el 9-dic-2026 |
-| `discovery=none` | sí | requiere peer explícito |
-| `transport=quic` | **sí** | `lumen-znet/tests/quic_e2e.rs:20` verde |
-| `transport=shm` | sí | `shm.rs` |
-| **`identity=pin`** | **sí** | `PinnedVerifier` + `pinned_client_config` en `quic.rs`; `lumen-znet/tests/pin_e2e.rs` verde (2/2) |
-| `identity=none` | sí | `SkipCertVerifier` — solo dev |
-| **`identity=pubkey`** | **sí** | `identidad.rs` (Ed25519) + `tests/flota_pki.rs` (6 tests: flota propia acepta, flota ajena rechaza, impostor rechazado) |
-| `sign=none` | sí | — |
-| `sign=hash-chain` | **sí** | `cadena.rs` + `tests/cadena_lmdb.rs` (borra la muestra 5 de 8 y la localiza, incluso tras reabrir el LMDB) |
-| `auth=macaroon` | sí (Python) | `tests_macaroon.py` 31/31 |
-| `auth=hmac` | sí | DDP firmado, verificado hoy |
-| `auth=dev` | sí | **y debe negarse a escuchar fuera de 127.0.0.1** |
+| `mode=lan` | yes | `quic_e2e` on LAN/localhost |
+| `mode=offline` | yes | does not open endpoint (trivial) |
+| `mode=wan` | **partial** | QUIC works; NAT does not (no ICE/STUN) |
+| `role=hub` | yes | accepts and writes to PDB |
+| `role=store` | yes | same + serves `pull` |
+| `role=edge` | yes | connects outwards |
+| `discovery=multicast` | **yes** (see ADR-004) | `lumen-flota::descubrir` + `anuncio` v2: multicast, `bind_reutilizable`, binary announcement **signed with capabilities**, verified on 3 nodes on 2026-12-09 |
+| `discovery=none` | yes | requires explicit peer |
+| `transport=quic` | **yes** | `lumen-znet/tests/quic_e2e.rs:20` green |
+| `transport=shm` | yes | `shm.rs` |
+| **`identity=pin`** | **yes** | `PinnedVerifier` + `pinned_client_config` in `quic.rs`; `lumen-znet/tests/pin_e2e.rs` green (2/2) |
+| `identity=none` | yes | `SkipCertVerifier` — dev only |
+| **`identity=pubkey`** | **yes** | `identidad.rs` (Ed25519) + `tests/flota_pki.rs` (6 tests: own fleet accepts, foreign fleet rejects, impostor rejected) |
+| `sign=none` | yes | — |
+| `sign=hash-chain` | **yes** | `cadena.rs` + `tests/cadena_lmdb.rs` (deletes sample 5 of 8 and locates it, even after reopening the LMDB) |
+| `auth=macaroon` | yes (Python) | `tests_macaroon.py` 31/31 |
+| `auth=hmac` | yes | DDP signed, verified today |
+| `auth=dev` | yes | **and must refuse to listen outside 127.0.0.1** |
 
-### `storage` — el motor es configuración, no build
+### `storage` — the engine is configuration, not build
 
-`sqlite` carga la base en RAM al abrir; `lmdb` lee por mmap sin precarga, que es
-lo que permite a un nodo con la PDB grande arrancar en segundos. Elegirlo es una
-fila del perfil, no un recompilado distinto.
+`sqlite` loads the database into RAM on open; `lmdb` reads by mmap without preloading, which is what allows a
+node with a large PDB to start in seconds. Choosing it is a row of the profile, not a different recompile.
 
-| valor | motor | verificado |
+| value | engine | verified |
 |---|---|---|
-| `storage=lmdb` | `MemoryHost::from_lmdb` (mmap, directorio) | escribe, **persiste tras cerrar y reabrir**, y ve la **misma clave** que sqlite (`lmdb_y_sqlite_ven_la_misma_clave`) |
-| `storage=sqlite` | `MemoryHost::from_sqlite` (fichero) | escribe y persiste tras reabrir |
+| `storage=lmdb` | `MemoryHost::from_lmdb` (mmap, directory) | writes, **persists after closing and reopening**, and sees the **same key** as sqlite (`lmdb_y_sqlite_ven_la_misma_clave`) |
+| `storage=sqlite` | `MemoryHost::from_sqlite` (file) | writes and persists after reopening |
 
-Si se pide `storage=lmdb` en un binario compilado sin la feature `motor-lmdb`,
-`validate()` devuelve `NotImplemented` y **el nodo no arranca**: arrancar
-leyendo con sqlite mientras la config dice lmdb sería exactamente la mentira que
-este ADR prohíbe.
+If `storage=lmdb` is requested in a binary compiled without the `motor-lmdb` feature, `validate()` returns
+`NotImplemented` and **the node does not start**: starting by reading with sqlite while the config says lmdb
+would be exactly the lie this ADR forbids.
 
-⚠️ Confusión clásica: **sqlite trabaja sobre un fichero, LMDB sobre un
-DIRECTORIO** (`data.mdb` + `lock.mdb`). El binario imprime cuál usa y de dónde
-sale antes de servir.
+⚠️ Classic confusion: **sqlite works on a file, LMDB on a DIRECTORY** (`data.mdb` + `lock.mdb`). The binary
+prints which one it uses and where it comes from before serving.
 
 ---
 
-## Bug de transporte encontrado al conectar dos nodos (24-nov-2026)
+## Transport bug found when connecting two nodes (2026-11-24)
 
-El primer día que dos `lumen-nodo` hablaron de verdad, el receptor procesó
-**frames válidos de longitud 0** después de cada frame bueno: 6 frames
-"aplicados" y 8.223 bytes cuando se habían enviado 31.
+The first day two `lumen-nodo` really talked, the receiver processed **valid frames of length 0** after each
+good frame: 6 frames "applied" and 8,223 bytes when 31 had been sent.
 
-No era el nodo: era `QuicTransport::read`. `read_buffer` se redimensiona a
-65.536 con ceros y `recv.read` solo llena los primeros `n`; la condición de
-"quedan pendientes" comparaba contra el **tamaño del Vec** (65.536) en lugar de
-contra los bytes leídos. Resultado: tras la primera lectura real, la siguiente
-entregaba ~65 KB de relleno y **perdía** los bytes de la segunda lectura.
+It was not the node: it was `QuicTransport::read`. `read_buffer` is resized to 65,536 with zeros and
+`recv.read` only fills the first `n`; the "still pending" condition compared against the **size of the Vec**
+(65,536) instead of against the bytes read. Result: after the first real read, the next one delivered ~65 KB
+of padding and **lost** the bytes of the second read.
 
-Arreglado con un campo `read_len` (bytes reales) y regresión en
-`lumen-znet/tests/read_sin_relleno.rs`. Afectaba a **cualquier** consumidor del
-transporte (nodo, znet, MCP), no solo al nodo. Commit `98083504`.
+Fixed with a `read_len` field (real bytes) and a regression in `lumen-znet/tests/read_sin_relleno.rs`. It
+affected **any** consumer of the transport (node, znet, MCP), not only the node. Commit `98083504`.
 
-**Lección para el ADR:** este fallo no se veía leyendo el código ni con tests
-unitarios del codec. Salió al ejecutar dos procesos. Es el argumento más fuerte
-para que el ADR exija *código con test ejecutado*, y no solo código.
+**Lesson for the ADR:** this failure was not visible by reading the code nor with unit tests of the codec.
+It came out when running two processes. It is the strongest argument for the ADR to demand *code with an
+executed test*, and not only code.
 
-### `identity=pin` — qué hace exactamente
+### `identity=pin` — what it does exactly
 
-El cliente QUIC compara la huella SHA-256 del certificado que presenta el par
-con la fijada en `^SYS("NET","pin")`. Si no coincide, **el handshake no se
-completa** — no hay conexión, no hay "aviso y sigo".
+The QUIC client compares the SHA-256 fingerprint of the certificate the peer presents with the one fixed in
+`^SYS("NET","pin")`. If they do not match, **the handshake does not complete** — there is no connection, no
+"warning and continue".
 
-No es PKI: no hay autoridad ni cadena de confianza. Es "confío exactamente en
-este nodo y en ningún otro", que es lo que un PC↔NAS necesita antes de que
-exista una raíz de flota. La huella se obtiene del propio nodo servidor
-(`server_with_pin()` la devuelve al arrancar).
+It is not PKI: there is no authority nor chain of trust. It is "I trust exactly this node and no other",
+which is what a PC↔NAS needs before a fleet root exists. The fingerprint is obtained from the server node
+itself (`server_with_pin()` returns it on startup).
 
-**Verificado** (`lumen-znet/tests/pin_e2e.rs`): con la huella correcta el frame
-DDP viaja y vuelve intacto; con la huella de otro nodo, el handshake falla.
+**Verified** (`lumen-znet/tests/pin_e2e.rs`): with the right fingerprint the DDP frame travels and returns
+intact; with another node's fingerprint, the handshake fails.
 
 ---
 
-## Regla de la seguridad sobre la configuración
+## Rule of security over configuration
 
-**Un `mode=lan` con `auth=dev` no puede escuchar en `0.0.0.0`.** Sin excepción.
-Un modo de desarrollo que acepta conexiones de la red no es un modo de
-desarrollo: es una puerta abierta con una etiqueta que dice "dev".
+**A `mode=lan` with `auth=dev` cannot listen on `0.0.0.0`.** Without exception.
+A development mode that accepts connections from the network is not a development mode: it is an open door
+with a label that says "dev".
 
-El binario valida su perfil al arrancar y **se niega a arrancar** si el perfil
-es incoherente. No avisa y sigue: no arranca.
+The binary validates its profile on startup and **refuses to start** if the profile is incoherent. It does
+not warn and continue: it does not start.
 
 ---
 
-## Perfiles de referencia
+## Reference profiles
 
-Actualizado el 9-dic-2026: la flota de cuatro nodos (neferu, asus, surface6, L13)
-corre con **`identity=pubkey`**, no `pin`. `pin` sigue siendo válido para un
-PC↔NAS suelto, pero no permite flota (no hay registro de quién es quién).
+Updated 2026-12-09: the fleet of four nodes (neferu, asus, surface6, L13) runs with **`identity=pubkey`**, not
+`pin`. `pin` is still valid for a loose PC↔NAS, but it does not allow a fleet (there is no record of who is
+who).
 
-| | PC (L13) | NAS (Neferu) | Barco |
+| | PC (L13) | NAS (Neferu) | Boat |
 |---|---|---|---|
 | `mode` | `lan` | `lan` | `wan` |
 | `role` | `hub` | `store` | `edge` |
@@ -161,19 +153,17 @@ PC↔NAS suelto, pero no permite flota (no hay registro de quién es quién).
 | `sign` | `none` | `none` | `hash-chain` |
 | `auth` | `hmac` | `hmac` | `macaroon` |
 
-`identity=pin` sigue disponible y es la capa de transporte (fija el certificado
-TLS); `pubkey` es la capa de autoría del dato. Pueden convivir.
+`identity=pin` is still available and is the transport layer (fixes the TLS certificate); `pubkey` is the
+authorship layer of the datum. They can coexist.
 
-**Todos los valores de la tabla tienen código y test ejecutado.** Solo queda
-`discovery=seeds` sin implementar.
+**All the values in the table have code and an executed test.** Only `discovery=seeds` remains unimplemented.
 
 ---
 
-## `identity=pubkey` — autoría y flota
+## `identity=pubkey` — authorship and fleet
 
-Con `pin`, la confianza es un hash copiado a mano: sirve para PC↔NAS, no para
-una flota. Aquí **el nodo es su clave** (Ed25519) y hay una **raíz de armador**
-que firma las claves de sus barcos:
+With `pin`, trust is a hash copied by hand: it serves for PC↔NAS, not for a fleet. Here **the node is its
+key** (Ed25519) and there is a **shipowner root** that signs the keys of its boats:
 
 ```text
   RAÍZ DEL ARMADOR (Ed25519)
@@ -181,79 +171,73 @@ que firma las claves de sus barcos:
                     └── firma ──▶ sus muestras
 ```
 
-Un barco acepta a otro si su clave **cuelga de la raíz de su armador** — sin
-listas de hashes y sin autoridad remota.
+A boat accepts another if its key **hangs from the root of its shipowner** — without hash lists and without
+a remote authority.
 
-### Qué distingue esto de `sign=hash-chain`
+### What distinguishes this from `sign=hash-chain`
 
 | | `sign=hash-chain` | `identity=pubkey` |
 |---|---|---|
-| prueba | que no falta ningún tramo | **quién** escribió |
-| prueba | que nadie alteró una muestra | de qué flota es |
-| **no** prueba | quién escribió | que el dato sea verdadero |
+| proves | that no stretch is missing | **who** wrote |
+| proves | that nobody altered a sample | which fleet it is from |
+| **does not** prove | who wrote | that the datum is true |
 
-**Las dos juntas sí son una bitácora defendible**: cadena + firma + flota.
+**Both together are a defensible logbook**: chain + signature + fleet.
 
-### Capas, no sustitutos
+### Layers, not substitutes
 
-`pin` verifica el certificado **del transporte** (TLS). `pubkey` verifica
-**autoría del dato**. No compiten: un nodo puede tener pin y pubkey a la vez.
+`pin` verifies the certificate **of the transport** (TLS). `pubkey` verifies **authorship of the datum**.
+They do not compete: a node can have pin and pubkey at the same time.
 
-### Decisión: se rechaza por flota, no por firma
+### Decision: it is rejected by fleet, not by signature
 
-Un barco de otra armadora puede presentar una firma **criptográficamente
-perfecta** y aun así se rechaza. Ese es el test que importa
-(`un_barco_de_otra_flota_se_rechaza_aunque_firme_bien`): para un armador, "la
-firma es buena" no basta; tiene que ser **de esta flota**.
+A boat from another shipowner can present a **cryptographically perfect** signature and still be rejected.
+That is the test that matters (`un_barco_de_otra_flota_se_rechaza_aunque_firme_bien`): for a shipowner, "the
+signature is good" is not enough; it has to be **from this fleet**.
 
-### Custodia de la raíz
+### Custody of the root
 
-La semilla de la raíz es la llave de toda la flota. Si se filtra, hay que
-**reemitir todos los certificados**. El binario lo avisa al generarla
-(`--nueva-raiz`) y recomienda guardarla offline.
+The root's seed is the key to the whole fleet. If it leaks, **all the certificates have to be reissued**. The
+binary warns when generating it (`--nueva-raiz`) and recommends keeping it offline.
 
 ---
 
-## `sign=hash-chain` — integridad, no autoría
+## `sign=hash-chain` — integrity, not authorship
 
-El valor se guarda encadenado, en texto plano legible desde M:
+The value is stored chained, in plain text readable from M:
 
 ```
-<valor>|<prev_hash>|<hash>          hash = sha256(prev || valor)
+|<valor>|<prev_hash>|<hash>          hash = sha256(prev || valor)
 ```
 
-Cada 100 muestras se sella el bloque (`sha256(sello_anterior || hashes...)`),
-lo que permite verificar 21.600 muestras con 216 comprobaciones en vez de
-21.600 — la diferencia entre verificar a bordo o no poder.
+Every 100 samples the block is sealed (`sha256(sello_anterior || hashes...)`), which allows verifying 21,600
+samples with 216 checks instead of 21,600 — the difference between verifying on board or not being able to.
 
-**⚠️ Lo que la cadena prueba y lo que no:**
+**⚠️ What the chain proves and what it does not:**
 
-| prueba | no prueba |
+| proves | does not prove |
 |---|---|
-| que no falta ningún tramo (y cuál falta) | **quién** escribió las muestras |
-| que nadie alteró una muestra sin romper la cadena | que el emisor sea quien dice ser |
-| que el orden es el correcto | que el dato sea verdadero |
+| that no stretch is missing (and which one is) | **who** wrote the samples |
+| that nobody altered a sample without breaking the chain | that the sender is who it says it is |
+| that the order is the right one | that the datum is true |
 
-Para autoría hace falta `identity=pubkey` (implementado: `identidad.rs` +
-`tests/flota_pki.rs`). `pin` **no** da autoría del dato: sólo fija el certificado
-del transporte. Decir "firmado" cuando solo hay cadena —o sólo hay pin— es
-exactamente el tipo de exageración que este ADR existe para evitar.
+For authorship `identity=pubkey` is needed (implemented: `identidad.rs` + `tests/flota_pki.rs`). `pin` does
+**not** give authorship of the datum: it only fixes the transport's certificate. Saying "signed" when there
+is only a chain — or only a pin — is exactly the kind of exaggeration this ADR exists to avoid.
 
-**Reescribir el pasado se rechaza:** encadenar una muestra anterior a la última
-de su serie rompería todo lo que cuelga de ella, así que el nodo lo niega.
+**Rewriting the past is rejected:** chaining a sample earlier than the last of its series would break
+everything that hangs from it, so the node denies it.
 
-**El estado vive en `^CADENA` y no se acepta por red.** Si un par pudiera
-escribir el "último hash", falsearía el pasado de una serie entera. Es una
-caché, no la verdad: si se pierde, se reconstruye recorriendo la serie con
-`--verificar`.
+**The state lives in `^CADENA` and is not accepted over the network.** If a peer could write the "last
+hash", it would falsify the past of an entire series. It is a cache, not the truth: if it is lost, it is
+rebuilt by walking the series with `--verificar`.
 
 ---
 
-## Consecuencias
+## Consequences
 
-**A favor:** un bug se arregla en los tres sitios a la vez. La cadena de hashes
-se activa en los barcos con una fila, no con un fork.
+**In favour:** one bug is fixed in the three places at once. The hash chain is activated on the boats with a
+row, not with a fork.
 
-**En contra:** un perfil mentiroso arruina la ventaja. De ahí la regla de
-"ningún valor sin código y test", que es la única cosa que impide que esta
-tabla se convierta en el paper otra vez.
+**Against:** a lying profile ruins the advantage. Hence the rule of "no value without code and test", which
+is the only thing that prevents this table from becoming the paper again.
