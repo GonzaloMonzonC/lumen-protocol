@@ -25,6 +25,8 @@
 | [MAPSIZE-EN-EL-PERFIL.md](MAPSIZE-EN-EL-PERFIL.md) | `MAPSIZE` en el perfil — una sola fuente de verdad | ES |
 | [MAPSIZE-POR-AMBITO.md](MAPSIZE-POR-AMBITO.md) | `MAPSIZE` — por qué un número fijo no sirve | ES |
 | [NAS-LOTE-Y-QUIC-MEDIDO.md](NAS-LOTE-Y-QUIC-MEDIDO.md) | Lote y QUIC medidos en la NAS | ES |
+| [nodos-experto-diseno.md](nodos-experto-diseno.md) | Knowledge nodes: one expert per domain | EN |
+| [nodos-experto-diseno_ES.md](nodos-experto-diseno_ES.md) | Nodos de conocimiento: un experto por dominio | ES |
 | [PROCEDIMIENTO-nodo-asus.md](PROCEDIMIENTO-nodo-asus.md) | PROCEDIMIENTO — conectar el Asus como nodo a cadences.app | ES |
 | [PUMP-ESTADO.md](PUMP-ESTADO.md) | `pump_estado()` — cierra la ambigüedad también en el ciclo completo | ES |
 | [QUIC-SERVIDOR-PARALELO.md](QUIC-SERVIDOR-PARALELO.md) | Servidor QUIC paralelo — de 10 a 40 barcos | ES |
