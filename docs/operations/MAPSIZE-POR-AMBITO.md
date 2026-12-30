@@ -1,29 +1,33 @@
-# `MAPSIZE` — por qué un número fijo no sirve
+# `MAPSIZE` — why a fixed number does not work
 
-> 2026-11-24. Pregunta de Gonzalo: *"¿un mapsize de 1 GB no sería descabellado?"*
-> Respuesta corta: **no es descabellado para barcos, y es insuficiente para
-> ledger.** El problema no es el número, es que sea fijo.
+> 2026-11-24. Gonzalo's question: *"wouldn't a 1 GB mapsize be unreasonable?"*
+> Short answer: **it is not unreasonable for boats, and it is insufficient for a ledger.**
+> The problem is not the number, it is that it is fixed.
+
+[Español](MAPSIZE-POR-AMBITO_ES.md)
 
 ---
 
-## 1 · 1 GB por ámbito
+## 1 · 1 GB per scope
 
-| Ámbito | Hechos/día | 1 GB aguanta |
+| Scope | Facts/day | 1 GB holds |
 |---|---:|---|
-| **40 barcos** (1 Hz, 6 h) | 864.000 | **~24 días** ✅ |
-| **Enjambre de 1.000 drones** (10 Hz) | 10.000.000 | **~2 días** ⚠️ |
-| **Ledger cripto, 1 M usuarios** (5 tx/día) | 5.000.000 | **~4 horas** ❌ |
-| **Ledger serio** (referencia Visa) | 1.000.000.000 | **~1 minuto** ❌ |
+| **40 boats** (1 Hz, 6 h) | 864,000 | **~24 days** ✅ |
+| **Swarm of 1,000 drones** (10 Hz) | 10,000,000 | **~2 days** ⚠️ |
+| **Crypto ledger, 1 M users** (5 tx/day) | 5,000,000 | **~4 hours** ❌ |
+| **Serious ledger** (Visa reference) | 1,000,000,000 | **~1 minute** ❌ |
 
-*Cálculo con ~500 B por hecho (valor + hash 64 hex + firma 128 hex + metadatos + overhead LMDB).*
+*Calculation with ~500 B per fact (value + 64 hex hash + 128 hex signature + metadata +
+LMDB overhead).*
 
-**Para barcos, 1 GB da casi un mes.** Es razonable.
+**For boats, 1 GB gives almost a month.** It is reasonable.
 
-**Para el ledger que describes, 1 GB no llega ni a una tarde.**
+**For the ledger you describe, 1 GB does not even last an afternoon.**
 
-## 2 · El techo duro: 32 bits
+## 2 · The hard ceiling: 32 bits
 
-Y hay algo peor que el tamaño: **en 32 bits el mapa no puede pasar de ~1,4 GB**.
+And there is something worse than the size: **on 32 bits the map cannot go above
+~1.4 GB**.
 
 ```rust
 // Esto YA está en lmdb_store.rs
@@ -32,96 +36,96 @@ if cfg!(target_pointer_width = "32") && mapsize_mb > 1400 {
 }
 ```
 
-Un nodo ARMv7 (el caso de la NAS, kernel 3.2) **no puede tener más de 1,4 GB de
-mapa, punto**. No es configuración: es el espacio de direcciones del proceso.
+An ARMv7 node (the NAS case, kernel 3.2) **cannot have more than 1.4 GB of map, period**.
+It is not configuration: it is the process's address space.
 
-**Consecuencia:** un nodo de 32 bits no sirve como hub de un ledger. Sirve como
-nodo de barcos, y con retención.
+**Consequence:** a 32-bit node does not serve as a ledger hub. It serves as a boat node,
+and with retention.
 
-## 3 · Por qué un número fijo es el error de raíz
+## 3 · Why a fixed number is the root error
 
-Elegir `MAPSIZE` al arrancar obliga a **adivinar el futuro**:
+Choosing `MAPSIZE` at startup forces you to **guess the future**:
 
-- Si pones poco → `MDB_MAP_FULL` en producción, con el sistema perdiendo datos.
-- Si pones mucho → reservas un espacio de direcciones enorme que puede no caber
-  (sobre todo en 32 bits).
-- Y **no puedes cambiar de idea sin reiniciar**.
+- If you put little → `MDB_MAP_FULL` in production, with the system losing data.
+- If you put a lot → you reserve a huge address space that may not fit (especially on
+  32 bits).
+- And **you cannot change your mind without restarting**.
 
-Para un barco, adivinar es fácil: sabes cuántas muestras por hora. Para un
-ledger con usuarios que crecen, **es imposible**.
+For a boat, guessing is easy: you know how many samples per hour. For a ledger with
+growing users, **it is impossible**.
 
-## 4 · LMDB sí sabe crecer — y no lo estamos usando
+## 4 · LMDB does know how to grow — and we are not using it
 
-`mdb_env_set_mapsize()` existe y permite **ampliar el mapa en caliente**, sin
-cerrar el entorno ni perder datos:
+`mdb_env_set_mapsize()` exists and allows **extending the map hot**, without closing the
+environment or losing data:
 
 ```c
 int mdb_env_set_mapsize(MDB_env *env, size_t size);
 ```
 
-Está en el vendor (`lmdb-master-sys/src/bindings.rs:261`). **No se usa.**
+It is in the vendor (`lmdb-master-sys/src/bindings.rs:261`). **It is not used.**
 
-La secuencia correcta ante `MDB_MAP_FULL` es:
+The correct sequence on `MDB_MAP_FULL` is:
 
-1. Detectar el error (hoy se descarta: ese fue el bug que costó horas).
-2. Calcular el tamaño actual con `mdb_env_info()`.
-3. Ampliar con `mdb_env_set_mapsize()` — el doble, por ejemplo.
-4. **Reintentar la escritura.**
+1. Detect the error (today it is discarded: that was the bug that cost hours).
+2. Compute the current size with `mdb_env_info()`.
+3. Extend with `mdb_env_set_mapsize()` — double, for example.
+4. **Retry the write.**
 
-Sin reiniciar, sin perder nada, sin adivinar.
+Without restarting, without losing anything, without guessing.
 
-## 5 · La propuesta
+## 5 · The proposal
 
-### 5.1 `MAPSIZE` como **suelo**, no como techo
+### 5.1 `MAPSIZE` as a **floor**, not a ceiling
 
-- El valor de arranque es una **estimación inicial**, no una promesa.
-- Si se llena, el nodo **crece solo**, con un aviso en el log.
+- The startup value is an **initial estimate**, not a promise.
+- If it fills, the node **grows on its own**, with a warning in the log.
 
-### 5.2 En el perfil, junto a la durabilidad
+### 5.2 In the profile, next to durability
 
-| Perfil | `mapsize_inicial` | Crecimiento |
+| Profile | `mapsize_inicial` | Growth |
 |---|---:|---|
-| barco | 512 MB | sí, hasta 1,4 GB (32 bits) |
-| enjambre | 1 GB | sí |
-| ledger | 8 GB | sí, sin techo en 64 bits |
-| config | 64 MB | no hace falta |
+| barco | 512 MB | yes, up to 1.4 GB (32 bits) |
+| enjambre | 1 GB | yes |
+| ledger | 8 GB | yes, no ceiling on 64 bits |
+| config | 64 MB | not needed |
 
-### 5.3 `MDB_MAP_FULL` con nombre propio
+### 5.3 `MDB_MAP_FULL` with its own name
 
-Hoy es un string dentro de un `Host(...)` anidado:
+Today it is a string inside a nested `Host(...)`:
 
 ```
 guardar: Host("\"LMDB commit(set): MDB_MAP_FULL: Environment mapsize limit reached\"")
 ```
 
-Debería ser `ErrorAlmacen::MapaLleno { ocupado, limite }`. Es un error **esperable
-y recuperable**, no una excepción genérica.
+It should be `ErrorAlmacen::MapaLleno { ocupado, limite }`. It is an **expected and
+recoverable** error, not a generic exception.
 
-## 6 · Y una pregunta de fondo que conviene hacerse ahora
+## 6 · And a deeper question worth asking now
 
-**¿LMDB es el motor correcto para un ledger de millones de usuarios?**
+**Is LMDB the right engine for a ledger of millions of users?**
 
-| | LMDB | Lo que pide un ledger |
+| | LMDB | What a ledger asks for |
 |---|---|---|
-| Escritura | **un escritor a la vez** | muchos en paralelo |
-| Mapa | uno por proceso | distribuido |
-| Escala | vertical (más disco) | horizontal (más nodos) |
-| Retención | todo en el mapa | histórico fuera |
+| Write | **one writer at a time** | many in parallel |
+| Map | one per process | distributed |
+| Scale | vertical (more disk) | horizontal (more nodes) |
+| Retention | everything in the map | history out |
 
-**LMDB es un motor de un solo escritor.** Para barcos es perfecto: cada barco
-escribe lo suyo. Para un ledger con millones de usuarios **escribiendo a la vez**,
-el cuello no será el mapa: será que **solo puede escribir uno cada vez**.
+**LMDB is a single-writer engine.** For boats it is perfect: each boat writes its own.
+For a ledger with millions of users **writing at once**, the bottleneck will not be the
+map: it will be that **only one can write at a time**.
 
-Eso no se arregla con `MAPSIZE`. Se arregla con **sharding**: cada nodo es dueño
-de un rango de cuentas, y la replicación ya está resuelta. El ledger no es un
-nodo grande: es **muchos nodos pequeños**, cada uno con su LMDB.
+That is not fixed with `MAPSIZE`. It is fixed with **sharding**: each node owns a range
+of accounts, and replication is already solved. The ledger is not one big node: it is
+**many small nodes**, each with its own LMDB.
 
-## 7 · Resumen
+## 7 · Summary
 
-| Pregunta | Respuesta |
+| Question | Answer |
 |---|---|
-| ¿1 GB es descabellado? | No. Para barcos da ~24 días |
-| ¿Basta para el ledger? | No. 1 GB = ~4 h con 1 M usuarios |
-| ¿Cuál es el número bueno? | **Ninguno fijo**: que crezca solo |
-| ¿Puede crecer LMDB? | **Sí**, `mdb_env_set_mapsize`, y no lo usamos |
-| ¿Es LMDB el motor del ledger? | Sí, **pero con sharding**, no como nodo único |
+| Is 1 GB unreasonable? | No. For boats it gives ~24 days |
+| Is it enough for the ledger? | No. 1 GB = ~4 h with 1 M users |
+| What is the good number? | **None fixed**: let it grow on its own |
+| Can LMDB grow? | **Yes**, `mdb_env_set_mapsize`, and we do not use it |
+| Is LMDB the ledger's engine? | Yes, **but with sharding**, not as a single node |

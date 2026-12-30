@@ -74,6 +74,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [QUIC-SERVIDOR-PARALELO.md](operations/QUIC-SERVIDOR-PARALELO.md) | [QUIC-SERVIDOR-PARALELO_ES.md](operations/QUIC-SERVIDOR-PARALELO_ES.md) | ✅ Pair |
 | [build-wasm.md](operations/build-wasm.md) | [build-wasm_ES.md](operations/build-wasm_ES.md) | ✅ Pair |
 | [NAS-LOTE-Y-QUIC-MEDIDO.md](operations/NAS-LOTE-Y-QUIC-MEDIDO.md) | [NAS-LOTE-Y-QUIC-MEDIDO_ES.md](operations/NAS-LOTE-Y-QUIC-MEDIDO_ES.md) | ✅ Pair |
+| [MAPSIZE-POR-AMBITO.md](operations/MAPSIZE-POR-AMBITO.md) | [MAPSIZE-POR-AMBITO_ES.md](operations/MAPSIZE-POR-AMBITO_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

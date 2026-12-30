@@ -33,7 +33,8 @@
 | [lumen_thinking_usage.md](lumen_thinking_usage.md) | Lumen Thinking Tools — Usage Guide | EN |
 | [MAPSIZE-EN-EL-PERFIL.md](MAPSIZE-EN-EL-PERFIL.md) | MAPSIZE in the profile — a single source of truth | EN |
 | [MAPSIZE-EN-EL-PERFIL_ES.md](MAPSIZE-EN-EL-PERFIL_ES.md) | MAPSIZE en el perfil — una sola fuente de verdad | ES |
-| [MAPSIZE-POR-AMBITO.md](MAPSIZE-POR-AMBITO.md) | `MAPSIZE` — por qué un número fijo no sirve | ES |
+| [MAPSIZE-POR-AMBITO.md](MAPSIZE-POR-AMBITO.md) | MAPSIZE — why a fixed number does not work | EN |
+| [MAPSIZE-POR-AMBITO_ES.md](MAPSIZE-POR-AMBITO_ES.md) | MAPSIZE — por qué un número fijo no sirve | ES |
 | [NAS-LOTE-Y-QUIC-MEDIDO.md](NAS-LOTE-Y-QUIC-MEDIDO.md) | Batch and QUIC measured on the NAS | EN |
 | [NAS-LOTE-Y-QUIC-MEDIDO_ES.md](NAS-LOTE-Y-QUIC-MEDIDO_ES.md) | Lote y QUIC medidos en la NAS | ES |
 | [nodos-experto-diseno.md](nodos-experto-diseno.md) | Knowledge nodes: one expert per domain | EN |
