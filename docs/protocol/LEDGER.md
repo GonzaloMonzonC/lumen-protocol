@@ -8,6 +8,9 @@
 **Status: verified.** `lumen-nodo` — **312 tests, 0 failures**. Last full run: 2026-11-27, commit
 `e8b31ecb`.
 
+> **Updated 2026-12-29.** Verified against the code: `identidad.rs` and `descubrir.rs` live in
+> `lumen-flota/src/` (not `lumen-nodo`), and the line counts were refreshed.
+
 ---
 
 ## 0. The problem, in one paragraph
@@ -49,7 +52,7 @@ works against the `Host` trait.
 > attacker looks like a reinstall. With it, two branches in the same position are **visible**
 > instead of one silently overwriting the other.
 
-**Module:** [`hechos_store.rs`](../../implementations/rust/lumen-nodo/src/hechos_store.rs) (686 lines),
+**Module:** [`hechos_store.rs`](../../implementations/rust/lumen-nodo/src/hechos_store.rs) (796 lines),
 [`replicacion.rs`](../../implementations/rust/lumen-nodo/src/replicacion.rs).
 
 ---
@@ -67,7 +70,7 @@ So every **100 samples** the chain is **sealed**: a signed summary of the block.
 | "Is any fact missing?" | chain walk — a gap breaks the link |
 | "Can I verify without re-reading everything?" | **block seal every 100 samples** |
 
-**Module:** [`cadena.rs`](../../implementations/rust/lumen-nodo/src/cadena.rs) — 1,197 lines, 35 public
+**Module:** [`cadena.rs`](../../implementations/rust/lumen-nodo/src/cadena.rs) — 1,470 lines, 35 public
 functions.
 
 ---
@@ -124,7 +127,7 @@ Reception now verifies:
 4. The **fleet certificate** validates against the owner root.
 5. The certificate names **this** node, and the facts are actually its.
 
-**Module:** [`identidad.rs`](../../implementations/rust/lumen-nodo/src/identidad.rs) (517 lines),
+**Module:** [`identidad.rs`](../../implementations/rust/lumen-flota/src/identidad.rs) (1001 lines),
 [`entrada.rs`](../../implementations/rust/lumen-nodo/src/entrada.rs).
 **Tests:** [`flota_pki.rs`](../../implementations/rust/lumen-nodo/tests/flota_pki.rs),
 [`nodo_certificado.rs`](../../implementations/rust/lumen-nodo/tests/nodo_certificado.rs),
@@ -171,7 +174,7 @@ H2: SERIES 2 · BARCO-A:gps 20 · BARCO-B:gps 20 · TOTAL 40
 Two hubs, each with half the fleet, disconnected. After the link is restored, both hold the same
 state. **Zero facts lost.**
 
-**Module:** [`hechos_wire.rs`](../../implementations/rust/lumen-nodo/src/hechos_wire.rs) — 1,130
+**Module:** [`hechos_wire.rs`](../../implementations/rust/lumen-nodo/src/hechos_wire.rs) — 1,434
 lines, 36 public functions.
 **Tests:** [`reconvergencia.rs`](../../implementations/rust/lumen-nodo/tests/reconvergencia.rs),
 [`cierre_reconvergencia.rs`](../../implementations/rust/lumen-nodo/tests/cierre_reconvergencia.rs),
@@ -273,7 +276,7 @@ pin, in the same message.
 Nine tests cover the announcement round-trip, fingerprint integrity, corrupt payloads, truncated
 messages, version mismatch, self-identification, and address parsing.
 
-**Module:** [`descubrir.rs`](../../implementations/rust/lumen-nodo/src/descubrir.rs).
+**Module:** [`descubrir.rs`](../../implementations/rust/lumen-flota/src/descubrir.rs).
 **Tests:** [`descubrimiento.rs`](../../implementations/rust/lumen-nodo/tests/descubrimiento.rs).
 
 ---
@@ -292,7 +295,7 @@ to start**. It does not warn and continue.
 
 > *"That is the whole difference between infrastructure and a banner."*
 
-**Module:** [`profile.rs`](../../implementations/rust/lumen-nodo/src/profile.rs) (784 lines),
+**Module:** [`profile.rs`](../../implementations/rust/lumen-nodo/src/profile.rs) (1,166 lines),
 [`carga.rs`](../../implementations/rust/lumen-nodo/src/carga.rs).
 **Tests:** [`perfiles_json.rs`](../../implementations/rust/lumen-nodo/tests/perfiles_json.rs).
 
