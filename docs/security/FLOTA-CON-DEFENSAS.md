@@ -1,42 +1,43 @@
-# La flota con las defensas conectadas — y probadas
+# The fleet with the defences connected — and tested
 
-> 2026-11-26. Cierra el circuito: la cota de epoch y los conflictos ya no viven
-> solo en tests. **Se ejercitan con la flota real.**
+> 2026-11-26. Closes the circuit: the epoch quota and the conflicts no longer live only in tests.
+> **They are exercised with the real fleet.**
+
+[Español](FLOTA-CON-DEFENSAS_ES.md)
 
 ---
 
-## 1 · Lo que se conectó en `sim_flota`
+## 1 · What was connected in `sim_flota`
 
-| Antes | Ahora |
+| Before | Now |
 |---|---|
-| `recibir_hechos(...)` sin cota | **`recibir_hechos_con_cota(...)`** |
-| conflictos solo en el resumen (memoria) | **persistidos como hechos firmados** |
-| ramas apartadas, en memoria | **anotadas en la cuarentena persistida** |
+| `recibir_hechos(...)` without quota | **`recibir_hechos_con_cota(...)`** |
+| conflicts only in the summary (memory) | **persisted as signed facts** |
+| separate branches, in memory | **noted in the persisted quarantine** |
 
-Y el `FIN` ahora lo dice, para no tener que adivinar:
+And the `FIN` now says it, so as not to have to guess:
 
 ```
 FIN barcos=… aceptados=… rechazados=… conflictos=… cuarentena=… conflictos_persistidos=…
 ```
 
-## 2 · La flota sigue sin pérdidas
+## 2 · The fleet is still without losses
 
-| Barcos | Hechos | Aceptados |
+| Boats | Facts | Accepted |
 |---:|---:|---:|
-| 20 | 240.000 | **240.000** |
-| 40 | 240.000 | **240.000** |
-| **40** | **480.000** | **480.000** |
+| 20 | 240,000 | **240,000** |
+| 40 | 240,000 | **240,000** |
+| **40** | **480,000** | **480,000** |
 
-**Cero rechazos, cero cuarentenas** — porque no había nada que atacar. Que la
-defensa no se dispare cuando no toca es tan importante como que se dispare cuando
-toca.
+**Zero rejections, zero quarantines** — because there was nothing to attack. That the defence does not
+trigger when it should not is as important as that it triggers when it should.
 
-## 3 · Y la prueba del ataque
+## 3 · And the attack test
 
-Se añadió `LUMEN_EPOCH` al barco simulado, para poder **provocar** el ataque que
-la cota debe parar. Un dron comprometido mandaría un epoch imposible.
+`LUMEN_EPOCH` was added to the simulated boat, to be able to **provoke** the attack that the quota must stop.
+A compromised drone would send an impossible epoch.
 
-Tres barcos contra el hub: **dos legítimos y uno con epoch 999.999**.
+Three boats against the hub: **two legitimate and one with epoch 999,999**.
 
 ```
 BARCO 1: recibidos=50 aceptados=50 rechazados=0 conflictos=0
@@ -45,49 +46,45 @@ BARCO 2: recibidos=50 aceptados=0  rechazados=49 conflictos=0
                 — puede ser reinstalacion legitima o un nodo comprometido
 ```
 
-**El intruso no entra. Los legítimos sí.** Ni un hecho del atacante llega al
+**The intruder does not enter. The legitimate ones do.** Not a single fact from the attacker reaches the
 store.
 
-## 4 · Por qué esta prueba vale más que los tests
+## 4 · Why this test is worth more than the unit tests
 
-Los tests unitarios comprueban la función. **Esto comprueba que la función está
-conectada al camino real.**
+The unit tests check the function. **This one checks that the function is connected to the real path.**
 
-Es exactamente lo que faltaba: las cuatro piezas estaban probadas, y **tres de
-ellas no se ejecutaban en ningún sitio**. Hoy, si la cota se desconectara por
-error, esta prueba lo detectaría.
+That is exactly what was missing: the four pieces were tested, and **three of them were not running
+anywhere**. Today, if the quota were disconnected by mistake, this test would detect it.
 
-## 5 · Lo que se verifica y lo que no
+## 5 · What is verified and what is not
 
 | | |
 |---|---|
-| La cota rechaza un epoch imposible en la flota | ✅ |
-| Los barcos legítimos siguen entrando | ✅ |
-| Los conflictos se persisten | ✅ (en tests de integración) |
-| **Dos ramas partiéndose y reencontrándose en la flota** | ✅ **probado el 27-nov-2026** (`protocol/PARTICION-DIAGNOSTICO.md`) |
+| The quota rejects an impossible epoch in the fleet | ✅ |
+| The legitimate boats keep entering | ✅ |
+| The conflicts are persisted | ✅ (in integration tests) |
+| **Two branches splitting and meeting again in the fleet** | ✅ **tested on 2026-11-27** (`protocol/PARTICION-DIAGNOSTICO.md`) |
 
-**La partición quedó probada al día siguiente (27-nov-2026):** el escenario del paper
-—dos hubs, cada uno con sus barcos, y luego reunirlos— está cerrado y verificado
-contra el disco en `protocol/PARTICION-DIAGNOSTICO.md`. _(Actualizado 17-dic-2026:
-este párrafo decía «La partición real sigue sin probarse».)_
+**The partition was tested the next day (2026-11-27):** the paper's scenario —two hubs, each with its boats,
+and then bringing them together— is closed and verified against disk in `protocol/PARTICION-DIAGNOSTICO.md`.
+_(Updated 2026-12-17: this paragraph said «The real partition is still untested».)_
 
-## 6 · Estado del circuito
+## 6 · State of the circuit
 
-| Pieza | Construida | Cableada | **Probada con flota** |
+| Piece | Built | Wired | **Tested with fleet** |
 |---|:---:|:---:|:---:|
-| Tipado de hechos | ✅ | ✅ | ✅ |
-| Digest recalculable | ✅ | ✅ | ⬜ |
-| Hecho de conflicto | ✅ | ✅ | ⬜ |
-| Cota de epoch | ✅ | ✅ | ✅ |
-| Cuarentena persistida | ✅ | ✅ | ⬜ |
+| Typed facts | ✅ | ✅ | ✅ |
+| Recalculable digest | ✅ | ✅ | ⬜ |
+| Conflict fact | ✅ | ✅ | ⬜ |
+| Epoch quota | ✅ | ✅ | ✅ |
+| Persisted quarantine | ✅ | ✅ | ⬜ |
 
-**290 tests en `lumen-nodo`, todos verdes.**
+**290 tests in `lumen-nodo`, all green.**
 
-## 7 · Lo que falta
+## 7 · What is missing
 
-- **Partición real**: dos hubs, dos mitades de la flota, reunirlas y ver qué pasa.
-  Es el escenario del paper y **no está probado**.
-- **Digest y conflictos con la flota**: cableados y probados en integración, pero
-  no en la simulación de 40 nodos.
+- **Real partition**: two hubs, two halves of the fleet, bringing them together and seeing what happens. It is
+  the paper's scenario and **it is not tested**.
+- **Digest and conflicts with the fleet**: wired and tested in integration, but not in the 40-node simulation.
 
-**El ataque está cubierto; la partición también desde el 27-nov-2026 (ver §5).**
+**The attack is covered; the partition too since 2026-11-27 (see §5).**
