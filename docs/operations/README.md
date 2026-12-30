@@ -8,6 +8,8 @@
 
 | Document | Contents | Language |
 |---|---|---|
+| [asus-llm-puerta-nodos.md](asus-llm-puerta-nodos.md) | Node gateway for the demo: asus-llm | EN |
+| [asus-llm-puerta-nodos_ES.md](asus-llm-puerta-nodos_ES.md) | Puerta de los nodos para la demo: asus-llm | ES |
 | [BUG-CONTAR-SERIE.md](BUG-CONTAR-SERIE.md) | El bug de `contar_serie` / `leer_serie` — cerrado de raíz | ES |
 | [BUG-func-yield-return.md](BUG-func-yield-return.md) | RESUELTO — una `$$FUNC` que cede perdía su valor de retorno | ES |
 | [BUILD-I686-SO-VERIFICADO.md](BUILD-I686-SO-VERIFICADO.md) | .SO build verified (2026-10-01) — step by step | EN |
