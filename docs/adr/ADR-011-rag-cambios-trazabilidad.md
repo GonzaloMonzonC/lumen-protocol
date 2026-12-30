@@ -1,90 +1,83 @@
-# ADR-011 — RAG de cambios: trazabilidad del repo (índice aparte, enrutado por intención)
+# ADR-011 — Changes RAG: repo traceability (separate index, routed by intent)
 
-**Estado:** aceptado · 19-dic-2026 · **primera versión implementada** (índice de
-cambios + enrutado en la demo de voz)
-**Contexto previo:** ADR-010 (el RAG de la demo de voz: enumerar, medir, no degradar)
+**Status:** accepted · 2026-12-19 · **first version implemented** (changes index + routing in the voice demo)
+**Prior context:** ADR-010 (the voice demo's RAG: enumerate, measure, do not degrade)
 
-## El problema
+[Español](ADR-011-rag-cambios-trazabilidad_ES.md)
 
-El RAG contesta sobre lo que dicen los documentos; no sobre **cómo han cambiado**.
-«¿Cuándo se tocó el ADR-007?», «¿qué cambios hubo en lumen-wasm esta semana?»,
-«¿todos los cambios de este fichero?» no tienen material: el corpus son los `.md`,
-y el historial de git no estaba en ninguna parte (por trozo solo viajaban `gf/gl/gn`
-como números, sin fechas ni asuntos intermedios).
+## The problem
 
-Lo evidente (verter los commits en el mismo índice de documentos) tiene el mismo
-fallo que ya se midió con los README de sección: un vocabulario y unos textos
-cortos que **compiten** y tapan las respuestas de los documentos.
+The RAG answers about what the documents say; not about **how they have changed**.
+«When was ADR-007 touched?», «what changes were there in lumen-wasm this week?», «all the changes of this
+file?» have no material: the corpus is the `.md` files, and the git history was nowhere (per chunk only
+`gf/gl/gn` travelled as numbers, without dates nor in-between subjects).
 
-## Decisión
+The obvious thing (pouring the commits into the same document index) has the same failure that was already
+measured with the section READMEs: a vocabulary and short texts that **compete** and cover up the documents'
+answers.
 
-### 1. Un índice de CAMBIOS separado, en el mismo `corpus.json`
+## Decision
 
-- Trozo por commit, id `cambios/<repo>/<hash>#0`, con `f` = fecha (YYYY-MM-DD) y
-  `url` al commit en GitHub (`../<repo>/commit/<hash>`).
-- Texto: `[fecha] cambios <repo> <hash> — <asunto> · toca: <hasta 5 ficheros>`.
-- Fuente: `git log -n 250 --date=short --format=… --name-only` de `lumen-protocol`
-  y `lumen-wasm` (tope 250 por repo para no engordar el corpus; 19-dic: **1270
-  trozos / 624 docs**, antes 770 / 124).
-- Se genera dentro de `tools/corpus_rag.py` (misma cadena que los documentos):
-  un corpus, dos familias.
+### 1. A separate CHANGES index, in the same `corpus.json`
 
-### 2. La combinación es por INTENCIÓN, no por fusión de rankings
+- One chunk per commit, id `cambios/<repo>/<hash>#0`, with `f` = date (YYYY-MM-DD) and `url` to the commit on
+  GitHub (`../<repo>/commit/<hash>`).
+- Text: `[fecha] cambios <repo> <hash> — <asunto> · toca: <up to 5 files>`.
+- Source: `git log -n 250 --date=short --format=… --name-only` of `lumen-protocol` and `lumen-wasm` (cap 250
+  per repo so as not to fatten the corpus; 19 Dec: **1270 chunks / 624 docs**, before 770 / 124).
+- Generated inside `tools/corpus_rag.py` (same chain as the documents): one corpus, two families.
 
-- `voz.m` detecta la intención por palabras: **CAMBIO / HISTORIAL / COMMIT / VERSION /
-  «SE TOC»** → la consulta va con filtro `cambios/` (solo cambios).
-- En **cualquier otra** pregunta los cambios se **excluyen** con `-cambios/` en
-  todas las consultas (principal, subconsultas por partes y rama LISTA). Así los
-  dos índices conviven en un `corpus.json` pero nunca compiten en el top.
-- Sin cambios en el motor: el filtro del host (`FiltroRag`) ya admitía prefijos
-  con `a|b` y exclusiones con `-`.
+### 2. The combination is by INTENT, not by fusing rankings
 
-### 3. Trazabilidad por fichero (la que faltaba)
+- `voz.m` detects the intent by words: **CAMBIO / HISTORIAL / COMMIT / VERSION / «SE TOC»** → the query goes
+  with filter `cambios/` (changes only).
+- In **any other** question the changes are **excluded** with `-cambios/` in all the queries (main, subqueries
+  by parts and LIST branch). That way the two indexes coexist in one `corpus.json` but never compete in the
+  top.
+- No changes in the engine: the host filter (`FiltroRag`) already accepted prefixes with `a|b` and exclusions
+  with `-`.
 
-El id no lleva la ruta (la ruta va en el texto: `toca:`), así que «todos los
-cambios de un fichero» todavía se resuelve por texto/ranking. Siguiente paso
-natural: pasar a `cambios/<repo>/<ruta>#<hash>` para que el filtro por prefijo del
-host dé todos los cambios de un fichero en una consulta (como se hizo con `adr/`).
+### 3. Per-file traceability (the one that was missing)
 
-## Medido (19-dic-2026, wasm local, banco determinista)
+The id does not carry the path (the path goes in the text: `toca:`), so «all the changes of a file» is still
+resolved by text/ranking. Natural next step: move to `cambios/<repo>/<ruta>#<hash>` so that the host's prefix
+filter gives all the changes of a file in one query (as was done with `adr/`).
 
-- Corpus: **1270 trozos / 624 docs** (500 commits + los 770 trozos de documentos).
-- «¿qué cambios hubo en el ADR-007?» → el ctx trae `cambios/lumen-protocol/5c33843`
-  (el commit que añadió el ADR-007) y `cambios/lumen-wasm/b4b1ddb`.
-- «¿qué es el split-brain?» → top-4 **sin** ningún `cambios/` (la exclusión
-  funciona; la pregunta sigue trayendo `ddp-barco-codigo-real#2`,
-  `ddp-split-brain-diseno#0`, etc.).
-- Bancos: `_t_recupera` **13/13**, `_t_bench` recall@4 **16/16 = 100 %**,
-  MRR **0.729**, abstención **3/6** (la de la línea base, sin cambio).
+## Measured (2026-12-19, local wasm, deterministic bench)
 
-## Lo que este ADR NO incluye (todavía)
+- Corpus: **1270 chunks / 624 docs** (500 commits + the 770 document chunks).
+- «¿qué cambios hubo en el ADR-007?» → the ctx brings `cambios/lumen-protocol/5c33843` (the commit that added
+  ADR-007) and `cambios/lumen-wasm/b4b1ddb`.
+- «¿qué es el split-brain?» → top-4 **without** any `cambios/` (the exclusion works; the question still
+  brings `ddp-barco-codigo-real#2`, `ddp-split-brain-diseno#0`, etc.).
+- Benches: `_t_recupera` **13/13**, `_t_bench` recall@4 **16/16 = 100 %**, MRR **0.729**, abstention **3/6**
+  (the baseline one, without change).
 
-- **Autor** en el texto del trozo (está en el log; no se pintó, por tamaño).
-- Orden «últimos N» por fecha: hace falta una acción por fecha (hoy el filtro no
-  ordena por fecha).
-- Preguntas de cambios en el **banco** (`_t_bench.mjs`): faltan 3–4 casos
-  («¿cuándo se tocó el ADR-007?», «cambios de lumen-wasm») para que el contrato
-  cubra también esta familia.
-- Ruta en el id (arriba) y poda/rotación del histórico completo.
-- Para nodos MVM con git: `git log` en vivo en vez de corpus precomputado (otro
-  camino, se decide cuando toque).
+## What this ADR does NOT include (yet)
 
-## Consecuencias
+- **Author** in the chunk text (it is in the log; it was not painted, for size).
+- «Last N» order by date: an action by date is needed (today the filter does not sort by date).
+- Change questions in the **bench** (`_t_bench.mjs`): 3–4 cases are missing («¿cuándo se tocó el ADR-007?»,
+  «cambios de lumen-wasm») so that the contract also covers this family.
+- Path in the id (above) and pruning/rotation of the full history.
+- For MVM nodes with git: live `git log` instead of precomputed corpus (another path, decided when it is
+  time).
 
-**A favor:** las preguntas de cambios se contestan con commits reales (hash y
-fecha); no se toca el motor; los documentos no se contaminan (exclusión
-`-cambios/`); es un `*_rag.py` más que entra solo en la cadena (ADR-010 D6).
+## Consequences
 
-**En contra:** el `corpus.json` crece (920 → 1077 KB) y crecerá con commits; el
-tope de 250 por repo deja fuera el histórico antiguo; la elección de intención es
-por palabras: «¿qué cambió en el protocolo?» sí entra, «¿en qué quedó lo del
-relay?» no (se queda en documentos).
+**In favour:** change questions are answered with real commits (hash and date); the engine is not touched;
+the documents are not contaminated (`-cambios/` exclusion); it is one more `*_rag.py` that enters the chain by
+itself (ADR-010 D6).
 
-## Referencias
+**Against:** `corpus.json` grows (920 → 1077 KB) and will grow with commits; the cap of 250 per repo leaves
+the old history out; the choice of intent is by words: «¿qué cambió en el protocolo?» does enter, «¿en qué
+quedó lo del relay?» does not (it stays in documents).
 
-- `lumen-wasm/tools/corpus_rag.py` — colección de commits (`cambios/<repo>/<hash>#0`)
-  y `meta.hash_docs` (anclaje repo↔corpus, ADR-010 D6)
-- `lumen-wasm/demo/voz/voz.m` — intención CAMBIOS y exclusiones `-cambios/`
-- `lumen-protocol/implementations/rust/lumen-m-light/src/host.rs` — `FiltroRag`
-  (prefijos `a|b`, `-`/`!` excluye), `rag:docs`
-- ADR-010 (banco y plan), ADR-007 (cambios en docs de cifrado — ejemplo medido)
+## References
+
+- `lumen-wasm/tools/corpus_rag.py` — commit collection (`cambios/<repo>/<hash>#0`) and `meta.hash_docs`
+  (repo↔corpus anchoring, ADR-010 D6)
+- `lumen-wasm/demo/voz/voz.m` — CAMBIOS intent and `-cambios/` exclusions
+- `lumen-protocol/implementations/rust/lumen-m-light/src/host.rs` — `FiltroRag` (prefixes `a|b`, `-`/`!`
+  excludes), `rag:docs`
+- ADR-010 (bench and plan), ADR-007 (changes in encryption docs — measured example)

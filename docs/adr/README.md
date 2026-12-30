@@ -28,4 +28,5 @@
 | [ADR-009-interfaz-del-nodo_ES.md](ADR-009-interfaz-del-nodo_ES.md) | ADR-009 — La interfaz del nodo: un árbol de nodos sobre WASM | ES |
 | [ADR-010-rag-demo-evaluacion.md](ADR-010-rag-demo-evaluacion.md) | ADR-010 — The voice demo's RAG: enumerate, measure and do not degrade | EN |
 | [ADR-010-rag-demo-evaluacion_ES.md](ADR-010-rag-demo-evaluacion_ES.md) | ADR-010 — El RAG de la demo de voz: enumerar, medir y no degradar | ES |
-| [ADR-011-rag-cambios-trazabilidad.md](ADR-011-rag-cambios-trazabilidad.md) | ADR-011 — RAG de cambios: trazabilidad del repo (índice aparte, enrutado por intención) | ES |
+| [ADR-011-rag-cambios-trazabilidad.md](ADR-011-rag-cambios-trazabilidad.md) | ADR-011 — Changes RAG: repo traceability (separate index, routed by intent) | EN |
+| [ADR-011-rag-cambios-trazabilidad_ES.md](ADR-011-rag-cambios-trazabilidad_ES.md) | ADR-011 — RAG de cambios: trazabilidad del repo (índice aparte, enrutado por intención) | ES |
