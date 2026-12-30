@@ -14,7 +14,8 @@
 | [DDP-ESCENARIOS-PAPERS.md](DDP-ESCENARIOS-PAPERS.md) | DDP para los escenarios de los papers — qué hay, qué falta | ES |
 | [DDP-PROTOTIPOS-A-vs-B.md](DDP-PROTOTIPOS-A-vs-B.md) | Prototypes A vs B — result with hands in the dirt | EN |
 | [DDP-PROTOTIPOS-A-vs-B_ES.md](DDP-PROTOTIPOS-A-vs-B_ES.md) | Prototipos A vs B — resultado con las manos | ES |
-| [DEMOCRATIZACION-LUMEN-HOME-RADIO.md](DEMOCRATIZACION-LUMEN-HOME-RADIO.md) | LUMEN para la democratización de la IA | ES |
+| [DEMOCRATIZACION-LUMEN-HOME-RADIO.md](DEMOCRATIZACION-LUMEN-HOME-RADIO.md) | LUMEN for the democratisation of AI | EN |
+| [DEMOCRATIZACION-LUMEN-HOME-RADIO_ES.md](DEMOCRATIZACION-LUMEN-HOME-RADIO_ES.md) | LUMEN para la democratización de la IA | ES |
 | [DISENO-P0-2-telemetria.md](DISENO-P0-2-telemetria.md) | P0-2 — Telemetría por tool: diseño y plan | ES |
 | [enterprise-stress-test-2026-06-20-ref.md](enterprise-stress-test-2026-06-20-ref.md) | Enterprise Stress Test Results — Token-Efficient Tools (June 20, 2026) | EN |
 | [enterprise-stress-testing-2026-06-20.md](enterprise-stress-testing-2026-06-20.md) | Enterprise Stress Testing — LUMEN MCP Servers | EN |

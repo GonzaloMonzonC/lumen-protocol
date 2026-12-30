@@ -1,111 +1,128 @@
-# LUMEN para la democratización de la IA
-## Comparativa de encaje · Lumen@Home (voluntariado tipo SETI) · P2P por radio
+# LUMEN for the democratisation of AI
+## Fit comparison · Lumen@Home (SETI-style volunteering) · P2P by radio
 
-*17-sep-2026 — Gonzalo Monzón + Hermes. Estado: análisis y arquitectura propuesta (sin implementar).*
+*2026-09-17 — Gonzalo Monzón + Hermes. Status: analysis and proposed architecture (not implemented).*
+
+[Español](DEMOCRATIZACION-LUMEN-HOME-RADIO_ES.md)
 
 ---
 
-## 1 · La comparativa de base: qué es YA REAL en un nodo tipo neferu
+## 1 · The baseline comparison: what is ALREADY REAL in a neferu-type node
 
-Antes de soñar, la foto honesta. Un nodo como **neferu** (NAS02, ARMv7, ~4 MB de binario)
-hoy hace, verificado en producción:
+Before dreaming, the honest picture. A node like **neferu** (NAS02, ARMv7, ~4 MB binary)
+already does today, verified in production:
 
-| Capacidad | Estado | Por qué importa para democratizar |
+| Capability | Status | Why it matters for democratising |
 |---|---|---|
-| Binario único ~4 MB (ARMv7 musl) | ✅ vivo | Corre en NAS de desecho, Raspberry, routers. Sin Docker, sin GPU, sin K8s. |
-| PDB embebida + rutinas M (texto plano) | ✅ | Todo el estado y la lógica = ficheros legibles, versionables, auditables. |
-| LLM gratis con cadena curada y auto-actualizada ($0) | ✅ | La potencia de un asistente sin tarjeta ni suscripción: free-tier consorciado + curador diario. |
-| Aislamiento por construcción (config ausente, fail-closed) | ✅ | Seguridad sin muros: lo que no está configurado, no existe. |
-| Bridges HTTP + túnel (sin abrir puertos) | ✅ | Publicable desde una red doméstica con una URL. |
-| Cron nativo + runners supervisados + work-reports firmados | ✅ | Un nodo que trabaja solo, opina y se deja vigilar. |
-| Devices nativos: SSH (fail-closed), HTTP, `llm:call`, RAG | ✅ | La IA es UN device más: sustituible, testeable, perfilable. |
-| 5 fuentes de validación escalonadas (hoy) | ✅ | La calidad de la cadena free se mantiene en equipo, no en un datacenter. |
-| Macaroons (auth granular por capacidad) | 🟡 existe (31/31 tests) | Permisos delegables sin cuentas centrales. Capa 2 pendiente de despliegue. |
-| DDP (transporte nodo↔nodo) | 🟡/✅ | En la privada; apagado por diseño en la pública. |
+| Single ~4 MB binary (ARMv7 musl) | ✅ live | Runs on cast-off NASes, Raspberry, routers. No Docker, no GPU, no K8s. |
+| Embedded PDB + M routines (plain text) | ✅ | All the state and logic = readable, versionable, auditable files. |
+| Free LLM with curated and self-updated chain ($0) | ✅ | The power of an assistant without a card or a subscription: consorted free-tier + daily curator. |
+| Isolation by construction (config absent, fail-closed) | ✅ | Security without walls: what is not configured does not exist. |
+| HTTP bridges + tunnel (without opening ports) | ✅ | Publishable from a home network with one URL. |
+| Native cron + supervised runners + signed work-reports | ✅ | A node that works alone, has an opinion and lets itself be watched. |
+| Native devices: SSH (fail-closed), HTTP, `llm:call`, RAG | ✅ | The AI is ONE more device: replaceable, testable, profileable. |
+| 5 staggered validation sources (today) | ✅ | The quality of the free chain is maintained as a team, not in a datacentre. |
+| Macaroons (granular auth per capability) | 🟡 exists (31/31 tests) | Delegable permissions without central accounts. Layer 2 pending deployment. |
+| DDP (node↔node transport) | 🟡/✅ | In the private one; off by design in the public one. |
 
-**Tesis de la comparativa:** la democratización de la IA no es "más GPUs para todos".
-Es **nodos pequeños, baratos, autónomos y conectables** — y esta arquitectura ya tiene
-construida la mitad (aislamiento, cadena libre, work-units, firmas). Lo que falta no es
-potencia: es **red**.
+**Thesis of the comparison:** democratising AI is not "more GPUs for everyone".
+It is **small, cheap, autonomous and connectable nodes** — and this architecture already has
+half of it built (isolation, free chain, work-units, signatures). What is missing is not
+power: it is **network**.
 
 ---
 
-## 2 · "Mil cosas": mapa de encaje por caso de uso
+## 2 · "A thousand things": fit map by use case
 
-| Caso de uso | Ya lo soporta | Falta | Dificultad |
+| Use case | Already supported | Missing | Difficulty |
 |---|---|---|---|
-| Biblioteca viva / ciudad de los libros (neferu) | ✅ 48 voces, 1.275 frases, consola | — | hecho |
-| Consola cultural pública (voz, citas, gratis) | ✅ | micro STT | baja |
-| Tutor con corpus local (RAG por libro) | ✅/🟡 | interfaces escolares | baja |
-| Agente para municipio/ONG (informes, cron, correo) | 🟡 | plantillas + piloto | media |
-| Nodo de ciencia ciudadana (validar modelos, curar corpus) | ✅ protocolo base | generalizar work-units | baja |
-| **Lumen@Home** (red voluntaria estilo SETI) | 🟡 primitivas listas | spec + onboarding | media |
-| Radio comunitaria / off-grid messaging | 🟡 | puente radio + modelo local | media |
-| Escuela rural: 1 NAS + WiFi local = aula IA | 🟡 | imagen "todo-en-uno" | media |
-| Sensórica / agro (avisos, clima, plagas) | ⚪ | devices serial/MQTT | media |
-| Servidor de voz TTS free para colectivos | ✅ edge | despliegue | baja |
-| Archivo cultural resiliente (libros, voces, PDB) | ✅ | espejos externos | baja |
+| Living library / city of books (neferu) | ✅ 48 voices, 1,275 phrases, console | — | done |
+| Public cultural console (voice, quotes, free) | ✅ | micro STT | low |
+| Tutor with local corpus (RAG per book) | ✅/🟡 | school interfaces | low |
+| Agent for a municipality/NGO (reports, cron, mail) | 🟡 | templates + pilot | medium |
+| Citizen science node (validate models, curate corpus) | ✅ base protocol | generalise work-units | low |
+| **Lumen@Home** (voluntary network, SETI style) | 🟡 primitives ready | spec + onboarding | medium |
+| Community radio / off-grid messaging | 🟡 | radio bridge + local model | medium |
+| Rural school: 1 NAS + local WiFi = AI classroom | 🟡 | "all-in-one" image | medium |
+| Sensors / agri (alerts, weather, pests) | ⚪ | serial/MQTT devices | medium |
+| Free TTS voice server for collectives | ✅ edge | deployment | low |
+| Resilient cultural archive (books, voices, PDB) | ✅ | external mirrors | low |
 
-Patrón: **lo que aporta soberanía ya funciona; lo que falta es interconexión y empaquetado.**
-
----
-
-## 3 · Lumen@Home — un SETI@home para nuestra red
-
-### Lo que aprendió SETI@home (1999–2020, 5,2 M voluntarios, 12.000 M detecciones)
-- Work units **pequeñas** + cliente **invisible** + **créditos** visibles = millones de PCs donando ciclos.
-- BOINC sigue vivo (~30 proyectos): el modelo es sólido si el coste de participar ≈ 0.
-- Lección clave: **la comunidad vale más que el cómputo**. Pertenencia > hardware.
-
-### Nuestra versión nace de algo que YA funciona
-Los `%ME` de neferu y A **son work units reales**: piden trabajo, ejecutan con límite de gas,
-firman el resultado y lo suben a un registro central. Hoy lo hacen 5 fuentes (curador, research,
-2 nodos, local, poli). Lumen@Home = **abrir ese mismo circuito a voluntarios**.
-
-### Diseño (reutilizando lo construido)
-1. **Unidad de trabajo** `^WORK(id)`: `{tipo, fuente_M, gas, deadline, hash}` firmada por la red.
-   Tipos iniciales: validar modelos (ya), minar citas/VOCES de corpus, indexar RAG, tests de
-   regresión M, leer y verificar webs (`%WB`/`%WR`), traducir, resumir.
-2. **Cliente voluntario**: `mvm-nas --volunteer <url>` — 1 binario, 1 línea, idle-priority.
-   Pide trabajo → ejecuta (gas-limit + aislamiento) → firma (HMAC/macaroon) → sube.
-3. **Validación**: quórum (2-de-3) para trabajos verificables; reputación simple por nodo.
-   Los macaroons ya existen: permiso por *tipo de trabajo* sin cuentas centrales.
-4. **Créditos**: contador por nodo (ledger simple, sin blockchain) — ver el propio aporte mueve.
-5. **Registro**: `cadences.app` ya es ese rol (KV + API + feed). No hace falta inventarlo.
-
-### Tareas-piloto naturales (por orden de facilidad)
-- T1: validar la cadena free desde 100 nodos distintos = 100 franjas horarias/regiones (ya probado con 5).
-- T2: minar voces/citas de los 12 libros con quórum (el minero ya existe: `build_voces_rag.py`).
-- T3: espejos de PDB entre nodos (resiliencia del archivo).
+Pattern: **what brings sovereignty already works; what is missing is interconnection and
+packaging.**
 
 ---
 
-## 4 · P2P por radio — ¿es posible? Sí, por capas (y LUMEN encaja de forma natural)
+## 3 · Lumen@Home — a SETI@home for our network
 
-### Realidad física (sin humo)
-| Tecnología | Ancho de banda | Alcance | Notas |
+### What SETI@home learned (1999–2020, 5.2 M volunteers, 12,000 M detections)
+
+- **Small** work units + **invisible** client + **visible** credits = millions of PCs
+  donating cycles.
+- BOINC is still alive (~30 projects): the model is solid if the cost of participating ≈ 0.
+- Key lesson: **the community is worth more than the computation**. Belonging > hardware.
+
+### Our version is born from something that ALREADY works
+
+The `%ME` of neferu and A **are real work units**: they ask for work, run with a gas limit,
+sign the result and upload it to a central registry. Today 5 sources do it (curator,
+research, 2 nodes, local, poli). Lumen@Home = **opening that same circuit to volunteers**.
+
+### Design (reusing what is built)
+
+1. **Work unit** `^WORK(id)`: `{tipo, fuente_M, gas, deadline, hash}` signed by the network.
+   Initial types: validate models (already), mine quotes/VOCES of corpus, index RAG, M
+   regression tests, read and verify websites (`%WB`/`%WR`), translate, summarise.
+2. **Volunteer client**: `mvm-nas --volunteer <url>` — 1 binary, 1 line, idle-priority.
+   Asks for work → runs it (gas-limit + isolation) → signs (HMAC/macaroon) → uploads.
+3. **Validation**: quorum (2-of-3) for verifiable works; simple reputation per node.
+   Macaroons already exist: permission per *type of work* without central accounts.
+4. **Credits**: counter per node (simple ledger, no blockchain) — seeing one's own
+   contribution moves.
+5. **Registry**: `cadences.app` already has that role (KV + API + feed). No need to invent
+   it.
+
+### Natural pilot tasks (in order of ease)
+
+- T1: validate the free chain from 100 different nodes = 100 time zones/regions (already
+  tested with 5).
+- T2: mine voices/quotes from the 12 books with quorum (the miner already exists:
+  `build_voces_rag.py`).
+- T3: PDB mirrors between nodes (archive resilience).
+
+---
+
+## 4 · P2P by radio — is it possible? Yes, in layers (and LUMEN fits naturally)
+
+### Physical reality (no smoke)
+
+| Technology | Bandwidth | Range | Notes |
 |---|---|---|---|
-| LoRa / Meshtastic (ISM 868/915) | ~0,2–20 kbps según preset (LongFast ≈ 1 kbps útil) | km por salto, malla | duty-cycle (~1% en EU868), sin licencia |
-| Reticulum (RNS) sobre LoRa/packet/HF/WiFi | la del medio | la del medio | **stack cifrado e2e, "unstoppable networks"**; `rnx`/`rncp` mueven ficheros sobre radio |
-| Packet radio VHF / APRS | 1,2–9,6 kbps | decenas de km | clásico, requiere licencia ham para potencia |
-| HF (Winlink, JS8Call) | ~pocos kbps | cientos/miles km | propagación ionosférica |
-| WiFi AREDN (ham) | Mbps | km | enlaces fijos |
+| LoRa / Meshtastic (ISM 868/915) | ~0.2–20 kbps depending on preset (LongFast ≈ 1 kbps useful) | km per hop, mesh | duty-cycle (~1% in EU868), unlicensed |
+| Reticulum (RNS) over LoRa/packet/HF/WiFi | that of the medium | that of the medium | **e2e encrypted stack, "unstoppable networks"**; `rnx`/`rncp` move files over radio |
+| Packet radio VHF / APRS | 1.2–9.6 kbps | tens of km | classic, requires ham license for power |
+| HF (Winlink, JS8Call) | ~a few kbps | hundreds/thousands km | ionospheric propagation |
+| WiFi AREDN (ham) | Mbps | km | fixed links |
 
-### La observación clave
-**Los datos de LUMEN son el caso IDEAL para radio**: las rutinas M son texto de bytes, las
-work units y resultados son JSON de KB, las firmas son bytes. **La capa de coordinación
-entera — trabajo, resultados, reputación, cadena de modelos — CABE en un canal de 1 kbps.**
+### The key observation
 
-Lo que NO viaja por radio: modelos y contenidos grandes. Se quedan locales, se sincronizan
-oportunistamente por WiFi cuando lo hay. Y aquí está la pieza que cierra el círculo:
+**LUMEN's data is the IDEAL case for radio**: M routines are bytes of text, the work units
+and results are JSON of KB, the signatures are bytes. **The whole coordination layer —
+work, results, reputation, model chain — FITS in a 1 kbps channel.**
 
-### El nodo 100% autónomo = modelo LOCAL + radio
-Añadir un provider `local` al device `llm:call` (Ollama/llama.cpp en la propia NAS, ya soportado
-en el diseño del device) convierte cada nodo en autosuficiente: **recibe trabajo por radio,
-computa con su modelo local (sin internet), devuelve el resultado por radio.**
-Ahí la nube deja de ser necesaria — no por ideología: por física.
+What does NOT travel by radio: models and large contents. They stay local, synchronised
+opportunistically over WiFi when there is any. And here is the piece that closes the
+circle:
 
-### Arquitectura en 3 niveles
+### The 100% autonomous node = LOCAL model + radio
+
+Adding a `local` provider to the `llm:call` device (Ollama/llama.cpp on the NAS itself,
+already supported in the device's design) turns each node self-sufficient: **it receives
+work by radio, computes with its local model (no internet), returns the result by radio.**
+There the cloud stops being necessary — not for ideology: for physics.
+
+### 3-level architecture
+
 ```
 L0 · RADIO      Reticulum (recomendado) o Meshtastic como transporte
                  (serial↔nododel puente, o UDP si hay IP)
@@ -114,36 +131,43 @@ L1 · PUENTE     device "radio:" en el nodo (serial / RNS socket)
 L2 · LUMEN      work units, DDP, firmas, macaroons  (lo de hoy)
 ```
 
-### Hardware por nodo
-NAS/Pi existente + **módulo LoRa €20–40** (SX1262) o T-Beam/Heltec para nodos móviles.
-Sin licencia en bandas ISM (con duty-cycle); ham solo si se quiere HF/potencia.
-Repetidores solares para crestas — el patrón de las redes comunitarias reales.
+### Hardware per node
 
-### Hitos propuestos
-1. `device radio` en mvm-nas (serial → API local de Meshtastic): **1–2 tardes**.
-2. Puente Reticulum (`rncp` para payloads) y prueba neferu ↔ nodo vecino: **2–3 tardes**.
-3. Demo end-to-end: neferu emite una work unit por LoRa → nodo vecino la ejecuta (modelo local) → resultado firmado de vuelta: **la primera `%ME` por radio de la historia** 🎯.
-4. Lumen@Home sobre radio con relés (solar): la red que sobrevive a la nube.
+Existing NAS/Pi + **LoRa module €20–40** (SX1262) or T-Beam/Heltec for mobile nodes.
+Unlicensed in ISM bands (with duty-cycle); ham only if HF/power is wanted.
+Solar repeaters for ridges — the pattern of real community networks.
 
-### Límites honestos
-Ancho de banda (KB/s), latencia (store-and-forward), duty-cycle, energía (solar en repetidores),
-y que el contenido pesado seguirá necesitando un enchufe cómodo de vez en cuando.
+### Proposed milestones
+
+1. `device radio` in mvm-nas (serial → Meshtastic local API): **1–2 afternoons**.
+2. Reticulum bridge (`rncp` for payloads) and neferu ↔ neighbour node test: **2–3
+   afternoons**.
+3. End-to-end demo: neferu emits a work unit by LoRa → neighbour node runs it (local model)
+   → signed result back: **the first `%ME` by radio in history** 🎯.
+4. Lumen@Home over radio with (solar) relays: the network that survives the cloud.
+
+### Honest limits
+
+Bandwidth (KB/s), latency (store-and-forward), duty-cycle, energy (solar in repeaters), and
+that heavy content will still need a comfortable socket from time to time.
+
+---
+
+## 5 · Closing: why all this fits
+
+- Centralised AI needs datacentres. **This architecture needs a NAS and a €20 radio.**
+- The hard part is already done and verified: isolation, self-healed free chain, work-units,
+  signatures, registry, resilient cron, 5 validation sources.
+- What is missing is **network and packaging** — and both are built in layers, without
+  betting anything: every milestone is useful on its own (the local provider is worth it
+  even without radio; the radio is worth it even without volunteers; the volunteers are
+  worth it even without radio).
+
+> **SETI@home looked for signals from others. Lumen@Home distributes intelligence among us.**
+> And by radio, if need be. 📡
 
 ---
 
-## 5 · Cierre: por qué todo esto encaja
-
-- La IA centralizada necesita datacenters. **Esta arquitectura necesita una NAS y una radio de €20.**
-- Lo difícil ya está hecho y verificado: aislamiento, cadena libre auto-curada, work-units,
-  firmas, registro, cron resiliente, 5 fuentes de validación.
-- Lo que falta es **red y empaquetado** — y ambas cosas se construyen por capas, sin apostar nada:
-  cada hito es útil por sí mismo (el provider local vale aunque no haya radio; la radio vale
-  aunque no haya voluntarios; los voluntarios valen aunque no haya radio).
-
-> **SETI@home buscaba señales de otros. Lumen@Home reparte la inteligencia entre nosotros.**
-> Y por radio, si hace falta. 📡
-
----
-*Referencias: Reticulum (markqvist/Reticulum, reticulum.network) · Meshtastic presets ·
-SETI@home/BOINC (Berkeley; 5,2 M voluntarios; hibernación 2020) · arquitectura propia:
-mvm-nas, nas_bridge, `%ME`/`%ML`, cadences.app (registro), ProjectOS AI Gateway.*
+*References: Reticulum (markqvist/Reticulum, reticulum.network) · Meshtastic presets ·
+SETI@home/BOINC (Berkeley; 5.2 M volunteers; hibernation 2020) · own architecture:
+mvm-nas, nas_bridge, `%ME`/`%ML`, cadences.app (registry), ProjectOS AI Gateway.*
