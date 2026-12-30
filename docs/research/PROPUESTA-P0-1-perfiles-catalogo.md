@@ -1,240 +1,250 @@
-# P0-1 — Perfiles de catálogo: propuesta basada en el código real
+# P0-1 — Catalogue profiles: proposal based on the real code
 
-**Fecha:** 2026-10-19 · **Repo:** `lumen-protocol` @ `4eae8b09`
-**Estado:** propuesta para decidir. **No hay código escrito todavía.**
+**Date:** 2026-10-19 · **Repo:** `lumen-protocol` @ `4eae8b09`
+**Status:** proposal to decide. **No code written yet.**
+
+[Español](PROPUESTA-P0-1-perfiles-catalogo_ES.md)
 
 ---
 
-## Hallazgo previo que cambia el trabajo
+## Prior finding that changes the work
 
-> **P0-1 ya está implementado — en el servidor `pdb`, y solo ahí.**
-> El estudio decía «0 ocurrencias de `LUMEN_MCP_PROFILE`» y era cierto, pero por la razón equivocada:
-> la variable se llama **`LUMEN_PDB_PROFILE`** y el concepto se llama **«perfil»**, no `PROFILE`.
+> **P0-1 is already implemented — in the `pdb` server, and only there.**
+> The study said «0 occurrences of `LUMEN_MCP_PROFILE`» and it was true, but for the wrong reason:
+> the variable is called **`LUMEN_PDB_PROFILE`** and the concept is called **«profile»**, not `PROFILE`.
 
-Lo que existe hoy en `pdb/pdb_tools.py`:
+What exists today in `pdb/pdb_tools.py`:
 
-| Pieza | Qué hace |
+| Piece | What it does |
 |---|---|
-| `PROFILE_AGENT = "agente"` / `PROFILE_ADMIN = "admin"` | dos perfiles |
-| `tools_for_profile(profile)` | filtra el catálogo |
-| `resolve_profile(argv)` | `--profile X` gana sobre `LUMEN_PDB_PROFILE`; **un typo cae a `agente` con aviso** |
-| `_synthetic_schema()` | genera `inputSchema` mínimo para handlers sin schema (admin) |
-| `_EXPOSED_NAMES` en `server.py` | al llamar una tool no expuesta: *«existe pero no está en el perfil 'agente'»* en vez de «Unknown tool» |
-| `test_pdb_catalog_allowlist.py` | **tests propios del allowlist** |
+| `PROFILE_AGENT = "agente"` / `PROFILE_ADMIN = "admin"` | two profiles |
+| `tools_for_profile(profile)` | filters the catalogue |
+| `resolve_profile(argv)` | `--profile X` wins over `LUMEN_PDB_PROFILE`; **a typo falls to `agente` with a warning** |
+| `_synthetic_schema()` | generates a minimal `inputSchema` for handlers without schema (admin) |
+| `_EXPOSED_NAMES` in `server.py` | when calling a non-exposed tool: *«it exists but is not in the 'agente' profile»* instead of «Unknown tool» |
+| `test_pdb_catalog_allowlist.py` | **its own allowlist tests** |
 
-**Esto no hay que inventarlo: hay que replicarlo.** El patrón está probado y tiene tests. Copiarlo a
-`thinking` es trasladar 60 líneas, no diseñar un sistema.
+**This does not have to be invented: it has to be replicated.** The pattern is proven and has tests.
+Copying it to `thinking` is moving 60 lines, not designing a system.
 
 ---
 
-## El mapa real: dónde se sirve `tools/list`
+## The real map: where `tools/list` is served
 
-Cinco sitios en el código. **Pero en esta máquina solo uno está activo** (verificado 2026-10-19):
+Five places in the code. **But on this machine only one is active** (verified 2026-10-19):
 
-| Server | Fichero | Línea | Estado del filtro | ¿Activo aquí? |
+| Server | File | Line | Filter status | Active here? |
 |---|---|---|---|---|
-| **pdb** | `pdb/server.py` | 32 | ✅ **ya filtra** (`EXPOSED`) | ✅ sí |
-| **thinking** | `thinking/server.py` | 4237 | ❌ `TOOLS` completo — **82 tools, el 74 % del coste** | ✅ **sí (stdio)** |
+| **pdb** | `pdb/server.py` | 32 | ✅ **already filters** (`EXPOSED`) | ✅ yes |
+| **thinking** | `thinking/server.py` | 4237 | ❌ full `TOOLS` — **82 tools, 74 % of the cost** | ✅ **yes (stdio)** |
 | **filesystem** | `filesystem/server.py` | 59 | ❌ `shared_tools.TOOLS` (13) | — |
 | **web** | `web/server.py` | 581 | ❌ `TOOLS` (2) | — |
-| shm (nativo) | `shm_native_server.py` | 207 | ❌ sirve sin filtro | ❌ **NO** |
-| shm (bridge) | `shm_bridge_plugin.py` | 174 | ❌ `tools/list` reenviado tal cual | ❌ **NO** |
+| shm (native) | `shm_native_server.py` | 207 | ❌ serves without filter | ❌ **NO** |
+| shm (bridge) | `shm_bridge_plugin.py` | 174 | ❌ `tools/list` forwarded as is | ❌ **NO** |
 
-### ⚠️ CORRECCIÓN (2026-10-19, tras medir en vivo)
+### ⚠️ CORRECTION (2026-10-19, after measuring live)
 
-**Este documento afirmaba antes:** *"en este PC los tools llegan por el plugin SHM; filtrar solo `server.py`
-no cambia nada"*. **Es FALSO.** Verificado con `psutil` sobre los procesos vivos:
+**This document said before:** *"on this PC the tools arrive through the SHM plugin; filtering only
+`server.py` changes nothing"*. **It is FALSE.** Verified with `psutil` on the live processes:
 
 ```
 8040  19:44:48  .../mcp-servers/thinking/server.py     ← el que sirve las tools
 3520  19:44:48  .../mcp-servers/thinking/server.py     ← hijo del anterior
 ```
 
-- **Todos los procesos thinking corren `server.py`**, ninguno `server_shm.py`.
-- El plugin (`lumen-shm-bridge`) **declara** `_THINKING_SHM = .../thinking/server_shm.py`, pero el proceso
-  resultante es `server.py`: **el intento de SHM cae a stdio**.
-- Consecuencia práctica: **en esta máquina SHM no está activo para thinking.** Las tools llegan por stdio.
+- **All the thinking processes run `server.py`**, none `server_shm.py`.
+- The plugin (`lumen-shm-bridge`) **declares** `_THINKING_SHM = .../thinking/server_shm.py`, but the
+  resulting process is `server.py`: **the SHM attempt falls back to stdio**.
+- Practical consequence: **on this machine SHM is not active for thinking.** The tools arrive over stdio.
 
-**Qué implica para P0-1:**
+**What it implies for P0-1:**
 
-1. **El paso crítico es `thinking/server.py`** (línea 4237), no los SHM. Eso **simplifica** el trabajo.
-2. Los SHM siguen habiendo que tocarlos **para otras máquinas** donde sí arranquen — pero **no bloquean aquí**.
-3. La misma corrección aplica a `shm_bridge_plugin.py`: es código a mantener, no la vía activa.
+1. **The critical step is `thinking/server.py`** (line 4237), not the SHM ones. That **simplifies** the
+   work.
+2. The SHM ones still have to be touched **for other machines** where they do start — but **they do not
+   block here**.
+3. The same correction applies to `shm_bridge_plugin.py`: it is code to maintain, not the active path.
 
-**Lección de método:** di por hecho que el plugin SHM estaba activo porque estaba instalado. Instalado ≠
-en el camino. Se comprueba con `psutil` sobre los procesos vivos, no leyendo la config.
-
----
-
-## Corrección a la tesis del estudio (medida, no opinada)
-
-El `02` y el `04` concluyen: *"filesystem y web duplican nativas, veredicto: eliminar del contexto del agente"*.
-
-**Medido en esta máquina, eso es falso.**
-
-| | LUMEN filesystem | Hermes nativo |
-|---|---|---|
-| `read_file` p50 | **0,31 ms** | — |
-| `search_files` p50 | **0,28 ms** | — |
-| `disk_usage`, `file_info`, `find_duplicates`, `stream_read` | **existen** | **no existen** |
-
-Y `lumen_web`:
-
-| | LUMEN web | Hermes nativo |
-|---|---|---|
-| `web_search` | cadena **DDG (sin clave) → Tavily** | proveedor gestionado |
-| Coste marginal | **0 en el camino DDG** | por llamada |
-
-**Los dos argumentos del estudio caen:**
-
-1. *"Duplican con menos capacidades"* → filesystem aporta **4 tools que no tenemos** y es **más rápido**
-   (0,31 ms). No es un duplicado: es una vía distinta.
-2. *"No aportan nada al agente"* → los usó el agente **del Asus**, en una instalación limpia.
-   **Corrección (2026-10-19):** dije que *"en esta máquina `read_file`/`web_search` nativos ya son LUMEN vía
-   SHM, y el estudio se contradice"*. **Eso era falso** — verificado que SHM no está activo aquí y las tools
-   llegan por stdio. El estudio **no se contradice**; simplemente midió otra instalación. Lo que sí sigue en
-   pie es el punto 1: filesystem aporta 4 tools que Hermes no tiene y es más rápido.
-
-> **Conclusión:** `filesystem` y `web` **se quedan en el perfil `agent`**. Lo que sobra no es el servidor,
-> son **las 13 tools de filesystem que solapan** parcialmente — y eso es otra conversación (P2).
+**Method lesson:** I took for granted that the SHM plugin was active because it was installed. Installed ≠
+on the path. It is checked with `psutil` on the live processes, not by reading the config.
 
 ---
 
-## Dónde está el ahorro de verdad: `thinking`
+## Correction to the study's thesis (measured, not opined)
 
-Del catálogo de 14.138 tokens, thinking son **10.513 (74,3 %)**. Desglose por familia:
+The `02` and the `04` conclude: *"filesystem and web duplicate native ones, verdict: remove from the agent's
+context"*.
 
-| familia | n | tokens~ | ¿uso real? |
+**Measured on this machine, that is false.**
+
+| | LUMEN filesystem | Hermes native |
+|---|---|---|
+| `read_file` p50 | **0.31 ms** | — |
+| `search_files` p50 | **0.28 ms** | — |
+| `disk_usage`, `file_info`, `find_duplicates`, `stream_read` | **exist** | **do not exist** |
+
+And `lumen_web`:
+
+| | LUMEN web | Hermes native |
+|---|---|---|
+| `web_search` | chain **DDG (no key) → Tavily** | managed provider |
+| Marginal cost | **0 on the DDG path** | per call |
+
+**Both arguments of the study fall:**
+
+1. *"They duplicate with fewer capabilities"* → filesystem contributes **4 tools we do not have** and is
+   **faster** (0.31 ms). It is not a duplicate: it is a different path.
+2. *"They contribute nothing to the agent"* → the agent **of the Asus** used them, in a clean install.
+   **Correction (2026-10-19):** I said that *"on this machine the native `read_file`/`web_search` are already
+   LUMEN via SHM, and the study contradicts itself"*. **That was false** — verified that SHM is not active
+   here and the tools arrive over stdio. The study **does not contradict itself**; it simply measured
+   another installation. What does still stand is point 1: filesystem contributes 4 tools Hermes does not
+   have and is faster.
+
+> **Conclusion:** `filesystem` and `web` **stay in the `agent` profile**. What is left over is not the
+> server, it is **the 13 filesystem tools that partially overlap** — and that is another conversation (P2).
+
+---
+
+## Where the real saving is: `thinking`
+
+Of the 14,138-token catalogue, thinking is **10,513 (74.3 %)**. Breakdown by family:
+
+| family | n | tokens~ | real use? |
 |---|---|---|---|
-| `thought_*` | 7 | 1.042 | ❌ |
+| `thought_*` | 7 | 1,042 | ❌ |
 | `model_*` | 6 | 916 | ❌ |
-| `pdb_*` (namespaces) | 10 | 787 | ❌ duplican `pdb_get/set` |
+| `pdb_*` (namespaces) | 10 | 787 | ❌ duplicate `pdb_get/set` |
 | `pattern_*` | 4 | 777 | ❌ |
 | `task_*` | 7 | 739 | ⚠️ kanban |
 | `objective_*` | 7 | 636 | ❌ |
-| `work_*` | 4 | 628 | ✅ **sí** |
+| `work_*` | 4 | 628 | ✅ **yes** |
 | `wiki_*` | 5 | 542 | ❌ |
 | `sequential_thinking` | 1 | 522 | ❌ |
-| `agent_*` | 2 | 293 | ✅ **sí** (promocionar) |
-| `assume` | 1 | 232 | ✅ **sí** |
-| `decision_log` | 2 | 391 | ✅ **sí** |
-| resto (context, state, session, check, checklist, search, niche…) | 24 | ~2.100 | mixto |
+| `agent_*` | 2 | 293 | ✅ **yes** (promote) |
+| `assume` | 1 | 232 | ✅ **yes** |
+| `decision_log` | 2 | 391 | ✅ **yes** |
+| rest (context, state, session, check, checklist, search, niche…) | 24 | ~2,100 | mixed |
 
 ---
 
-## Propuesta concreta
+## Concrete proposal
 
-### Perfil `agent` — lista blanca verificada
+### `agent` profile — verified allowlist
 
-**Regla: se incluye lo que (a) el estudio midió que se usa, o (b) aporta algo que no tenemos por otra vía.**
+**Rule: what is included is what (a) the study measured is used, or (b) contributes something we do not have
+by another path.**
 
-#### En `thinking` — 17 tools · 2.531 tokens *(medido, no estimado)*
+#### In `thinking` — 17 tools · 2,531 tokens *(measured, not estimated)*
 
-| # | tool | por qué entra |
+| # | tool | why it enters |
 |---|---|---|
-| 1 | `agent_message` | **primitiva más útil y menos visible** (el estudio la promociona) |
-| 2 | `agent_inbox` | ídem |
-| 3 | `assume` | dejar constancia |
-| 4 | `decision_log` | dejar constancia |
-| 5 | `work_start` | abrir trabajo |
-| 6 | `work_done` | cerrar trabajo |
-| 7 | `work_log` | ver trabajo |
-| 8 | `state_snapshot` | diagnóstico |
-| 9 | `session_init` | arranque de sesión (contrato LUMEN) |
-| 10 | `checklist` | tareas del turno |
-| 11-17 | `task_list`, `task_create`, `task_move`, `task_search`, `task_delete`, `task_link`, `task_link_url` | **kanban: familia completa** (7, uso diario) |
+| 1 | `agent_message` | **most useful and least visible primitive** (the study promotes it) |
+| 2 | `agent_inbox` | same |
+| 3 | `assume` | leave evidence |
+| 4 | `decision_log` | leave evidence |
+| 5 | `work_start` | open work |
+| 6 | `work_done` | close work |
+| 7 | `work_log` | see work |
+| 8 | `state_snapshot` | diagnosis |
+| 9 | `session_init` | session start (LUMEN contract) |
+| 10 | `checklist` | turn tasks |
+| 11-17 | `task_list`, `task_create`, `task_move`, `task_search`, `task_delete`, `task_link`, `task_link_url` | **kanban: complete family** (7, daily use) |
 
-> **Las 4 `pdb_*` (get/has/set/vec_search) NO están aquí**: viven en el servidor `pdb`, que ya las tiene
-> expuestas con su propio perfil. Ponerlas en el whitelist de thinking es un error — no existen en su `TOOLS`.
+> **The 4 `pdb_*` (get/has/set/vec_search) are NOT here**: they live in the `pdb` server, which already has
+> them exposed with its own profile. Putting them in thinking's whitelist is an error — they do not exist
+> in its `TOOLS`.
 
-**72 de los 89 handlers de thinking quedan fuera del catálogo de agente**, todos invocables por nombre.
+**72 of the 89 thinking handlers remain outside the agent catalogue**, all invocable by name.
 
-#### En `filesystem` y `web` — se dejan COMPLETOS
+#### In `filesystem` and `web` — they are left COMPLETE
 
-13 + 2 tools. **No son un duplicado: son otra vía.** `read_file` 0,31 ms, `search_files` 0,28 ms, y 4 tools
-que Hermes no tiene (`disk_usage`, `file_info`, `find_duplicates`, `stream_read`). `web_search` es cadena
-**DDG sin clave → Tavily**: coste marginal 0 en el camino DDG.
+13 + 2 tools. **They are not a duplicate: they are another path.** `read_file` 0.31 ms, `search_files`
+0.28 ms, and 4 tools Hermes does not have (`disk_usage`, `file_info`, `find_duplicates`, `stream_read`).
+`web_search` is chain **DDG without key → Tavily**: marginal cost 0 on the DDG path.
 
-### Decisión tomada: `task_*` DENTRO (2026-10-19)
+### Decision taken: `task_*` IN (2026-10-19)
 
-`task_*` son **7 tools / 739 tokens**. Se quedan en el perfil `agent`. Razón: con **256 tareas y 14 nichos en
-uso real**, el kanban no es una tool de usar «algún día» — es trabajo diario. 739 tokens (~5 % del catálogo)
-frente a tener que ir a buscar la tool cada vez que aparece una tarea no compensa el ahorro.
+`task_*` are **7 tools / 739 tokens**. They stay in the `agent` profile. Reason: with **256 tasks and 14
+niches in real use**, the kanban is not a tool to use "some day" — it is daily work. 739 tokens (~5 % of the
+catalogue) against having to go looking for the tool every time a task appears does not compensate the
+saving.
 
-**Se incluye la familia completa, no a medias.** Media familia rompe el flujo: creas la tarea y no la puedes
-mover. Las 7 o ninguna.
+**The complete family is included, not half.** Half a family breaks the flow: you create the task and you
+cannot move it. All 7 or none.
 
-### El resto va a `operator`
+### The rest goes to `operator`
 
 `thought_*`, `model_*`, `pattern_*`, `objective_*`, `wiki_*`, `niche_*`, `task_*`, `context_*`,
-`file_*`, `pdb_ns_*`, `sequential_thinking`, `thought_to_plan`… — **siguen existiendo e invocables por
-nombre**, solo dejan de cargarse en el prompt.
+`file_*`, `pdb_ns_*`, `sequential_thinking`, `thought_to_plan`… — **they still exist and are invocable by
+name**, they just stop being loaded in the prompt.
 
-### Ahorro estimado *(cifras verificadas contra el código)*
+### Estimated saving *(figures verified against the code)*
 
-| | hoy | propuesta |
+| | today | proposal |
 |---|---|---|
-| **thinking** | 82 tools · 10.513 tok | **17 tools · 2.531 tok** |
-| filesystem | 13 · 1.904 | **13 · 1.904** (se quedan) |
+| **thinking** | 82 tools · 10,513 tok | **17 tools · 2,531 tok** |
+| filesystem | 13 · 1,904 | **13 · 1,904** (they stay) |
 | web | 2 · 333 | **2 · 333** |
-| pdb | 20 · 1.388 | 20 · 1.388 |
-| **TOTAL** | **117 · 14.138** | **52 · ~6.156** |
+| pdb | 20 · 1,388 | 20 · 1,388 |
+| **TOTAL** | **117 · 14,138** | **52 · ~6,156** |
 
-**−7.982 tokens por turno (−56 %)**, sin perder ninguna capacidad: los 72 handlers de thinking que salen del
-catálogo siguen existiendo e invocables por nombre.
+**−7,982 tokens per turn (−56 %)**, without losing any capability: the 72 thinking handlers that leave the
+catalogue still exist and are invocable by name.
 
 ---
 
-## Plan de ejecución (5 pasos, cada uno verificable)
+## Execution plan (5 steps, each verifiable)
 
-| # | paso | verificación |
+| # | step | verification |
 |---|---|---|
-| 1 | Extraer `tools_for_profile` + `resolve_profile` de `pdb_tools.py` a un módulo compartido | los tests de pdb siguen verdes |
-| 2 | **Aplicarlo en `thinking/server.py` con lista blanca de 17** | `censo_stdio.py` → thinking ≤ 17 tools |
-| 3 | Aplicarlo también en `shm_native_server.py` / `shm_bridge_plugin.py` **para las máquinas donde SHM sí arranca** | el escaneo de tools baja también ahí |
-| 4 | Añadir `test_thinking_catalog_allowlist.py` copiando el de pdb | test verde |
-| 5 | `LUMEN_MCP_PROFILE` (genérico) con fallback a `LUMEN_PDB_PROFILE` | typo → cae a `agent` con aviso |
+| 1 | Extract `tools_for_profile` + `resolve_profile` from `pdb_tools.py` to a shared module | pdb tests stay green |
+| 2 | **Apply it in `thinking/server.py` with a whitelist of 17** | `censo_stdio.py` → thinking ≤ 17 tools |
+| 3 | Apply it also in `shm_native_server.py` / `shm_bridge_plugin.py` **for the machines where SHM does start** | the tool scan drops there too |
+| 4 | Add `test_thinking_catalog_allowlist.py` copying the pdb one | green test |
+| 5 | `LUMEN_MCP_PROFILE` (generic) with fallback to `LUMEN_PDB_PROFILE` | typo → falls to `agent` with a warning |
 
-**Corrección (2026-10-19):** este documento decía *"el paso 3 es el único que cambia algo en esta máquina"*.
-**Falso.** Verificado con `psutil`: en este PC **todos** los procesos thinking corren `server.py` (stdio);
-SHM no está activo. **El paso que cambia algo aquí es el 2.** El 3 sigue siendo necesario para portabilidad,
-no como desbloqueo local.
-
----
-
-## Lo que NO propongo
-
-- **No** filtrar `filesystem` ni `web`: aportan y son más rápidos. Decisión medida, no opinión.
-- **No** borrar handlers: se poda el **catálogo**, no el servidor.
-- **No** tocar `work_start` (P0-4) en la misma tanda: una entrada = un defecto.
-- **No** cambiar nombres: rompe el contrato de los clientes.
+**Correction (2026-10-19):** this document said *"step 3 is the only one that changes anything on this
+machine"*. **False.** Verified with `psutil`: on this PC **all** the thinking processes run `server.py`
+(stdio); SHM is not active. **The step that changes something here is 2.** 3 is still needed for
+portability, not as a local unlock.
 
 ---
 
-## Decisión cerrada (2026-10-19)
+## What I do NOT propose
 
-**Perfil `agent` = 52 tools · ~6.156 tokens · −7.982 tokens por turno (−56 %).**
-
-- **thinking**: 82 → **17 tools** (2.531 tok). Verificado contra `TOOLS` real: `task_update` no existe
-  (es `task_link`), y las 4 `pdb_*` NO están en thinking — viven en el servidor `pdb`.
-- **filesystem (13) y web (2) completos** dentro: aportan y son más rápidos (0,31 ms / DDG sin clave).
-- **`task_*` dentro**: uso diario, 256 tareas vivas. Familia completa, no a medias.
-- El resto, a `operator`, **sin borrar nada**: 72 handlers siguen invocables por nombre.
-
-**Siguiente paso:** ejecutar el plan de 5 pasos, empezando por el **2** (`thinking/server.py`) — es el que
-cambia algo en esta máquina, porque las tools llegan por stdio (verificado 2026-10-19). El 3 (SHM) es
-portabilidad para otras máquinas, no un desbloqueo local.
+- **Not** filtering `filesystem` nor `web`: they contribute and are faster. Measured decision, not opinion.
+- **Not** deleting handlers: the **catalogue** is pruned, not the server.
+- **Not** touching `work_start` (P0-4) in the same batch: one entry = one defect.
+- **Not** changing names: it breaks the clients' contract.
 
 ---
 
-## Erratas corregidas en este documento (2026-10-19)
+## Decision closed (2026-10-19)
 
-| Afirmaba | Realidad medida |
+**`agent` profile = 52 tools · ~6,156 tokens · −7,982 tokens per turn (−56 %).**
+
+- **thinking**: 82 → **17 tools** (2,531 tok). Verified against the real `TOOLS`: `task_update` does not
+  exist (it is `task_link`), and the 4 `pdb_*` are NOT in thinking — they live in the `pdb` server.
+- **filesystem (13) and web (2) complete** inside: they contribute and are faster (0.31 ms / DDG without
+  key).
+- **`task_*` inside**: daily use, 256 live tasks. Complete family, not half.
+- The rest, to `operator`, **without deleting anything**: 72 handlers still invocable by name.
+
+**Next step:** execute the 5-step plan, starting with **2** (`thinking/server.py`) — it is the one that
+changes something on this machine, because the tools arrive over stdio (verified 2026-10-19). 3 (SHM) is
+portability for other machines, not a local unlock.
+
+---
+
+## Errata corrected in this document (2026-10-19)
+
+| It claimed | Measured reality |
 |---|---|
-| "en este PC los tools llegan por el plugin SHM" | **Falso.** Todos los procesos thinking corren `server.py` (stdio). El plugin declara `server_shm.py` pero cae a stdio |
-| "filtrar solo `server.py` no cambia nada" | **Falso.** Es exactamente lo que cambia algo |
-| "el paso 3 (SHM) es el único que cambia algo aquí" | **Falso.** El paso 2 es el que cambia algo aquí |
-| "el estudio se contradice: critica la duplicación mientras corre sobre ella" | **Falso.** El estudio midió otra instalación; no se contradice. El argumento de las 4 tools únicas sigue en pie |
+| "on this PC the tools arrive through the SHM plugin" | **False.** All thinking processes run `server.py` (stdio). The plugin declares `server_shm.py` but falls back to stdio |
+| "filtering only `server.py` changes nothing" | **False.** It is exactly what changes something |
+| "step 3 (SHM) is the only one that changes something here" | **False.** Step 2 is the one that changes something here |
+| "the study contradicts itself: it criticises duplication while running on it" | **False.** The study measured another installation; it does not contradict itself. The argument of the 4 unique tools still stands |
 
-**Causa de las cuatro:** di por hecho que el plugin SHM estaba en el camino porque estaba **instalado**.
-Instalado ≠ activo. Se comprueba con `psutil` sobre procesos vivos, no leyendo config.
+**Cause of the four:** I took for granted that the SHM plugin was on the path because it was **installed**.
+Installed ≠ active. It is checked with `psutil` on live processes, not by reading config.

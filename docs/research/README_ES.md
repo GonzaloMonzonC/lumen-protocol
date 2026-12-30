@@ -35,7 +35,8 @@
 | [P0-2-RESULTADO_ES.md](P0-2-RESULTADO_ES.md) | P0-2 — Resultado: telemetría por tool | ES |
 | [POLL-SIN-AMBIGUEDAD.md](POLL-SIN-AMBIGUEDAD.md) | poll() without ambiguity — Vacio | Cerrado | EN |
 | [POLL-SIN-AMBIGUEDAD_ES.md](POLL-SIN-AMBIGUEDAD_ES.md) | poll() sin ambigüedad — Vacio | Cerrado | ES |
-| [PROPUESTA-P0-1-perfiles-catalogo.md](PROPUESTA-P0-1-perfiles-catalogo.md) | P0-1 — Perfiles de catálogo: propuesta basada en el código real | ES |
+| [PROPUESTA-P0-1-perfiles-catalogo.md](PROPUESTA-P0-1-perfiles-catalogo.md) | P0-1 — Catalogue profiles: proposal based on the real code | EN |
+| [PROPUESTA-P0-1-perfiles-catalogo_ES.md](PROPUESTA-P0-1-perfiles-catalogo_ES.md) | P0-1 — Perfiles de catálogo: propuesta basada en el código real | ES |
 | [SIMULACION-FLOTA-20-NODOS.md](SIMULACION-FLOTA-20-NODOS.md) | Fleet simulation — 20 real nodes | EN |
 | [SIMULACION-FLOTA-20-NODOS_ES.md](SIMULACION-FLOTA-20-NODOS_ES.md) | Simulación de flota — 20 nodos reales | ES |
 | [token-efficient-tools-2026-06-20.md](token-efficient-tools-2026-06-20.md) | Token-Efficient Tools — LUMEN Cognitive OS | EN |
