@@ -1,28 +1,30 @@
-# Extensiones nativas C/C++ en el MVM — diseño (28-dic-2026)
+# Native C/C++ extensions in the MVM — design (2026-12-28)
 
-> **Estado: implementado (fases 0, 1 y 3 ✅)**. El device `ext:*` existe
-> (`ext:call`, `ext:list`, `ext:info` en `lumen-m-light/src/ext.rs`), y su
-> `ext:info` se ve en el `/health` del nodo (campo `ext`) y en el `/panel`
-> (tarjeta «Librerias nativas (ext)»).
+> **Status: implemented (phases 0, 1 and 3 ✅)**. The `ext:*` device exists
+> (`ext:call`, `ext:list`, `ext:info` in `lumen-m-light/src/ext.rs`), and its
+> `ext:info` is visible in the node's `/health` (field `ext`) and in `/panel`
+> (card «Librerias nativas (ext)»).
 >
-> Queda **fase 2** (usar UN gap real medible: Vulkan/OpenBLAS/numpy…): es
-> *posible*, no requisito — se elige cuando haya una necesidad medida.
-> Ver «Plan».
+> **Phase 2 remains** (using ONE real measurable gap: Vulkan/OpenBLAS/numpy…): it is
+> *possible*, not a requirement — it is chosen when there is a measured need.
+> See «Plan».
 
-## Qué es
+[Español](IDEA-EXTENSIONES-C_ES.md)
 
-Que el MVM pueda **cargar librerías nativas (`.dll`/`.so`) y llamar sus funciones
-desde M**, con el mismo modelo de seguridad que el resto de devices.
+## What it is
 
-No es «compilar M a C»: es **abrir la puerta al ecosistema nativo** (CUDA,
-OpenBLAS, ffmpeg, tesseract, libvips, GEOS, openssl, sqlite-vec…). Lo que hoy
-sólo se alcanza «colgándose» de Python, aquí se llama directamente.
+That the MVM can **load native libraries (`.dll`/`.so`) and call their functions
+from M**, with the same security model as the rest of the devices.
 
-**La unidad pública es la LIBRERÍA, no la función.** No se registra un «método»
-por función (eso limitaría y multiplicaría el trabajo): se registra la librería
-y sus funciones se resuelven de la propia librería.
+It is not «compile M to C»: it is **opening the door to the native ecosystem** (CUDA,
+OpenBLAS, ffmpeg, tesseract, libvips, GEOS, openssl, sqlite-vec…). What today
+is only reached by "hanging on" Python, here is called directly.
 
-## Sintaxis M
+**The public unit is the LIBRARY, not the function.** A "method" is not registered
+per function (that would limit and multiply the work): the library is registered
+and its functions are resolved from the library itself.
+
+## M syntax
 
 ```
 $DEVICE("ext:info")                      -> JSON: librerías cargadas (nombre, ruta, hora)
@@ -31,12 +33,12 @@ $DEVICE("ext:list", "cuda")              -> JSON: funciones que declara (lumen_e
 $DEVICE("ext:call", "cuda:score", a, b)  -> llama a la función
 ```
 
-El nombre en M es `"<libreria>:<funcion>"`: la librería es el namespace.
+The name in M is `"<library>:<function>"`: the library is the namespace.
 
-## El contrato de llamada: C puro con args y punteros (decisión 28-dic-2026)
+## The calling contract: pure C with args and pointers (decision 2026-12-28)
 
-Lo que el usuario pidió: **C puro con args y punteros**, la de los viejos
-tiempos. Se le llama directamente, sin JSON en medio:
+What the user asked for: **pure C with args and pointers**, the old-fashioned way. It is
+called directly, without JSON in between:
 
 ```c
 /* enteros */
@@ -53,27 +55,27 @@ long copia(const char *in, char *out, long out_len);
 long dot(const long *a, long n, const long *b, long m);
 ```
 
-Reglas de la ABI:
+ABI rules:
 
-| valor M        | en C                                            |
-|----------------|-------------------------------------------------|
-| número         | `long` (i64)                                    |
-| cadena         | `const char*` (CString, NUL final; libera el MVM) |
-| lista de números | `const long*` + longitud aparte               |
-| retorno        | `long` (0 = ok, ≠0 = error con texto del MVM)    |
+| M value | in C |
+|---|---|
+| number | `long` (i64) |
+| string | `const char*` (CString, NUL terminated; the MVM frees it) |
+| list of numbers | `const long*` + separate length |
+| return | `long` (0 = ok, ≠0 = error with text from the MVM) |
 
-- Sin descriptor de firma por función: la extensión conoce (es C, tipado
-  estático); el M llama y si se equivoca de aridad/tipo, el que revienta es el
-  que llamó. **El MVM sólo valida la aridad** que declara la función.
-- Las funciones **se declaran** en `lumen_ext_info` (ver abajo) para que `ext:list`
-  y el panel sepan qué hay; no hace falta para llamar (el `libloading` resuelve
-  por nombre del símbolo).
-- **No hay JSON en el bucle**: es lo que se pidió. (El JSON sigue siendo el
-  contrato de `ffi.rs` y de los devices, pero no de `ext:`.)
+- No signature descriptor per function: the extension knows (it is C, statically typed);
+  M calls it and if it gets the arity/type wrong, the one that crashes is the caller.
+  **The MVM only validates the arity** the function declares.
+- The functions **are declared** in `lumen_ext_info` (see below) so that `ext:list` and
+  the panel know what there is; it is not needed to call (the `libloading` resolves by
+  symbol name).
+- **There is no JSON in the loop**: that is what was asked for. (JSON is still the
+  contract of `ffi.rs` and of the devices, but not of `ext:`.)
 
 ### `lumen_ext_info`
 
-Un símbolo opcional y **de datos** (no de código), que la librería exporta:
+An optional symbol and **of data** (not of code), which the library exports:
 
 ```c
 __declspec(dllexport) const char *lumen_ext_info(void) {
@@ -81,100 +83,100 @@ __declspec(dllexport) const char *lumen_ext_info(void) {
 }
 ```
 
-`ext:list` lo llama si existe; si no, contesta que la librería no se describe.
-Es un *manifiesto*: no se requiere para llamar.
+`ext:list` calls it if it exists; if not, it answers that the library does not describe
+itself. It is a *manifest*: it is not required to call.
 
-## Seguridad (decisión 28-dic-2026: allowlist, lo más eficiente)
+## Security (decision 2026-12-28: allowlist, the most efficient)
 
-Mismo modelo que `shell:exec` (`shell_allow`), sin inventar nada:
+Same model as `shell:exec` (`shell_allow`), without inventing anything:
 
-| capa | regla |
+| layer | rule |
 |---|---|
-| **allowlist** | `^CONFIG("ext_allow")` = `"suma,cuda,openblas"`. **Sin esta clave el device está deshabilitado.** Se compara por nombre de librería (la clave de `^CONFIG("ext_<nombre>")`). |
-| **ruta** | `^CONFIG("ext_suma")` = `C:\LUMEN\ext\suma.dll`. La ruta la pone **el administrador del nodo**; el llamante nace nunca la da. |
-| **sandbox** | con `host.sandbox == true` (endpoint público), `ext:*` **prohibido** (patrón ya existente: `sandbox` desabilita todos los devices). |
+| **allowlist** | `^CONFIG("ext_allow")` = `"suma,cuda,openblas"`. **Without this key the device is disabled.** It is compared by library name (the key of `^CONFIG("ext_<nombre>")`). |
+| **path** | `^CONFIG("ext_suma")` = `C:\LUMEN\ext\suma.dll`. The path is set by **the node's administrator**; the caller never gives it. |
+| **sandbox** | with `host.sandbox == true` (public endpoint), `ext:*` **forbidden** (existing pattern: `sandbox` disables all devices). |
 
-**Lo que no se puede eliminar**: un fallo de la extensión (segfault) mata el
-nodo entero (con `shell:exec` moría el hijo). Es el precio de ir in-process y
-se documenta: las extensiones de producción se escriben con cuidado y se
-prueban desacopladas.
+**What cannot be removed**: a failure of the extension (segfault) kills the
+whole node (with `shell:exec` the child died). It is the price of going in-process and
+it is documented: production extensions are written with care and tested decoupled.
 
-## Ciclo de vida
+## Lifecycle
 
-- **Lazy**: en el primer `ext:call` se abre la librería (`libloading::Library::new`).
-- **Se cachea** el handle en un `OnceLock<Mutex<HashMap<String, Library>>>`
-  (patrón `GpuCore` / `vec`).
-- **No se descarga nunca** (descargar un DLL en caliente es crash seguro).
-- `ext:info` da las cargadas: para el panel y para el `/estado` del nodo.
+- **Lazy**: on the first `ext:call` the library is opened (`libloading::Library::new`).
+- **The handle is cached** in a `OnceLock<Mutex<HashMap<String, Library>>>`
+  (pattern `GpuCore` / `vec`).
+- **It is never unloaded** (unloading a DLL hot is a sure crash).
+- `ext:info` gives the loaded ones: for the panel and for the node's `/estado`.
 
-## Binarios por arquitectura (estudio — 28-dic-2026)
+## Binaries per architecture (study — 2026-12-28)
 
-Las extensiones son código nativo: **un `.dll` es específico de SO y de
-arquitectura**. Lo bueno: el ecosistema ya publica binarios para «casi todo».
+Extensions are native code: **a `.dll` is specific to OS and architecture**. The good
+thing: the ecosystem already publishes binaries for "almost everything".
 
-| destino | quién lo publica |
+| target | who publishes it |
 |---|---|
-| **Windows x64** | CUDA (nvcc/msvc), OpenBLAS (releases oficiales), ffmpeg (gyan.dev), tesseract, libvips (vcpkg), GEOS (OSGeo4W), openssl (slproweb) |
-| **Linux ARM (nodo)** | Debian/Ubuntu ARM: `libopenblas0`, `libtesseract5`, `libvips42`, `libgeos-c1`, `libssl3` — paquetes `.so` de distro |
-| **Linux x64** | idem, más CUDA |
+| **Windows x64** | CUDA (nvcc/msvc), OpenBLAS (official releases), ffmpeg (gyan.dev), tesseract, libvips (vcpkg), GEOS (OSGeo4W), openssl (slproweb) |
+| **Linux ARM (node)** | Debian/Ubuntu ARM: `libopenblas0`, `libtesseract5`, `libvips42`, `libgeos-c1`, `libssl3` — distro `.so` packages |
+| **Linux x64** | same, plus CUDA |
 
-**Lo que NO hay que hacer**: compilar extensiones en los nodos. El patrón real
-es: *el administrador pone el binario donde el nodo lo espera* (`^CONFIG("ext_<n>")`).
-Si el nodo es ARM y la librería da binario ARM (lo normal), se copia y ya.
+**What NOT to do**: compile extensions on the nodes. The real pattern
+is: *the administrator puts the binary where the node expects it* (`^CONFIG("ext_<n>")`).
+If the node is ARM and the library gives an ARM binary (the normal thing), it is copied
+and that's it.
 
-**Lo que falta y hay que estudiar**, si el camino merece la pena:
+**What is missing and has to be studied**, if the path is worth it:
 
-1. **El inventario de lo que hay** (este documento: qué librerías tienen binario
-   para Windows x64 y para Linux ARM, y qué versiones).
-2. **El caso raro**: ¿hay librerías con binario sólo para x64 y el nodo es ARM?
-   ahí sí se compila (en tu máquina, y se copia el resultado).
+1. **The inventory of what there is** (this document: which libraries have a binary
+   for Windows x64 and for Linux ARM, and which versions).
+2. **The rare case**: are there libraries with a binary only for x64 and the node is ARM?
+   there it is compiled (on your machine, and the result is copied).
 
-## Los gaps que llenaría (con criterio)
+## The gaps it would fill (with criterion)
 
-| gap hoy | librería nativa |
+| gap today | native library |
 |---|---|
-| GPU genérica (`gpu:*` tiene 4 ops fijas) | CUDA / OpenCL / Vulkan compute |
-| álgebra (hoy vía Python/numpy = 300 MB) | OpenBLAS |
-| OCR de fichas PDF | tesseract / poppler |
-| imágenes de anuncios | libvips / ImageMagick |
-| vídeo/audio | ffmpeg |
-| vectores (RAG) | sqlite-vec / faiss (C) |
-| geometría | GEOS |
+| generic GPU (`gpu:*` has 4 fixed ops) | CUDA / OpenCL / Vulkan compute |
+| algebra (today via Python/numpy = 300 MB) | OpenBLAS |
+| OCR of PDF cards | tesseract / poppler |
+| listing images | libvips / ImageMagick |
+| video/audio | ffmpeg |
+| vectors (RAG) | sqlite-vec / faiss (C) |
+| geometry | GEOS |
 
-## Riesgos
+## Risks
 
-1. **Segfault = nodo caído** (no hay sandbox de proceso).
-2. **Específico de arquitectura**: no es «escribe una vez, corre en todas» —
-   eso es lo que da Python, y aquí se pierde.
-3. **Seguridad**: con allowlist el nodo puede ejecutar código nativo, sólo el
-   administrador decide qué.
-4. **Mantenimiento**: cada extensión es C que alguien mantiene y recompila.
-5. **Orden**: `ext:` es **complemento** de `py:call`+SHM (las rutas de negocio en
-   Python), no sustituto.
+1. **Segfault = node down** (there is no process sandbox).
+2. **Architecture specific**: it is not «write once, run everywhere» —
+   that is what Python gives, and here it is lost.
+3. **Security**: with an allowlist the node can run native code, only the
+   administrator decides what.
+4. **Maintenance**: each extension is C that someone maintains and recompiles.
+5. **Order**: `ext:` is a **complement** of `py:call`+SHM (business paths in
+   Python), not its substitute.
 
 ## Plan
 
-- **Fase 0** (este documento) — ✅.
-- **Fase 1** — device mínimo: `ext:call` + `ext:info` + `ext:list` con una
-  librería trivial (`suma`) compilada y una rutina M que la llame. Sin tocar lo
-  existente. — **✅ hecho (28-dic-2026)**: los tres `ext:call` / `ext:list` /
-  `ext:info` están en `lumen-m-light/src/ext.rs` (device `ext` en `host.rs`),
-  con allowlist `^CONFIG("ext_allow")` y ruta `^CONFIG("ext_<lib>")`. NO
-  compila en wasm (dlopen) → `#[cfg(not(target_arch = "wasm32"))]`.
-- **Fase 2** — UN gap real y medible (sugerencia: OpenBLAS o CUDA para el bucle
-  del cruce). **pendiente**.
-- **Fase 3** — `ext:info` en el `/estado` del nodo y en el panel. — **✅ hecho
-  (29-dic-2026)**: `/health` expone `"ext"` (`lumen_mlight::ext::ext_info`) y el
-  `/panel` pinta la tarjeta «Librerias nativas (ext)»; feature `dll` añadido a
-  `lumen-mvm` (sin él `ext:*` no existía en el nodo). Verificado con el binario
-  en :8199: `/health` → `"ext":"{}"`, `/panel` → «ninguna libreria cargada».
+- **Phase 0** (this document) — ✅.
+- **Phase 1** — minimal device: `ext:call` + `ext:info` + `ext:list` with a
+  trivial library (`suma`) compiled and an M routine that calls it. Without touching what
+  exists. — **✅ done (2026-12-28)**: the three `ext:call` / `ext:list` /
+  `ext:info` are in `lumen-m-light/src/ext.rs` (device `ext` in `host.rs`),
+  with allowlist `^CONFIG("ext_allow")` and path `^CONFIG("ext_<lib>")`. It does NOT
+  compile in wasm (dlopen) → `#[cfg(not(target_arch = "wasm32"))]`.
+- **Phase 2** — ONE real and measurable gap (suggestion: OpenBLAS or CUDA for the crossing
+  loop). **pending**.
+- **Phase 3** — `ext:info` in the node's `/estado` and in the panel. — **✅ done
+  (2026-12-29)**: `/health` exposes `"ext"` (`lumen_mlight::ext::ext_info`) and the
+  `/panel` paints the card «Librerias nativas (ext)»; feature `dll` added to
+  `lumen-mvm` (without it `ext:*` did not exist in the node). Verified with the binary
+  on :8199: `/health` → `"ext":"{}"`, `/panel` → «ninguna libreria cargada».
 
-## Tabla de decisiones (28-dic-2026)
+## Decision table (2026-12-28)
 
-| pregunta | decisión |
+| question | decision |
 |---|---|
-| unidad pública | **la librería** (no el método) |
-| contrato | **C puro con args y punteros** (sin JSON en el bucle) |
-| seguridad | **allowlist** (`^CONFIG("ext_allow")`) — lo más eficiente, igual que `shell_allow` |
-| sandbox | `ext:*` prohibido en nodo público |
-| binarios | se ponen por arquitectura (estudio de inventario, abajo) |
+| public unit | **the library** (not the method) |
+| contract | **pure C with args and pointers** (no JSON in the loop) |
+| security | **allowlist** (`^CONFIG("ext_allow")`) — the most efficient, same as `shell_allow` |
+| sandbox | `ext:*` forbidden on a public node |
+| binaries | placed per architecture (inventory study, below) |

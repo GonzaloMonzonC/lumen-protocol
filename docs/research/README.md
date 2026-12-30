@@ -24,7 +24,8 @@
 | [ESTADO-REAL-POR-AFIRMACION.md](ESTADO-REAL-POR-AFIRMACION.md) | Real status by claim — LUMEN | EN |
 | [ESTUDIO-kanban-compartido-nodos.md](ESTUDIO-kanban-compartido-nodos.md) | Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad) | ES |
 | [ESTUDIO-lumen-puente-saas-nodos.md](ESTUDIO-lumen-puente-saas-nodos.md) | Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos | ES |
-| [IDEA-EXTENSIONES-C.md](IDEA-EXTENSIONES-C.md) | Extensiones nativas C/C++ en el MVM — diseño (device `ext:*`) | ES |
+| [IDEA-EXTENSIONES-C.md](IDEA-EXTENSIONES-C.md) | Native C/C++ extensions in the MVM — design (2026-12-28) | EN |
+| [IDEA-EXTENSIONES-C_ES.md](IDEA-EXTENSIONES-C_ES.md) | Extensiones nativas C/C++ en el MVM — diseño (28-dic-2026) | ES |
 | [IDEAS-librerias-protocolo-y-wasm.md](IDEAS-librerias-protocolo-y-wasm.md) | IDEAS — protocol libraries and LUMEN in the browser | EN |
 | [IDEAS-librerias-protocolo-y-wasm_ES.md](IDEAS-librerias-protocolo-y-wasm_ES.md) | IDEAS — bibliotecas del protocolo y LUMEN en el navegador | ES |
 | [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 seen from the game study — and a finding that widens it | EN |
