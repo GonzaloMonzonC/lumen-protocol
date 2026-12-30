@@ -1,107 +1,104 @@
-# Por qué Ed25519 es 45× más lento en la NAS — y qué implica para Raspberry
+# Why Ed25519 is 45× slower on the NAS — and what it implies for Raspberry
 
-> 2026-11-24. No hay Raspberry disponible. Lo que se puede hacer sin ella:
-> **entender de qué depende el coste**, para saber qué mejora y qué no.
+> 2026-11-24. There is no Raspberry available. What can be done without one: **understand what the cost
+> depends on**, to know what improves and what does not.
+
+[Español](ED25519-EN-ARM-DIAGNOSTICO_ES.md)
 
 ---
 
-## 1 · Las cifras medidas
+## 1 · The measured figures
 
-| Operación | PC i7 | NAS Armada-370 | Factor |
+| Operation | PC i7 | NAS Armada-370 | Factor |
 |---|---:|---:|---:|
-| SHA-256 por hash | 20 µs | **50 µs** | 2,5× |
-| Verificar Ed25519 | 78 µs | **3.555 µs** | **45×** |
+| SHA-256 per hash | 20 µs | **50 µs** | 2.5× |
+| Verify Ed25519 | 78 µs | **3,555 µs** | **45×** |
 
-Estabilidad comprobada: 3 pasadas de 5.000 verificaciones dan 17.541 / 19.136 /
-16.801 ms. Variación ±8%, normal en ARMv7 de 2014.
+Stability checked: 3 passes of 5,000 verifications give 17,541 / 19,136 / 16,801 ms. ±8 % variation, normal in
+a 2014 ARMv7.
 
-## 2 · El dato que lo explica: normalizado por ciclo
+## 2 · The datum that explains it: normalised per cycle
 
-| Operación | Ciclos en NAS | Ciclos en PC | Por ciclo |
+| Operation | Cycles on NAS | Cycles on PC | Per cycle |
 |---|---:|---:|---:|
-| SHA-256 | ~60.000 | ~80.000 | **0,7×** |
-| Verificar Ed25519 | **~4.266.000** | ~312.000 | **13,7×** |
+| SHA-256 | ~60,000 | ~80,000 | **0.7×** |
+| Verify Ed25519 | **~4,266,000** | ~312,000 | **13.7×** |
 
-*NAS a 1,2 GHz, PC a ~4,0 GHz efectivos.*
+*NAS at 1.2 GHz, PC at ~4.0 GHz effective.*
 
-**SHA-256 necesita MENOS ciclos en la NAS que en el PC.** Su desventaja de 2,5×
-es puramente frecuencia. La implementación es igual de buena.
+**SHA-256 needs FEWER cycles on the NAS than on the PC.** Its 2.5× disadvantage is purely frequency. The
+implementation is just as good.
 
-**Ed25519 necesita 13,7× más ciclos.** Eso no es frecuencia: es **arquitectura**.
+**Ed25519 needs 13.7× more cycles.** That is not frequency: it is **architecture**.
 
-## 3 · El motivo está en `/proc/cpuinfo`
+## 3 · The reason is in `/proc/cpuinfo`
 
 ```
 Features: swp half thumb fastmult vfp edsp vfpv3 vfpv3d16 tls
 ```
 
-El Armada-370 **no tiene**:
-- **NEON** (SIMD). `vfpv3d16` es FPU escalar básica, no vectorial.
-- **Instrucciones criptográficas** (`aes`, `sha1`, `sha2`, `crc32`).
+The Armada-370 **does not have**:
+- **NEON** (SIMD). `vfpv3d16` is a basic scalar FPU, not vectorial.
+- **Cryptographic instructions** (`aes`, `sha1`, `sha2`, `crc32`).
 
-Curve25519 es aritmética de enteros de 256 bits sobre campo finito. Se implementa
-como operaciones de 64 bits encadenadas, y con SIMD se procesan varias en
-paralelo. **Sin NEON, todo es escalar.**
+Curve25519 is 256-bit integer arithmetic over a finite field. It is implemented as chained 64-bit operations,
+and with SIMD several are processed in parallel. **Without NEON, everything is scalar.**
 
-SHA-256, en cambio, es inherentemente secuencial (cada bloque depende del
-anterior), así que **no gana tanto con SIMD** — por eso no se resiente.
+SHA-256, on the other hand, is inherently sequential (each block depends on the previous one), so **it does not
+gain as much with SIMD** — that is why it does not suffer.
 
-## 4 · Qué implica para Raspberry Pi 4/5
+## 4 · What it implies for Raspberry Pi 4/5
 
-Sin poder medir, lo honesto es decir **qué cambia y qué no**:
+Without being able to measure, the honest thing is to say **what changes and what does not**:
 
-| Factor | NAS Armada-370 | Raspberry 4/5 | Efecto sobre Ed25519 |
+| Factor | NAS Armada-370 | Raspberry 4/5 | Effect on Ed25519 |
 |---|---|---|---|
-| **NEON** | ❌ | ✅ | **el factor grande**: vectoriza field ops |
-| Frecuencia | 1,2 GHz | 1,5 / 2,4 GHz | 1,2–2× |
-| Núcleos | **1** | **4** | 4× en paralelo (series distintas) |
-| Cripto ARMv8 | ❌ | ✅ | poco efecto: Ed25519 no la usa |
+| **NEON** | ❌ | ✅ | **the big factor**: vectorises field ops |
+| Frequency | 1.2 GHz | 1.5 / 2.4 GHz | 1.2–2× |
+| Cores | **1** | **4** | 4× in parallel (different series) |
+| ARMv8 crypto | ❌ | ✅ | little effect: Ed25519 does not use it |
 
-**Ed25519 no usa las instrucciones criptográficas de ARMv8** — es software puro.
-Lo que le ayuda es **NEON** (vectorizar) y **frecuencia**.
+**Ed25519 does not use ARMv8's cryptographic instructions** — it is pure software. What helps it is **NEON**
+(vectorising) and **frequency**.
 
-**Estimación razonable, y marcada como estimación:**
-- Por el NEON: el factor 13,7× por ciclo debería caer a un rango de 2–4×.
-- Por frecuencia: otro 1,2–2×.
-- **Total: 3.555 µs → entre 300 y 800 µs por verificación.**
+**Reasonable estimate, and marked as an estimate:**
+- For NEON: the 13.7× per-cycle factor should fall to a range of 2–4×.
+- For frequency: another 1.2–2×.
+- **Total: 3,555 µs → between 300 and 800 µs per verification.**
 
-Eso pondría la verificación de 21.600 hechos en **6–17 segundos** (frente a 77 s
-en la NAS), y con 4 núcleos en paralelo por series distintas, **2–5 s**.
+That would put the verification of 21,600 facts at **6–17 seconds** (against 77 s on the NAS), and with 4 cores
+in parallel by different series, **2–5 s**.
 
-**Sin medirlo no se puede afirmar.** Es una estimación con base, no un dato.
+**Without measuring it, it cannot be affirmed.** It is an estimate with a basis, not a datum.
 
-## 5 · Lo que NO hay que esperar de Raspberry
+## 5 · What NOT to expect from Raspberry
 
-- **No hará la firma individual gratis.** Ni con NEON, verificar 21.600 firmas
-  costará segundos de CPU.
-- **Los sellos seguirán siendo la opción correcta.** Con sellos, la NAS ya tarda
-  1,7 s; en Raspberry serían décimas.
-- **El paralelismo por series** (2,8× en el PC con 8 núcleos) sí aplicará en
-  Raspberry con 4 núcleos.
+- **It will not make individual signing free.** Not even with NEON, verifying 21,600 signatures will cost
+  seconds of CPU.
+- **Seals will still be the right option.** With seals, the NAS already takes 1.7 s; on Raspberry it would be
+  tenths.
+- **Parallelism per series** (2.8× on the PC with 8 cores) will apply on Raspberry with 4 cores.
 
-## 6 · La conclusión que ya no depende de Raspberry
+## 6 · The conclusion that no longer depends on Raspberry
 
-**La decisión de firmar por bloque no está en duda.** En la NAS reduce el coste de
-verificación de 75 s a 1,7 s (**43×**). En una Raspberry mejorará el número
-absoluto, pero **la proporción se mantiene**: agrupar 100 hechos por firma sigue
-siendo 100× menos operaciones de curva.
+**The decision to sign per block is not in doubt.** On the NAS it reduces the verification cost from 75 s to
+1.7 s (**43×**). On a Raspberry the absolute number will improve, but **the proportion holds**: grouping 100
+facts per signature is still 100× fewer curve operations.
 
-Lo que Raspberry cambiaría es **cuánto se puede hacer sin sellos**, no si hacen
-falta.
+What Raspberry would change is **how much can be done without seals**, not whether they are needed.
 
-## 7 · Lo que haría falta para cerrarlo de verdad
+## 7 · What would be needed to really close it
 
-1. **Una Raspberry Pi 4 o 5** (prestada, comprada o en la nube). Cualquier modelo
-   con ARMv8 sirve.
-2. El binario ya está: `bench-cadenas` se compila con
-   `--target aarch64-unknown-linux-gnu` y se ejecuta igual. **Cinco minutos.**
-3. Sin ella, la estimación de la sección 4 es lo más honesto que se puede dar.
+1. **A Raspberry Pi 4 or 5** (borrowed, bought or in the cloud). Any model with ARMv8 works.
+2. The binary is already there: `bench-cadenas` compiles with `--target aarch64-unknown-linux-gnu` and runs
+   the same. **Five minutes.**
+3. Without it, the estimate of section 4 is the most honest that can be given.
 
-## 8 · Nota de método
+## 8 · Method note
 
-Se intentó compilar con `-C target-feature=+neon` para medir la diferencia, y
-**Rust lo rechaza**: el Armada-370 no tiene NEON, así que ese target no lo admite.
-Eso confirma en la práctica lo que dice `/proc/cpuinfo`.
+Compiling with `-C target-feature=+neon` was tried to measure the difference, and **Rust rejects it**: the
+Armada-370 does not have NEON, so that target does not admit it. That confirms in practice what
+`/proc/cpuinfo` says.
 
-No se han inventado cifras de Raspberry. Lo que hay es una estimación con el
-razonamiento explícito, y la lista de lo que falta para convertirla en medición.
+No Raspberry figures have been invented. What there is is an estimate with explicit reasoning, and the list of
+what is missing to turn it into a measurement.
