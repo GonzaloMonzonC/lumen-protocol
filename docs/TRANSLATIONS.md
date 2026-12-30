@@ -105,6 +105,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [ADR-010-rag-demo-evaluacion.md](adr/ADR-010-rag-demo-evaluacion.md) | [ADR-010-rag-demo-evaluacion_ES.md](adr/ADR-010-rag-demo-evaluacion_ES.md) | ✅ Pair |
 | [ADR-011-rag-cambios-trazabilidad.md](adr/ADR-011-rag-cambios-trazabilidad.md) | [ADR-011-rag-cambios-trazabilidad_ES.md](adr/ADR-011-rag-cambios-trazabilidad_ES.md) | ✅ Pair |
 | [HISTORIAL.md](history/HISTORIAL.md) | [HISTORIAL_ES.md](history/HISTORIAL_ES.md) | ✅ Pair |
+| [ajustes.md](history/ajustes.md) | [ajustes_ES.md](history/ajustes_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

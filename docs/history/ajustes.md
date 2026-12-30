@@ -1,111 +1,103 @@
-# Ajustes al plan de evolución PDB + M-Light + MVM
+# Adjustments to the PDB + M-Light + MVM evolution plan
 
-> Revisión del plan contrastada con el código real del repo.
-> Fecha: 2026-07-14 · Revisor: Claude (verificación sobre working tree)
+> Review of the plan contrasted with the repo's real code.
+> Date: 2026-07-14 · Reviewer: Claude (verification on the working tree)
 
-Veredicto general: **la estrategia (spec first, cerrar el contrato, motor
-después) es sólida y el diagnóstico de Fase 1 es correcto, pero el documento
-subestima lo que ya está construido y hay un conflicto activo de journal_mode
-que conviene resolver ya, no en Fase 1.**
+[Español](ajustes_ES.md)
 
----
-
-## 1. Lo que verifica bien
-
-- `PRAGMA journal_mode=DELETE` confirmado en `pdb_tools.py:131`, 146, 168,
-  223 y 289. El diagnóstico de escritura lenta es correcto.
-- El push no-op de DDP confirmado: `ddp_sync.py:131-139` tiene el
-  `TODO: implement local change tracking` y devuelve lista vacía.
+General verdict: **the strategy (spec first, close the contract, engine later) is solid and the Phase 1
+diagnosis is correct, but the document underestimates what is already built and there is an active
+journal_mode conflict that is worth resolving now, not in Phase 1.**
 
 ---
 
-## 2. Discrepancias con la realidad del repo
+## 1. What it verifies well
 
-### 2.1 Hay un conflicto de journal_mode activo hoy
+- `PRAGMA journal_mode=DELETE` confirmed in `pdb_tools.py:131`, 146, 168, 223 and 289. The slow-write diagnosis
+  is correct.
+- The DDP push no-op confirmed: `ddp_sync.py:131-139` has the `TODO: implement local change tracking` and
+  returns an empty list.
 
-`pdb_ttl.py:70` (y líneas 148, 174) ya pone `journal_mode=WAL` sobre
-`lumen-pdb.db`, mientras `pdb_tools.py` fuerza `DELETE` en cada conexión.
-WAL es una propiedad persistente de la base de datos: cada proceso está
-cambiando el modo del otro, y salir de WAL requiere lock exclusivo, así que
-esto puede producir errores `database is locked` intermitentes ahora mismo.
+---
 
-No es solo una optimización pendiente — es un bug latente que refuerza hacer
-Fase 1 primero (o incluso antes de Fase 0).
+## 2. Discrepancies with the repo's reality
 
-### 2.2 Fase 2 está parcialmente construida
+### 2.1 There is an active journal_mode conflict today
 
-El plan dice "falta change-tracking", pero en `pdb-sync/` ya existen:
+`pdb_ttl.py:70` (and lines 148, 174) already sets `journal_mode=WAL` on `lumen-pdb.db`, while `pdb_tools.py`
+forces `DELETE` on every connection. WAL is a persistent property of the database: each process is changing
+the other's mode, and leaving WAL requires an exclusive lock, so this can produce intermittent `database is
+locked` errors right now.
 
-- `pdb_journal.py` — journal en `^CHANGES` con source tagging y anti-bucle
+It is not just a pending optimisation — it is a latent bug that reinforces doing Phase 1 first (or even
+before Phase 0).
+
+### 2.2 Phase 2 is partially built
+
+The plan says "change-tracking is missing", but in `pdb-sync/` there already exist:
+
+- `pdb_journal.py` — journal in `^CHANGES` with source tagging and anti-loop
 - `pdb_journal_daemon.py`, `pdb_journal_ddp_bridge.py`, `pdb_journal_recovery.py`
 - `pdb_sync_engine.py`
-- Tests de mirroring bidireccional: `test_mirroring.py`, `test_bidirectional.py`
+- Bidirectional mirroring tests: `test_mirroring.py`, `test_bidirectional.py`
 
-Es decir: hay **dos implementaciones DDP paralelas** — `ddp_sync.py` (push
-no-op) y la suite de pdb-sync (SyncEngine bidireccional). Fase 2 debería
-empezar por consolidarlas, no por construir de cero.
+That is: there are **two parallel DDP implementations** — `ddp_sync.py` (push no-op) and the pdb-sync suite
+(bidirectional SyncEngine). Phase 2 should start by consolidating them, not by building from scratch.
 
-Nota: el journal existente se indexa por timestamp ISO, no por seq monótono
-como pide el plan — migrar eso es una tarea concreta que falta nombrar.
+Note: the existing journal is indexed by ISO timestamp, not by monotonic seq as the plan asks — migrating
+that is a concrete task that is missing to be named.
 
-### 2.3 Los "23 accesos directos" son 22, y ~8 son bench/tests/debug
+### 2.3 The "23 shortcuts" are 22, and ~8 are bench/tests/debug
 
-`bench/judge_v3.py`, `bench/results/*`, `test_thinking_tools.py`, etc. se
-pueden exentar del contrato. El inventario real de producción son ~14
-ficheros: 10 en `thinking/`, `ddp_sync.py`, y `pdb_type.py` /
-`pdb_help_system.py` / `pdb_ttl.py` / `m_routines.py` en pdb-sync. La tarea
-es más pequeña de lo que suena.
+`bench/judge_v3.py`, `bench/results/*`, `test_thinking_tools.py`, etc. can be exempted from the contract. The
+real production inventory is ~14 files: 10 in `thinking/`, `ddp_sync.py`, and `pdb_type.py` /
+`pdb_help_system.py` / `pdb_ttl.py` / `m_routines.py` in pdb-sync. The task is smaller than it sounds.
 
-### 2.4 Indirection tiene un embrión
+### 2.4 Indirection has an embryo
 
-`pdb_indirect.py` ya resuelve referencias dinámicas `^NS(subs)` a nivel tool
-(con `tests_indirect.py`). Lo que falta es el operador `@` dentro de M-Light,
-pero no se parte de cero.
+`pdb_indirect.py` already resolves dynamic references `^NS(subs)` at tool level (with `tests_indirect.py`).
+What is missing is the `@` operator inside M-Light, but it does not start from zero.
 
-### 2.5 Rutas hardcodeadas rotas
+### 2.5 Broken hardcoded paths
 
-`pdb_ttl.py`, `pdb_journal.py` y `pdb_indirect.py` apuntan a
-`~/Documents/GitHub/lumen-protocol/...`, pero el repo vive en
-`~/Desktop/projects2/lumen-protocol`. O esos módulos están rotos ahora mismo,
-o están operando contra una copia vieja de la base de datos (lo cual sería
-peor: dos PDBs divergentes).
+`pdb_ttl.py`, `pdb_journal.py` and `pdb_indirect.py` point to `~/Documents/GitHub/lumen-protocol/...`, but
+the repo lives in `~/Desktop/projects2/lumen-protocol`. Either those modules are broken right now, or they
+are operating against an old copy of the database (which would be worse: two divergent PDBs).
 
-El inventario de Fase 1 debería incluir "una sola fuente de `PDB_PATH`"
-junto con la prohibición de `sqlite3.connect`.
+The Phase 1 inventory should include "a single source of `PDB_PATH`" together with the prohibition of
+`sqlite3.connect`.
 
 ---
 
-## 3. Ajustes sugeridos al plan
+## 3. Suggested adjustments to the plan
 
-### 3.1 Fase 5 tiene una tensión de secuencia
+### 3.1 Phase 5 has a sequencing tension
 
-Propone añadir `@` y TSTART/TCOMMIT directamente en el port a Rust, pero la
-premisa del plan es "pasas spec + tests, no porta m_light.py" — y para esas
-dos features no habría referencia Python ni tests de conformidad.
+It proposes adding `@` and TSTART/TCOMMIT directly in the Rust port, but the plan's premise is "you pass spec
++ tests, you do not port m_light.py" — and for those two features there would be no Python reference nor
+conformance tests.
 
-Sugerencia: implementarlas en Python (son pequeñas, y `@` ya tiene base)
-durante Fase 0-1 para que la suite de conformidad las cubra antes del port,
-o marcarlas explícitamente como "spec v2".
+Suggestion: implement them in Python (they are small, and `@` already has a base) during Phase 0-1 so that
+the conformance suite covers them before the port, or mark them explicitly as "spec v2".
 
-### 3.2 Fase 1: "Riesgo: ninguno" es casi cierto pero no del todo
+### 3.2 Phase 1: "Risk: none" is almost true but not quite
 
-- `synchronous=NORMAL` en WAL puede perder las últimas transacciones ante un
-  corte de energía (aceptable aquí, pero conviene decirlo en el doc).
-- WAL deja ficheros `-wal`/`-shm` que afectan a scripts de backup que copien
-  el `.db` a pelo.
-- Revertir requiere checkpoint previo.
+- `synchronous=NORMAL` in WAL can lose the last transactions on a power cut (acceptable here, but worth
+  saying in the doc).
+- WAL leaves `-wal`/`-shm` files that affect backup scripts that copy the `.db` raw.
+- Reverting requires a prior checkpoint.
 
 ### 3.3 Nit
 
-La referencia del plan dice `alternativas2.md` pero el fichero en disco se
-llama `alternativa2.md` (sin la primera "s").
+The plan's reference says `alternativas2.md` but the file on disk is called `alternativa2.md` (without the
+first "s").
 
 ---
 
-## 4. Acciones inmediatas derivadas
+## 4. Immediate actions derived
 
-1. Resolver el conflicto WAL/DELETE entre `pdb_ttl.py` y `pdb_tools.py`
-   (accionable hoy, independiente de las fases).
-2. Unificar `PDB_PATH` — eliminar rutas hardcodeadas a `~/Documents/GitHub/`.
-3. Al planificar Fase 2, partir del journal existente en `pdb-sync/` y
-   decidir consolidación `ddp_sync.py` vs `pdb_sync_engine.py`.
+1. Resolve the WAL/DELETE conflict between `pdb_ttl.py` and `pdb_tools.py` (actionable today, independent of
+   the phases).
+2. Unify `PDB_PATH` — eliminate hardcoded paths to `~/Documents/GitHub/`.
+3. When planning Phase 2, start from the existing journal in `pdb-sync/` and decide the consolidation
+   `ddp_sync.py` vs `pdb_sync_engine.py`.
