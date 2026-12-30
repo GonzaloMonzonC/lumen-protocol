@@ -10,7 +10,7 @@
 |---|---|---|
 | [ajustes.md](ajustes.md) | Adjustments to the PDB + M-Light + MVM evolution plan | EN |
 | [ajustes_ES.md](ajustes_ES.md) | Ajustes al plan de evolución PDB + M-Light + MVM | ES |
-| [doc-map-2026-06-20.md](doc-map-2026-06-20.md) | ◆ LUMEN Documentation Map | ES |
+| [doc-map-2026-06-20.md](doc-map-2026-06-20.md) | ◆ LUMEN Documentation Map | EN |
 | [HISTORIAL.md](HISTORIAL.md) | History of `docs/` retirements | EN |
 | [HISTORIAL_ES.md](HISTORIAL_ES.md) | History of `docs/` retirements | ES |
 | [ESTADO-sesion-nov23.md](ESTADO-sesion-nov23.md) | Session status 23 Nov | EN |
