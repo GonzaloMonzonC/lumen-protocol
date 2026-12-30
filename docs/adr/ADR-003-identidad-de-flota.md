@@ -1,82 +1,78 @@
-# ADR-003 — Identidad de flota y prueba de bitácora
+# ADR-003 — Fleet identity and logbook proof
 
-**Fecha:** 24-nov-2026
-**Estado:** implementado y verificado
-**Contexto:** ADR-002 (perfil de nodo). Paper P2P de LUMEN.
+**Date:** 2026-11-24
+**Status:** implemented and verified
+**Context:** ADR-002 (node profile). LUMEN P2P paper.
 
----
-
-## El problema
-
-Una telemetría que **llega** no es una telemetría que **prueba** nada. Hoy en el
-mar eso se resuelve con AIS (un formato de 2001, sin integridad de payload) o con
-terminales satelitales cerrados. En ninguno de los dos puedes responder, con
-pruebas, a estas cuatro preguntas:
-
-1. ¿Está **completa** la secuencia, o alguien quitó las horas que no le
-   convenían?
-2. ¿La alteró alguien por el camino?
-3. ¿**Quién** la escribió?
-4. ¿Ese quién es de **mi flota**, o se está haciendo pasar por uno de los míos?
-
-Este ADR documenta el sistema que responde a las cuatro, verificado en
-ejecución. Responde a esas cuatro y a **ninguna más**: lo que no prueba está en
-la última sección, y es tan importante como lo que sí.
+[Español](ADR-003-identidad-de-flota_ES.md)
 
 ---
 
-## Las cuatro pruebas
+## The problem
 
-### 1. Completitud — `sign=hash-chain`
+Telemetry that **arrives** is not telemetry that **proves** anything. Today at sea that is solved with AIS (a
+2001 format, without payload integrity) or with closed satellite terminals. In neither of the two can you
+answer, with proofs, these four questions:
 
-Cada muestra encadena el hash de la anterior:
+1. Is the sequence **complete**, or did someone remove the hours that did not suit them?
+2. Did someone alter it along the way?
+3. **Who** wrote it?
+4. Is that who from **my fleet**, or is it pretending to be one of mine?
+
+This ADR documents the system that answers the four, verified in execution. It answers those four and **none
+other**: what it does not prove is in the last section, and it is as important as what it does.
+
+---
+
+## The four proofs
+
+### 1. Completeness — `sign=hash-chain`
+
+Each sample chains the previous one's hash:
 
 ```
 hash_muestra = sha256( prev_hash || valor )
 valor guardado = <valor>|<prev_hash>|<hash>
 ```
 
-Como `prev` es el hash de la muestra anterior, **cambiar cualquier muestra
-anterior cambia todos los hashes posteriores**. El verificador recorre la serie
-y localiza el hueco exacto:
+Since `prev` is the previous sample's hash, **changing any earlier sample changes all the later hashes**. The
+verifier walks the series and locates the exact gap:
 
 ```
 falta la muestra 7 (entre 6 y 8)
 ```
 
-Cada 100 muestras se sella el bloque
-(`sha256(sello_anterior || hash_1 || … || hash_100)`), lo que permite verificar
-21.600 muestras con 216 comprobaciones en vez de 21.600 — la diferencia entre
-auditar a bordo o no poder.
+Every 100 samples the block is sealed (`sha256(sello_anterior || hash_1 || … || hash_100)`), which allows
+verifying 21,600 samples with 216 checks instead of 21,600 — the difference between auditing on board or not
+being able to.
 
-### 2. Integridad frente a manipulación
+### 2. Integrity against tampering
 
-Misma cadena. Un valor cambiado sin recalcular el hash no cuadra; un hash
-recalculado rompe el enlace con el siguiente. El verificador distingue los dos
-casos (`CadenaRota` por valor vs por enlace).
+Same chain. A value changed without recomputing the hash does not add up; a recomputed hash breaks the link
+with the next one. The verifier distinguishes the two cases (`CadenaRota` by value vs by link).
 
-### 3. Autoría — `identity=pubkey`
+### 3. Authorship — `identity=pubkey`
 
-Cada muestra va firmada con la clave Ed25519 del barco:
+Each sample is signed with the boat's Ed25519 key:
 
 ```
 valor guardado = <valor>|<prev_hash>|<hash>|<firma>
 ```
 
-Se firma **el hash**, y eso tiene una consecuencia grande: como el hash incluye
-el `prev`, **la firma cubre toda la cadena hasta el génesis**. Alterar la
-muestra 3 hace que la firma de la muestra 4.000 deje de verificar.
+**The hash** is signed, and that has a large consequence: since the hash includes the `prev`, **the
+signature covers the whole chain up to genesis**. Altering sample 3 makes the signature of sample 4,000 stop
+verifying.
 
-El mensaje firmado incluye `ns` y los subíndices:
+The signed message includes `ns` and the subscripts:
 
 ```
 LUMEN-MUESTRA/v1\n<ns>\n<subs>\n<hash>
 ```
 
-Eso impide **mover una muestra firmada a otra serie o posición**: la firma de
-`^FLOTA(ESTRELLA,lat,7)` no vale para `^FLOTA(SIRIUS,lat,7)`.
+That prevents **moving a signed sample to another series or position**: the signature of `^FLOTA(ESTRELLA,lat,7)`
+is not valid for `^FLOTA(SIRIUS,lat,7)`.
 
-### 4. Pertenencia a flota — raíz de armador
+### 4. Fleet membership — shipowner root
 
 ```
 RAÍZ DEL ARMADOR (Ed25519)
@@ -84,96 +80,90 @@ RAÍZ DEL ARMADOR (Ed25519)
                   └── firma ──▶ sus muestras
 ```
 
-Un barco acepta a otro si su clave **cuelga de la raíz de su armador**. Sin
-listas de hashes copiadas a mano y sin autoridad remota.
+A boat accepts another if its key **hangs from the root of its shipowner**. Without hash lists copied by hand
+and without a remote authority.
 
-**Decisión importante:** se rechaza **por flota, no por firma**. Un barco de
-otra armadora puede presentar una firma criptográficamente perfecta y aun así
-se rechaza. Para un armador, "la firma es buena" no basta: tiene que ser **de
-esta flota**.
-
----
-
-## Verificación de entrada
-
-Un nodo con raíz de armador configurada comprueba, **antes de escribir**:
-
-1. el barco está en el registro de flota
-2. su certificado lo emitió **nuestra** raíz
-3. la clave del registro coincide con la del certificado
-4. la cadena es válida y **cada muestra viene firmada** por esa clave
-
-Si falla cualquiera, se responde `FAILURE` con el motivo. **No se guarda lo que
-no se puede verificar.**
-
-La muestra recibida se guarda **tal cual llegó**. El nodo no la re-encadena ni
-la re-firma: si lo hiciera, dejaría de ser del barco y pasaría a ser del nodo,
-y se perdería justo la autoría que se quiere probar.
-
-### El registro no se toca por red
-
-`^FLOTA(<barco>,"clave"|"certificado")` se siembra con una orden **local**
-(`--registrar-barco`). Es deliberado: si un par pudiera registrar barcos por
-red, **se registraría a sí mismo** y la verificación no serviría de nada.
+**Important decision:** it is rejected **by fleet, not by signature**. A boat from another shipowner can
+present a cryptographically perfect signature and still be rejected. For a shipowner, "the signature is good"
+is not enough: it has to be **from this fleet**.
 
 ---
 
-## Qué prueba y qué NO prueba
+## Entry verification
 
-Esta tabla es la parte más importante del documento.
+A node with a shipowner root configured checks, **before writing**:
 
-| | `hash-chain` | `pubkey` + raíz |
+1. the boat is in the fleet registry
+2. its certificate was issued by **our** root
+3. the registry's key matches the certificate's
+4. the chain is valid and **each sample comes signed** by that key
+
+If any fails, `FAILURE` is answered with the reason. **What cannot be verified is not stored.**
+
+The received sample is stored **exactly as it arrived**. The node does not re-chain it nor re-sign it: if it
+did, it would stop being the boat's and would become the node's, and the very authorship that is meant to be
+proved would be lost.
+
+### The registry is not touched over the network
+
+`^FLOTA(<barco>,"clave"|"certificado")` is seeded with a **local** command (`--registrar-barco`). It is
+deliberate: if a peer could register boats over the network, **it would register itself** and the
+verification would be worth nothing.
+
+---
+
+## What it proves and what it does NOT prove
+
+This table is the most important part of the document.
+
+| | `hash-chain` | `pubkey` + root |
 |---|---|---|
-| que no falta ningún tramo | ✅ | — |
-| que nadie alteró una muestra | ✅ | ✅ |
-| **quién** lo escribió | ❌ | ✅ |
-| de qué flota es | ❌ | ✅ |
-| **que el dato sea verdadero** | ❌ | ❌ |
-| **que el reloj del barco fuera correcto** | ❌ | ❌ |
-| **que el sensor no estuviera manipulado** | ❌ | ❌ |
-| **que la clave no estuviera comprometida** | ❌ | ❌ |
-| **que no existan dos historias válidas** | ❌ | ❌ |
+| that no stretch is missing | ✅ | — |
+| that nobody altered a sample | ✅ | ✅ |
+| **who** wrote it | ❌ | ✅ |
+| which fleet it is from | ❌ | ✅ |
+| **that the datum is true** | ❌ | ❌ |
+| **that the boat's clock was right** | ❌ | ❌ |
+| **that the sensor was not manipulated** | ❌ | ❌ |
+| **that the key was not compromised** | ❌ | ❌ |
+| **that two valid stories do not exist** | ❌ | ❌ |
 
-Las cuatro últimas filas importan:
+The last four rows matter:
 
-- **Dato verdadero**: se firma lo que el barco dice. Si el sensor miente, se
-  firma una mentira con autoría perfecta.
-- **Reloj**: el orden de la cadena es el orden en que el barco escribió. Si su
-  reloj iba mal, las marcas de tiempo van mal y la firma no lo detecta.
-- **Clave comprometida**: si alguien obtiene la semilla del barco, puede firmar
-  como él y la verificación no lo distingue. La mitigación es custodia (la
-  semilla no va en la PDB ni en el perfil) y **revocación por certificado**, que
-  hoy no está implementada.
-- **Dos historias**: si el barco emite dos ramas de su cadena (una para el
-  armador y otra para el seguro), las dos verificarían por separado. **No hay
-  anti-equivocación.** Eso requiere consenso, y es dinero — ver abajo.
+- **True datum**: what the boat says is signed. If the sensor lies, a lie is signed with perfect authorship.
+- **Clock**: the chain's order is the order in which the boat wrote. If its clock was wrong, the timestamps
+  are wrong and the signature does not detect it.
+- **Compromised key**: if someone obtains the boat's seed, they can sign as it and the verification does not
+  distinguish it. The mitigation is custody (the seed does not go in the PDB nor in the profile) and
+  **certificate revocation**, which today is not implemented.
+- **Two stories**: if the boat emits two branches of its chain (one for the shipowner and another for the
+  insurer), both would verify separately. **There is no anti-equivocation.** That requires consensus, and it
+  is money — see below.
 
 ---
 
-## Lo que NO está implementado
+## What is NOT implemented
 
-| falta | por qué importa | coste |
+| missing | why it matters | cost |
 |---|---|---|
-| **Revocación de certificados** | una clave comprometida hoy sigue valiendo | diseño + lista de revocación por raíz |
-| **Anti-equivocación** (dos ramas de la misma serie) | un barco puede contar dos historias | consenso — es el problema del dinero |
-| **Atravesar NAT** (ICE/STUN/TURN) | detrás de CGNAT un barco no conecta | bloque grande, no un valor de config |
-| `discovery=seeds` | solo hace falta fuera de la LAN; el problema real ahí es NAT | bajo, poco valor hoy |
-| **Custodia de la semilla de la raíz** | si se filtra, hay que reemitir toda la flota | procedimiento operativo, no código |
-| Verificación en el `--verificar` con sello firmado por bloque | hoy se verifica la cadena y las firmas de muestra; el sello se emite y se firma, pero el verificador aún no lo exige | bajo |
+| **Certificate revocation** | a compromised key is still valid today | design + revocation list per root |
+| **Anti-equivocation** (two branches of the same series) | a boat can tell two stories | consensus — it is the money problem |
+| **Traversing NAT** (ICE/STUN/TURN) | behind CGNAT a boat does not connect | big block, not a config value |
+| `discovery=seeds` | only needed outside the LAN; the real problem there is NAT | low, little value today |
+| **Custody of the root seed** | if it leaks, the whole fleet has to be reissued | operating procedure, not code |
+| Verification in `--verificar` with block-signed seal | today the chain and the sample signatures are verified; the seal is issued and signed, but the verifier does not yet demand it | low |
 
 ---
 
-## Consecuencias
+## Consequences
 
-**A favor:** un barco puede demostrar completitud, integridad, autoría y flota
-**sin confiar en ningún servidor**. Eso es lo que un armador, un asegurador o un
-SAR necesitan, y hoy no lo tienen.
+**In favour:** a boat can prove completeness, integrity, authorship and fleet **without trusting any
+server**. That is what a shipowner, an insurer or SAR need, and today they do not have it.
 
-**En contra:** la PKI añade custodia de claves. Una semilla filtrada hoy no se
-puede revocar. El sistema da pruebas de procedencia; **no** da verdad del dato.
+**Against:** PKI adds key custody. A leaked seed cannot be revoked today. The system gives proofs of
+provenance; **not** truth of the datum.
 
-**Y la frontera que no hay que cruzar:** esto **no es una criptomoneda**. No hay
-ledger de valor, ni orden total, ni consenso, ni anti-doble-gasto. Es una
-bitácora verificable. Llamarla dinero sería exactamente el tipo de exageración
-que el ADR-002 existe para evitar. Si algún día hace falta dinero, antes hay que
-escribir el ADR de consenso.
+**And the boundary that must not be crossed:** this **is not a cryptocurrency**. There is no ledger of value,
+nor total order, nor consensus, nor anti-double-spend. It is a verifiable logbook. Calling it money would be
+exactly the kind of exaggeration the ADR-002 exists to avoid. If some day money is needed, the consensus ADR
+has to be written first.
