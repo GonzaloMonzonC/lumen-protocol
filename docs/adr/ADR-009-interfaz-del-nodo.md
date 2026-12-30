@@ -1,40 +1,40 @@
-# ADR-009 — La interfaz del nodo: un árbol de nodos sobre WASM
+# ADR-009 — The node's interface: a tree of nodes over WASM
 
-**Estado:** propuesto · 11-dic-2026
+**Status:** proposed · 2026-12-11
 
-## La otra mitad de 2001
+[Español](ADR-009-interfaz-del-nodo_ES.md)
 
-ADR-008 contó media historia: un servidor HTTP sobre MSM con etiquetas que ejecutaban
-código M, y el *jobbing* atendiendo conexiones. Esa era la mitad del servidor. La otra
-mitad era la de arriba: **el HTML se generaba donde vivía el dato y el navegador sólo
-pintaba**.
+## The other half of 2001
 
-Veinticinco años después la segunda mitad ha cambiado de sitio. El navegador ya no sólo
-pinta: puede **ejecutar el intérprete**. El MVM compila a WASM. Eso permite pedirle a un
-nodo algo que en 2001 era impensable: que la interfaz viaje con el motor dentro.
+ADR-008 told half the story: an HTTP server on MSM with tags that executed M code, and the *jobbing*
+attending connections. That was half of the server. The other half was the one above: **the HTML was
+generated where the datum lived and the browser only painted**.
 
-## El problema
+Twenty-five years later the second half has changed place. The browser no longer only paints: it can **run
+the interpreter**. The MVM compiles to WASM. That allows asking a node for something that in 2001 was
+unthinkable: that the interface travels with the engine inside.
 
-El nodo tiene tres superficies y ninguna es una interfaz.
+## The problem
 
-| Superficie | Qué es | Qué le falta |
+The node has three surfaces and none is an interface.
+
+| Surface | What it is | What it lacks |
 |---|---|---|
-| `site/` | documentación estática, 27 páginas | no habla con el nodo |
-| `^FORO` | foro **entre nodos**, con `seq` | no es una UI, es una tabla |
-| rutas dinámicas | un endpoint es una fila | cada pantalla se escribe a mano |
+| `site/` | static documentation, 27 pages | does not talk to the node |
+| `^FORO` | forum **between nodes**, with `seq` | it is not a UI, it is a table |
+| dynamic routes | an endpoint is a row | each screen is written by hand |
 
-Para poner una pantalla nueva hay dos caminos y los dos son caros: recompilar Rust
-(2 min en x86, 2 min en ARMv7, tres máquinas) o escribir a mano una ruta con
-`^HTTP("req"…)` y su HTML dentro de la rutina. Y la idea que se quiere explorar —**pedirle
-al nodo que genere una interfaz**— no tiene hoy dónde aterrizar: no hay contrato, no hay
-URL, no hay sitio donde guardarla.
+To put up a new screen there are two paths and both are expensive: recompiling Rust (2 min on x86, 2 min on
+ARMv7, three machines) or writing by hand a route with `^HTTP("req"…)` and its HTML inside the routine. And
+the idea that is to be explored —**asking the node to generate an interface**— has nowhere to land today:
+there is no contract, no URL, no place to store it.
 
-## Decisiones
+## Decisions
 
-### 1. La interfaz es una rutina guardada, no HTML efímero
+### 1. The interface is a stored routine, not ephemeral HTML
 
-El LLM escribe la interfaz **una vez**. Lo que queda no es un HTML suelto: es una rutina
-en `^UI`, con su autor y su fecha.
+The LLM writes the interface **once**. What remains is not a loose HTML: it is a routine in `^UI`, with its
+author and its date.
 
 ```
 ^UI("/r/sueno","rutina")  = "%SUENO_UI"
@@ -44,17 +44,17 @@ en `^UI`, con su autor y su fecha.
 ^UI("_lista")             = "/r/sueno,…"
 ```
 
-Es la misma forma que `^RUTA` en ADR-008, a propósito: quien entienda una entiende la otra.
+It is the same shape as `^RUTA` in ADR-008, on purpose: whoever understands one understands the other.
 
-A partir de ahí la interfaz es determinista, se revisa en un `diff`, se versiona en git y
-se recarga en caliente (**medido**: `resolver_rutina` relee `^RUTINAS` en cada llamada).
+From there the interface is deterministic, is reviewed in a `diff`, is versioned in git and is hot-reloaded
+(**measured**: `resolver_rutina` re-reads `^RUTINAS` on every call).
 
-Sin esto, «genera interfaces» es un juguete: cuesta un LLM por carga, no es reproducible,
-y no hay manera de arreglar un fallo concreto sin volver a pedírselo entero.
+Without this, «generate interfaces» is a toy: it costs one LLM per load, it is not reproducible, and there is
+no way to fix a specific failure without asking for it all over again.
 
-### 2. El contrato es un árbol de datos, no HTML
+### 2. The contract is a data tree, not HTML
 
-La rutina no devuelve `<div>`. Devuelve JSON:
+The routine does not return `<div>`. It returns JSON:
 
 ```json
 {"tipo":"form","hijos":[
@@ -63,84 +63,77 @@ La rutina no devuelve `<div>`. Devuelve JSON:
 ]}
 ```
 
-El navegador tiene una **lista blanca** de tipos y decide cómo pintarlos. Tres motivos:
+The browser has an **allowlist** of types and decides how to paint them. Three reasons:
 
-- **No hay `innerHTML`.** Un árbol de datos no puede inyectar `<script>`. HTML generado
-  por un LLM y servido desde tu propio dominio es XSS con tu marca y tu certificado.
-- **Es portable.** El mismo árbol se pinta en HTML, en terminal o en un cliente móvil.
-- **Es verificable.** Se puede validar contra un esquema en un test, sin navegador.
+- **There is no `innerHTML`.** A data tree cannot inject `<script>`. HTML generated by an LLM and served from
+  your own domain is XSS with your brand and your certificate.
+- **It is portable.** The same tree is painted in HTML, in a terminal or in a mobile client.
+- **It is verifiable.** It can be validated against a schema in a test, without a browser.
 
-Única excepción prevista: un tipo `html` con contenido saneado, y **sólo** dentro de un
-`<iframe sandbox>` con su propia CSP. Si ese tipo llega a existir, es el último recurso,
-no el camino normal.
+Only exception foreseen: an `html` type with sanitised content, and **only** inside a `<iframe sandbox>` with
+its own CSP. If that type ever exists, it is the last resort, not the normal path.
 
-### 3. Las URLs son del nodo: `/ui/<slug>`
+### 3. The URLs are the node's: `/ui/<slug>`
 
-**No** se despliega en Cloudflare Pages desde el nodo. Publicar en Pages desde la NAS
-exige un API token de la cuenta dentro de una máquina expuesta a la red, y eso convierte
-«una pantalla» en «capacidad de escribir en la cuenta entera». El radio de daño no
-compensa la comodidad.
+It is **not** deployed to Cloudflare Pages from the node. Publishing to Pages from the NAS demands an account
+API token inside a machine exposed to the network, and that turns «a screen» into «the ability to write to
+the whole account». The damage radius does not compensate the convenience.
 
-`--serve` sirve `/ui/<slug>` resolviendo `^UI`. Cero credenciales, cero despliegue, cero
-caché de borde que invalide. Sacar una interfaz a Internet, si algún día se quiere, es una
-**exportación que ejecuta el dueño** del nodo, no el nodo.
+`--serve` serves `/ui/<slug>` resolving `^UI`. Zero credentials, zero deployment, zero edge cache that
+invalidates. Taking an interface out to the Internet, if some day it is wanted, is an **export executed by
+the owner** of the node, not by the node.
 
-### 4. El WASM es el mismo motor, con dos modos
+### 4. WASM is the same engine, with two modes
 
-En WASM **no existen** `http:*`, `sql:*`, `rag:*` ni `fiber:bg`: devuelven error M limpio,
-no cuelgan. De ahí que la interfaz tenga dos modos y convenga no confundirlos:
+In WASM **there are no** `http:*`, `sql:*`, `rag:*` nor `fiber:bg`: they return a clean M error, they do not
+hang. Hence the interface has two modes and it is worth not confusing them:
 
-| Modo | Corre en el navegador | Corre en el nodo | Para qué |
+| Mode | Runs in the browser | Runs in the node | What for |
 |---|---|---|---|
-| **proxy** | sólo la interfaz | todo: RAG, MCP, LLM, PDB | el chatbot del nodo |
-| **local** | interfaz + MVM + PDB descargada | nada | playground, demos sin backend, OSS |
+| **proxy** | only the interface | everything: RAG, MCP, LLM, PDB | the node's chatbot |
+| **local** | interface + MVM + downloaded PDB | nothing | playground, demos without backend, OSS |
 
-El modo **local** es el que hace la idea publicable: alguien clona el repo, abre un HTML y
-tiene un nodo funcionando, sin instalar nada. El `llm:call` cede al JavaScript
-(`m_llm_pending` / `m_llm_inject`), así que **la misma rutina** sirve contra el nodo o
-contra una clave del visitante.
+The **local** mode is the one that makes the idea publishable: someone clones the repo, opens an HTML and has
+a working node, without installing anything. `llm:call` yields to JavaScript (`m_llm_pending` /
+`m_llm_inject`), so **the same routine** serves against the node or against a visitor's key.
 
-### 5. Voz: primero el texto
+### 5. Voice: text first
 
-Hablar en el navegador sale gratis con Web Speech API, sin claves ni servicio externo;
-escuchar tira del TTS del ecosistema. Pero un bot de voz encima de un chat que todavía no
-existe es adorno. El chat de texto va antes, y la voz es una capa encima, no un proyecto
-paralelo.
+Speaking in the browser comes free with Web Speech API, without keys nor external service; listening pulls
+from the ecosystem's TTS. But a voice bot on top of a chat that does not exist yet is decoration. The text
+chat goes first, and voice is a layer on top, not a parallel project.
 
-> **Implementado el 14-dic-2026**: la capa de voz existe y está medida en
-> [DEMO-DE-VOZ.md](../architecture/DEMO-DE-VOZ.md) — director de voz con pausas reales,
-> diccionario de pronunciación curado, informe determinista y el problema de la rampa de
-> audio documentado. No cambia la decisión de este ADR: la voz lee lo que la rutina M ya
-> decidió.
+> **Implemented on 2026-12-14**: the voice layer exists and is measured in
+> [DEMO-DE-VOZ.md](../architecture/DEMO-DE-VOZ.md) — voice director with real pauses, curated pronunciation
+> dictionary, deterministic report and the audio ramp problem documented. It does not change the decision of
+> this ADR: voice reads what the M routine has already decided.
 
-## Lo que este ADR NO decide
+## What this ADR does NOT decide
 
-**Los hilos privados del foro.** «Conversaciones privadas que forman parte de la UI y que
-se pueden publicar en salas» no es una decisión de interfaz: es un **cambio de modelo de
-datos**. Hoy `^FORO` es entre nodos, con `seq`, sin autoría privada ni permisos. Antes de
-tocarlo hay que responder quién es el «yo» de una conversación en un foro entre máquinas,
-quién puede leer un hilo y qué significa publicarlo. Merece su propio ADR-010, y va después.
+**The forum's private threads.** «Private conversations that are part of the UI and that can be published in
+rooms» is not an interface decision: it is a **data model change**. Today `^FORO` is between nodes, with
+`seq`, without private authorship nor permissions. Before touching it one has to answer who is the «I» of a
+conversation in a forum between machines, who can read a thread and what publishing it means. It deserves its
+own ADR-010, and goes later.
 
-## Consecuencias
+## Consequences
 
-**A favor.** Una pantalla deja de ser un despliegue. El nodo sirve su propia interfaz,
-generada por un LLM una vez y revisada por un humano, sin recompilar Rust. Y el motor ya
-está escrito: el WASM existe, no hay que inventar nada.
+**In favour.** A screen stops being a deployment. The node serves its own interface, generated by an LLM once
+and reviewed by a human, without recompiling Rust. And the engine is already written: the WASM exists,
+nothing has to be invented.
 
-**En contra.** Una lista blanca de tipos siempre se queda corta; el día que haga falta un
-gráfico o un editor rico habrá que ampliarla, y ampliarla es una decisión de seguridad, no
-de estilo. Y `^UI` es código que acaba ejecutándose **en el navegador del visitante**: lo
-que el nodo sirve, el visitante lo corre.
+**Against.** An allowlist of types is always short; the day a chart or a rich editor is needed it will have
+to be extended, and extending it is a security decision, not a style one. And `^UI` is code that ends up
+running **in the visitor's browser**: what the node serves, the visitor runs.
 
-## Estado
+## Status
 
-**Propuesto. Nada implementado.** Antes de escribir código hay que medir dos cosas, y una
-ya está medida:
+**Proposed. Nothing implemented.** Before writing code two things have to be measured, and one is already
+measured:
 
-1. **El `.wasm` publicado está viejo.** `lumen-protocol/…/lumen-m-light/pkg/lumen_mlight_bg.wasm`
-   es del **23-nov (1.377.498 B)** y desde esa fecha el motor ha cambiado en **37 commits**,
-   el último **hoy mismo** (`c2213a4`, el subíndice pasa a ser el nombre del nodo). Un WASM
-   que ignora ese cambio escribe la PDB con la forma vieja — exactamente la clase de fallo
-   que ya nos dejó un `/foro.json` vacío. **Recompilar es requisito, no conveniencia.**
-2. Qué devices existen realmente en la build WASM, para no prometer en modo local lo que
-   devuelve error limpio.
+1. **The published `.wasm` is old.** `lumen-protocol/…/lumen-m-light/pkg/lumen_mlight_bg.wasm` is from
+   **2026-11-23 (1,377,498 B)** and since that date the engine has changed in **37 commits**, the last **today
+   itself** (`c2213a4`, the subscript becomes the node's name). A WASM that ignores that change writes the
+   PDB with the old shape — exactly the class of failure that already left us an empty `/foro.json`.
+   **Recompiling is a requirement, not a convenience.**
+2. What devices really exist in the WASM build, so as not to promise in local mode what returns a clean error.
