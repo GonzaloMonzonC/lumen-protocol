@@ -1,44 +1,46 @@
-# Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos
+# Study — LUMEN as a bridge between organisational SaaS and autonomous nodes
 
-> ⚠️ **REVISADO 2026-10-19 tras validación con Zalo y Poli.** Este estudio tiene un error de fondo que
-> invalida su primera versión: **"subir solo el índice" NO preserva la soberanía** (el índice es contenido y,
-> sin aislamiento por `org_id`, filtra entre organizaciones). Y el orden de pasos estaba invertido: el
-> aislamiento va ANTES de `org_nodes`. Ver `VALIDACION-puente-saas-nodos.md` para las correcciones y el orden
-> correcto. Lo que sigue siendo válido: la infraestructura SaaS ya existe y el concepto de "nodo como miembro".
+> ⚠️ **REVISED 2026-10-19 after validation with Zalo and Poli.** This study has a root error that invalidates
+> its first version: **"uploading only the index" does NOT preserve sovereignty** (the index is content and,
+> without isolation by `org_id`, it leaks between organisations). And the order of steps was inverted:
+> isolation goes BEFORE `org_nodes`. See `VALIDACION-puente-saas-nodos.md` for the corrections and the correct
+> order. What is still valid: the SaaS infrastructure already exists and the concept of "node as a member".
 
-**Fecha:** 2026-10-19 · **Estado:** estudio, sin código
-**Origen:** idea de Gonzalo — *"comercializar LUMEN como un puente entre organización SaaS y nodos autónomos,
-donde los agentes pivoten sobre cadences.app o sus subredes pero con respaldo a cadences"*
+**Date:** 2026-10-19 · **Status:** study, no code
+**Origin:** Gonzalo's idea — *"commercialise LUMEN as a bridge between an SaaS organisation and autonomous nodes,
+where agents pivot on cadences.app or its subnetworks but with cadences as backing"*
 
-**Corrección de rumbo:** este estudio mira **cadences.app (ProjectOS), NO Synapse Studio**. El estudio anterior
-(`ESTUDIO-kanban-compartido-nodos.md`) se quedó corto: trataba el kanban como el problema, cuando el kanban es
-solo **una tabla** dentro de algo mucho más grande.
+**Change of course:** this study looks at **cadences.app (ProjectOS), NOT Synapse Studio**. The previous study
+(`ESTUDIO-kanban-compartido-nodos.md`) fell short: it treated the kanban as the problem, when the kanban is only
+**one table** inside something much bigger.
+
+[Español](ESTUDIO-lumen-puente-saas-nodos_ES.md)
 
 ---
 
-## El hallazgo: **la infraestructura multi-tenant ya existe**
+## The finding: **the multi-tenant infrastructure already exists**
 
-He auditado `ProjectOS` (123 endpoints, ~150 migraciones). Lo que ya está construido:
+I have audited `ProjectOS` (123 endpoints, ~150 migrations). What is already built:
 
-| Pieza | Tabla / endpoint | Estado |
+| Piece | Table / endpoint | Status |
 |---|---|---|
-| **Organizaciones** | `organizations` — billing, plan, límites, trial | ✅ construido |
-| **Miembros y roles** | `organization_members` — `owner/admin/member/readonly` | ✅ construido |
-| **Proyectos por org** | `projects.organizationId` + `scope` + `isOrgShared` | ✅ construido |
-| **API keys por org** | `organization_api_keys` — clave por proveedor, con `api_key_mode` | ✅ construido |
-| **Planes y billing** | `billing_plans` (0025), `tier_assignments`, Stripe | ✅ construido |
-| **Agentes** | `ai_agents`, `project_agents`, `agents/[[path]]` | ✅ construido |
-| **Workflows** | `workflows` + `executions` + `nodeSchemas` | ✅ construido |
-| **Dispositivos** | `devices` (IoT/edge) | ✅ construido |
+| **Organisations** | `organizations` — billing, plan, limits, trial | ✅ built |
+| **Members and roles** | `organization_members` — `owner/admin/member/readonly` | ✅ built |
+| **Projects per org** | `projects.organizationId` + `scope` + `isOrgShared` | ✅ built |
+| **API keys per org** | `organization_api_keys` — key per provider, with `api_key_mode` | ✅ built |
+| **Plans and billing** | `billing_plans` (0025), `tier_assignments`, Stripe | ✅ built |
+| **Agents** | `ai_agents`, `project_agents`, `agents/[[path]]` | ✅ built |
+| **Workflows** | `workflows` + `executions` + `nodeSchemas` | ✅ built |
+| **Devices** | `devices` (IoT/edge) | ✅ built |
 
-> **No hay que inventar el modelo de negocio: hay que conectar LUMEN a él.**
+> **The business model does not have to be invented: LUMEN has to be connected to it.**
 
-Esto cambia el estudio por completo. La pregunta ya no es *"¿cómo compartimos un kanban?"* sino
-**"¿cómo se presenta un nodo LUMEN como un miembro más de la organización?"**
+This changes the study completely. The question is no longer *"how do we share a kanban?"* but
+**"how is a LUMEN node presented as one more member of the organisation?"**
 
 ---
 
-## La arquitectura que tu idea habilita
+## The architecture your idea enables
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -62,107 +64,107 @@ Esto cambia el estudio por completo. La pregunta ya no es *"¿cómo compartimos 
         Subordinados: lo que importa sube a cadences
 ```
 
-### Los tres conceptos que hay que definir (y no existen)
+### The three concepts that have to be defined (and do not exist)
 
-| # | Concepto | Qué resuelve | Dónde encaja |
+| # | Concept | What it solves | Where it fits |
 |---|---|---|---|
-| **1** | **Nodo como miembro** | Un nodo LUMEN es un `organization_member` con `role = 'node'` | `organization_members` (+ campo `kind`) |
-| **2** | **Identidad de nodo** | Qué nodo es, en qué organización, con qué clave | nueva tabla `org_nodes` |
-| **3** | **Respaldo jerárquico** | El nodo es dueño de sus datos; la org tiene el índice | `scope` + `isOrgShared` ya existen |
+| **1** | **Node as a member** | A LUMEN node is an `organization_member` with `role = 'node'` | `organization_members` (+ `kind` field) |
+| **2** | **Node identity** | Which node it is, in which organisation, with which key | new table `org_nodes` |
+| **3** | **Hierarchical backup** | The node owns its data; the org has the index | `scope` + `isOrgShared` already exist |
 
 ---
 
-## El modelo propuesto: **soberanía local, respaldo organizacional**
+## The proposed model: **local sovereignty, organisational backup**
 
-Esto es lo que hace comercializable la idea, y es distinto de "SaaS con clientes":
+This is what makes the idea sellable, and it is different from "SaaS with clients":
 
-| | SaaS clásico | **LUMEN + cadences** |
+| | Classic SaaS | **LUMEN + cadences** |
 |---|---|---|
-| Datos | en el servidor del proveedor | **en el nodo del cliente** |
-| IA | la que el proveedor paga | **la del nodo** (o `organization_api_keys` si el cliente no tiene) |
-| Offline | no funciona | **sigue trabajando** |
-| Respaldo | backup del proveedor | **sincronización hacia cadences** (index + auditoría) |
-| Coste marginal por cliente | alto | **~0** (el cómputo es del cliente) |
+| Data | on the provider's server | **on the client's node** |
+| AI | the one the provider pays | **the node's** (or `organization_api_keys` if the client has none) |
+| Offline | does not work | **keeps working** |
+| Backup | provider's backup | **synchronisation to cadences** (index + audit) |
+| Marginal cost per client | high | **~0** (the computation is the client's) |
 
-**La propuesta de valor:** *"tu organización en la nube, tu inteligencia en tu nodo"*. La org obtiene
-gobernanza, auditoría y respaldo; el cliente mantiene soberanía y coste.
+**The value proposition:** *"your organisation in the cloud, your intelligence in your node"*. The org gets
+governance, audit and backup; the client keeps sovereignty and cost.
 
-Y **esto enlaza con lo que ya tenemos**: `organization_api_keys` significa que **un nodo puede usar la clave
-del cliente o la de la org**, y `api_key_mode` (`inherit | organization | member`) **ya resuelve ese problema**.
-No hay que diseñarlo: está en `migrations/0045`.
+And **this links with what we already have**: `organization_api_keys` means that **a node can use the client's
+key or the org's**, and `api_key_mode` (`inherit | organization | member`) **already solves that problem**.
+It does not have to be designed: it is in `migrations/0045`.
 
 ---
 
-## Qué se expone por MCP (el conector)
+## What is exposed over MCP (the connector)
 
-Un servidor MCP, `lumen-org`, con un catálogo pequeño — coherencia con P0-1:
+An MCP server, `lumen-org`, with a small catalogue — coherence with P0-1:
 
-| Tool | Qué hace | Tabla |
+| Tool | What it does | Table |
 |---|---|---|
-| `org_info` | qué organización, qué plan, qué límites | `organizations` |
-| `org_projects` | proyectos de la org visibles al nodo | `projects` (`organizationId`) |
-| `org_tasks` | tareas de esos proyectos | `tasks` |
-| `org_task_create` / `org_task_update` | escribir tareas | `tasks` |
-| `org_agents` | agentes registrados | `ai_agents`, `project_agents` |
-| `org_backup_push` | subir el índice del nodo | nueva `org_nodes` |
-| `org_backup_pull` | recuperar estado en un nodo nuevo | nueva `org_nodes` |
+| `org_info` | which organisation, which plan, which limits | `organizations` |
+| `org_projects` | projects of the org visible to the node | `projects` (`organizationId`) |
+| `org_tasks` | tasks of those projects | `tasks` |
+| `org_task_create` / `org_task_update` | write tasks | `tasks` |
+| `org_agents` | registered agents | `ai_agents`, `project_agents` |
+| `org_backup_push` | upload the node's index | new `org_nodes` |
+| `org_backup_pull` | recover state on a new node | new `org_nodes` |
 
-**Siete tools.** Y todas se pueden llamar desde la MVM con `mcp:call` — **sin escribir Rust**.
+**Seven tools.** And all of them can be called from the MVM with `mcp:call` — **without writing Rust**.
 
 ---
 
-## Por qué esto sí es comercializable
+## Why this is sellable
 
-| Lo que el cliente quiere | Lo que cadences da | Lo que LUMEN añade |
+| What the client wants | What cadences gives | What LUMEN adds |
 |---|---|---|
-| "No quiero mis datos en tu nube" | — | **datos en el nodo** |
-| "Quiero que funcione sin internet" | — | **offline real** |
-| "Quiero auditoría de lo que decide la IA" | — | **digest + replay** (estudio del juego) |
-| "No quiero pagar por token" | — | **cómputo propio** |
-| "Quiero gobernar a mis empleados/agentes" | ✅ org + roles | — |
-| "Quiero facturar por uso" | ✅ billing + planes | — |
+| "I do not want my data in your cloud" | — | **data in the node** |
+| "I want it to work without internet" | — | **real offline** |
+| "I want an audit of what the AI decides" | — | **digest + replay** (game study) |
+| "I do not want to pay per token" | — | **own computation** |
+| "I want to govern my employees/agents" | ✅ org + roles | — |
+| "I want to bill by usage" | ✅ billing + plans | — |
 
-**Cadences aporta el SaaS. LUMEN aporta la soberanía.** Ninguno de los dos lo tiene solo.
+**Cadences provides the SaaS. LUMEN provides the sovereignty.** Neither has it alone.
 
 ---
 
-## Lo que falta construir (y es poco)
+## What is missing to build (and it is little)
 
-| # | Pieza | Coste | Bloqueante |
+| # | Piece | Cost | Blocking |
 |---|---|---|---|
-| **1** | `org_nodes`: tabla + endpoint + MCP | **bajo** | — |
-| **2** | `uid` en `tasks` y `^KANBAN` (del estudio anterior) | **bajo** | sí, para sync |
-| **3** | MCP `lumen-org` (7 tools) | **medio** | 1, 2 |
-| **4** | `org_backup_push/pull` — índice del nodo a D1 | **medio** | 1 |
-| **5** | Degradación offline explícita (lee caché, no escribe) | **medio** | 4 |
-| **6** | UI: el nodo como miembro en el panel de la org | **medio** | 1 |
+| **1** | `org_nodes`: table + endpoint + MCP | **low** | — |
+| **2** | `uid` in `tasks` and `^KANBAN` (from the previous study) | **low** | yes, for sync |
+| **3** | MCP `lumen-org` (7 tools) | **medium** | 1, 2 |
+| **4** | `org_backup_push/pull` — node index to D1 | **medium** | 1 |
+| **5** | Explicit offline degradation (reads cache, does not write) | **medium** | 4 |
+| **6** | UI: the node as a member in the org panel | **medium** | 1 |
 
-**Nada de esto requiere tocar lo que ya funciona.** Es añadir una tabla y un MCP.
+**None of this requires touching what already works.** It is adding a table and an MCP.
 
 ---
 
-## Riesgos
+## Risks
 
-| Riesgo | Por qué importa | Mitigación |
+| Risk | Why it matters | Mitigation |
 |---|---|---|
-| **Confundir "respaldo" con "sincronización"** | Sync bidireccional = conflictos; respaldo = un sentido | **`push` es unidireccional a D1**; el nodo manda |
-| **El nodo escribe en `tasks` y la UI también** | Dos editores | `uid` + `version` (ya existe en `0064_add_versioning.sql`) |
-| **Datos sensibles del cliente en D1** | Soberanía se pierde | Solo sube **índice + metadatos**, nunca el contenido completo |
-| **Depender de cadences para arrancar** | Si cae, el nodo no opera | Nodo arranca con su PDB; cadences es opcional |
-| **Multi-tenant mal aislado** | Fuga entre orgs | `organizationId` en TODA query (ya es el patrón) |
+| **Confusing "backup" with "synchronisation"** | Bidirectional sync = conflicts; backup = one way | **`push` is unidirectional to D1**; the node sends |
+| **The node writes in `tasks` and the UI too** | Two editors | `uid` + `version` (already in `0064_add_versioning.sql`) |
+| **Client's sensitive data in D1** | Sovereignty is lost | Only **index + metadata** goes up, never the full content |
+| **Depending on cadences to start** | If it goes down, the node does not operate | Node starts with its PDB; cadences is optional |
+| **Multi-tenant badly isolated** | Leak between orgs | `organizationId` in EVERY query (already the pattern) |
 
 ---
 
-## Lo que NO propongo
+## What I do NOT propose
 
-- **No** meter el contenido del nodo en D1. Sube **el índice** (qué hay), no **el qué**.
-- **No** sync bidireccional. `push` del nodo a la org; `pull` solo para recuperación.
-- **No** tocar `synapse_*` (Synapse Studio). Es otro producto.
-- **No** federar nodos entre sí (bug DDP `task_221` sigue abierto).
+- **Not** putting the node's content in D1. **The index** (what there is) goes up, not **the what**.
+- **Not** bidirectional sync. `push` from the node to the org; `pull` only for recovery.
+- **Not** touching `synapse_*` (Synapse Studio). It is another product.
+- **Not** federating nodes with each other (DDP bug `task_221` is still open).
 
 ---
 
-## Primer paso: `org_nodes`
+## First step: `org_nodes`
 ```sql
 CREATE TABLE IF NOT EXISTS org_nodes (
   id            TEXT PRIMARY KEY,        -- node_<uuid>
@@ -178,18 +180,18 @@ CREATE TABLE IF NOT EXISTS org_nodes (
 );
 ```
 
-**Es una tabla y un endpoint.** Con eso, un nodo LUMEN "existe" para la organización — que es el requisito
-para todo lo demás y para poder venderlo.
+**It is a table and an endpoint.** With that, a LUMEN node "exists" for the organisation — which is the
+requirement for everything else and to be able to sell it.
 
 ---
 
-## Conclusión
+## Conclusion
 
-**Tu intuición es correcta y el momento es bueno:** la parte SaaS (orgs, roles, billing, API keys, agentes,
-workflows) **ya está construida**. Lo que falta es la pieza LUMEN: **el nodo como miembro de primera clase**,
-con soberanía local y respaldo organizacional.
+**Your intuition is right and the moment is good:** the SaaS part (orgs, roles, billing, API keys, agents,
+workflows) **is already built**. What is missing is the LUMEN piece: **the node as a first-class member**,
+with local sovereignty and organisational backup.
 
-Eso no es "un kanban compartido". Es un **modelo de producto**:
-> **SaaS para gobernar, nodo para poseer.**
+That is not "a shared kanban". It is a **product model**:
+> **SaaS to govern, node to own.**
 
-Y el primer paso es una tabla: `org_nodes`.
+And the first step is a table: `org_nodes`.

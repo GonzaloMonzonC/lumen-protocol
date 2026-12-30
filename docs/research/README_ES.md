@@ -26,7 +26,8 @@
 | [ESTADO-REAL-POR-AFIRMACION.md](ESTADO-REAL-POR-AFIRMACION.md) | Real status by claim — LUMEN | EN |
 | [ESTUDIO-kanban-compartido-nodos.md](ESTUDIO-kanban-compartido-nodos.md) | Study — Shared kanban between LUMEN nodes and Hermes (single point of truth) | EN |
 | [ESTUDIO-kanban-compartido-nodos_ES.md](ESTUDIO-kanban-compartido-nodos_ES.md) | Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad) | ES |
-| [ESTUDIO-lumen-puente-saas-nodos.md](ESTUDIO-lumen-puente-saas-nodos.md) | Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos | ES |
+| [ESTUDIO-lumen-puente-saas-nodos.md](ESTUDIO-lumen-puente-saas-nodos.md) | Study — LUMEN as a bridge between organisational SaaS and autonomous nodes | EN |
+| [ESTUDIO-lumen-puente-saas-nodos_ES.md](ESTUDIO-lumen-puente-saas-nodos_ES.md) | Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos | ES |
 | [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 seen from the game study — and a finding that widens it | EN |
 | [P0-1-vs-estudio-juego_ES.md](P0-1-vs-estudio-juego_ES.md) | P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía | ES |
 | [P0-2-RESULTADO.md](P0-2-RESULTADO.md) | P0-2 — Result: per-tool telemetry | EN |
