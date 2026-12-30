@@ -24,7 +24,8 @@
 | [GUIA_VM_API.md](GUIA_VM_API.md) | 🚀 GUIDE: MVM Web Engine + DDP Server (`vm_api.py`) | EN |
 | [lumen-ws-dashboard.md](lumen-ws-dashboard.md) | LUMEN WebSocket Transport — Dashboard Protocol Extension | EN |
 | [lumen_thinking_usage.md](lumen_thinking_usage.md) | Lumen Thinking Tools — Usage Guide | EN |
-| [MAPSIZE-EN-EL-PERFIL.md](MAPSIZE-EN-EL-PERFIL.md) | `MAPSIZE` en el perfil — una sola fuente de verdad | ES |
+| [MAPSIZE-EN-EL-PERFIL.md](MAPSIZE-EN-EL-PERFIL.md) | MAPSIZE in the profile — a single source of truth | EN |
+| [MAPSIZE-EN-EL-PERFIL_ES.md](MAPSIZE-EN-EL-PERFIL_ES.md) | MAPSIZE en el perfil — una sola fuente de verdad | ES |
 | [MAPSIZE-POR-AMBITO.md](MAPSIZE-POR-AMBITO.md) | `MAPSIZE` — por qué un número fijo no sirve | ES |
 | [NAS-LOTE-Y-QUIC-MEDIDO.md](NAS-LOTE-Y-QUIC-MEDIDO.md) | Lote y QUIC medidos en la NAS | ES |
 | [nodos-experto-diseno.md](nodos-experto-diseno.md) | Knowledge nodes: one expert per domain | EN |
