@@ -1,19 +1,21 @@
-# `poll()` sin ambigüedad — `Vacio | Cerrado`
+# `poll()` without ambiguity — `Vacio | Cerrado`
 
-> 2026-11-24. Cierra la deuda que señaló Poli en la revisión.
-> Código: `lumen-znet/src/quic_backend.rs` · `Lectura`
+> 2026-11-24. Closes the debt Poli pointed out in the review.
+> Code: `lumen-znet/src/quic_backend.rs` · `Lectura`
+
+[Español](POLL-SIN-AMBIGUEDAD_ES.md)
 
 ---
 
-## 1 · El problema
+## 1 · The problem
 
-`poll()` devolvía un `usize` donde **`0` significaba dos cosas distintas**:
+`poll()` returned a `usize` where **`0` meant two different things**:
 
-- el par **cerró** el stream (fin de conexión)
-- **no llegó nada** en esta vuelta
+- the peer **closed** the stream (end of connection)
+- **nothing arrived** in this round
 
-Con esa ambigüedad, quien llama **tiene que adivinar**. Y la única forma de
-adivinar es contar vueltas sin datos:
+With that ambiguity, the caller **has to guess**. And the only way to guess is to count
+rounds with no data:
 
 ```rust
 // el hub de la simulación, antes
@@ -23,15 +25,15 @@ if n == 0 {
 }
 ```
 
-Ese contador **cortaba conexiones vivas** con volumen alto. Le pasó al hub con
-62.291 hechos perdidos — aunque la causa real de esa pérdida concreta fuera el
-`MAPSIZE`, la heurística estaba ahí y era una bomba esperando.
+That counter **cut live connections** with high volume. It happened to the hub with
+62,291 lost facts — although the real cause of that particular loss was the `MAPSIZE`,
+the heuristic was there and was a bomb waiting.
 
-Lo dijo **Poli** en la revisión: *"`poll()` colapsa tres estados en uno"*.
+**Poli** said it in the review: *"`poll()` collapses three states into one"*.
 
-## 2 · La solución
+## 2 · The solution
 
-Un enum explícito:
+An explicit enum:
 
 ```rust
 pub enum Lectura {
@@ -41,18 +43,17 @@ pub enum Lectura {
 }
 ```
 
-Y `poll_estado()` que lo devuelve.
+And `poll_estado()` that returns it.
 
-**`poll()` se queda igual.** No se rompe nada de lo que ya lo usa: los tests
-antiguos, el `pump`, el `bench`. El camino nuevo es aditivo.
+**`poll()` stays the same.** Nothing that already uses it is broken: the old tests,
+`pump`, `bench`. The new path is additive.
 
-## 3 · El caso que de verdad importaba
+## 3 · The case that really mattered
 
-**Media trama no es un cierre.**
+**Half a frame is not a close.**
 
-Si llegan bytes pero no completan un frame, la conexión está **viva** y el resto
-llegará. Confundir eso con un cierre es justo el fallo que producía cortes
-prematuros.
+If bytes arrive but do not complete a frame, the connection is **alive** and the rest will
+arrive. Confusing that with a close is exactly the failure that produced premature cuts.
 
 ```rust
 let completo = serializar(&[...]);
@@ -61,7 +62,7 @@ let media = completo[..completo.len() / 2].to_vec();  // cortada por la mitad
 // ahora:  poll_estado() -> Lectura::Vacio
 ```
 
-## 4 · Verificado
+## 4 · Verified
 
 ```
 el_cierre_del_stream_se_ve_como_cerrado        OK   stream vacío -> Cerrado
@@ -70,11 +71,11 @@ un_frame_completo_se_ve_como_datos             OK   frame -> Datos(1)
 el_lector_puede_seguir_hasta_cerrado_sin_adivinar  OK  sin contadores
 ```
 
-**43 tests en `lumen-znet`, 202 en `lumen-nodo`, todos verdes.**
+**43 tests in `lumen-znet`, 202 in `lumen-nodo`, all green.**
 
-## 5 · El hub ya no adivina
+## 5 · The hub no longer guesses
 
-`sim_flota.rs` pasó del contador de vueltas al estado explícito:
+`sim_flota.rs` moved from the round counter to the explicit state:
 
 ```rust
 match qz.poll_estado(&mut znet)? {
@@ -84,28 +85,29 @@ match qz.poll_estado(&mut znet)? {
 }
 ```
 
-Queda una **red de seguridad** de 60 s sin datos ni cierre, que es una protección
-contra un bloqueo, no una heurística para detectar el fin.
+There remains a **safety net** of 60 s without data or close, which is a protection
+against a block, not a heuristic to detect the end.
 
-## 6 · Medido: igual o mejor
+## 6 · Measured: the same or better
 
-Flota completa tras el cambio:
+Complete fleet after the change:
 
-| Barcos | Hechos | Aceptados | Rechazados |
+| Boats | Facts | Accepted | Rejected |
 |---:|---:|---:|---:|
-| 20 | 240.000 | **240.000** | 0 |
-| 40 | 240.000 | **240.000** | 0 |
-| 40 | 480.000 | **480.000** | 0 |
+| 20 | 240,000 | **240,000** | 0 |
+| 40 | 240,000 | **240,000** | 0 |
+| 40 | 480,000 | **480,000** | 0 |
 
-**Cero pérdidas.** Y el código del receptor deja de depender de un temporizador.
+**Zero losses.** And the receiver's code stops depending on a timer.
 
-## 7 · Lo que sigue pendiente
+## 7 · What is still pending
 
-1. **`pump()` también arrastra la ambigüedad**: devuelve `(enviados, recibidos)`
-   sin estado. Un `pump_estado()` sería lo coherente. Hoy no hace falta porque el
-   hub usa `poll_estado`, pero es la misma deuda a medio cerrar.
-2. **`Transport::read` sigue devolviendo `usize`** con `0` ambiguo en `quic.rs`.
-   La distinción se hace en `poll_estado` mirando el `read`, así que el trait
-   queda como está. Cambiarlo obligaría a tocar stdio y SHM.
-3. **`MAPSIZE` como campo del perfil** — sigue siendo variable de entorno, con
-   crecimiento automático.
+1. **`pump()` also carries the ambiguity**: it returns `(sent, received)` without state.
+   A `pump_estado()` would be coherent. Today it is not needed because the hub uses
+   `poll_estado`, but it is the same debt half closed. *(Since done: see
+   `operations/PUMP-ESTADO.md`.)*
+2. **`Transport::read` still returns `usize`** with ambiguous `0` in `quic.rs`.
+   The distinction is made in `poll_estado` looking at the `read`, so the trait stays as
+   it is. Changing it would force touching stdio and SHM.
+3. **`MAPSIZE` as a profile field** — still an environment variable, with automatic
+   growth. *(Since done: see `operations/MAPSIZE-EN-EL-PERFIL.md`.)*
