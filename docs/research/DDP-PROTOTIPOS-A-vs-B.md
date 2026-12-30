@@ -1,9 +1,11 @@
-# Prototipos A vs B — resultado con las manos
+# Prototypes A vs B — result with hands in the dirt
 
-> 2026-11-24. Dos prototipos ejecutables, mismo escenario, medidas reales.
-> Código en `experimentos/ddp-modelos/`.
+> 2026-11-24. Two runnable prototypes, same scenario, real measurements.
+> Code in `experimentos/ddp-modelos/`.
 
-## Cómo ejecutarlos
+[Español](DDP-PROTOTIPOS-A-vs-B_ES.md)
+
+## How to run them
 
 ```bash
 cd experimentos/ddp-modelos
@@ -14,71 +16,71 @@ python comparar.py           # los dos, con coste medido
 
 ---
 
-## 1 · Resultado lado a lado
+## 1 · Result side by side
 
-| | **A · Hechos** | **B · Estado (LWW)** |
+| | **A · Facts** | **B · State (LWW)** |
 |---|---|---|
-| Cambio de valor | ✅ como hecho nuevo, **con rastro** | ✅ pero **sin rastro** del anterior |
-| Borrado | ✅ viaja como hecho | ✅ con **tombstone obligatorio** |
-| Conflicto | ✅ **conserva los dos** | 🟡 converge, **uno se pierde en silencio** |
-| Hueco en la serie | ✅ **detectado y localizado** | ❌ **indetectable** |
-| Manipulación | ✅ **detectada** (`seq=100`) | ❌ no hay nada que verificar |
-| Estado actual | derivado (último hecho) | directo |
-| Crecimiento | con las **muestras** (tiempo) | con las **claves** (esquema) |
-| Compactación | **necesaria** | barata (TTL de tombstones) |
+| Value change | ✅ as a new fact, **with a trace** | ✅ but **no trace** of the previous one |
+| Deletion | ✅ travels as a fact | ✅ with **mandatory tombstone** |
+| Conflict | ✅ **keeps both** | 🟡 converges, **one is lost in silence** |
+| Gap in the series | ✅ **detected and located** | ❌ **undetectable** |
+| Tampering | ✅ **detected** (`seq=100`) | ❌ there is nothing to verify |
+| Current state | derived (last fact) | direct |
+| Growth | with the **samples** (time) | with the **keys** (schema) |
+| Compaction | **necessary** | cheap (tombstone TTL) |
 
-## 2 · Coste medido
+## 2 · Measured cost
 
-Flota de **50 barcos, 1 muestra/s durante 1 hora = 180.000 muestras**:
+Fleet of **50 boats, 1 sample/s for 1 hour = 180,000 samples**:
 
-| Modelo | Tiempo | Guarda | Tamaño |
+| Model | Time | Stores | Size |
 |---|---:|---:|---:|
-| **A (hechos)** | 1.056 ms | 180.000 hechos | **~21,6 MB** |
-| **B (estado)** | 221 ms | 50 claves | **~0,006 MB** |
+| **A (facts)** | 1,056 ms | 180,000 facts | **~21.6 MB** |
+| **B (state)** | 221 ms | 50 keys | **~0.006 MB** |
 
-**Después de 24 h:** A tendría **4,3 millones de hechos**; B seguiría con **50 claves**.
+**After 24 h:** A would have **4.3 million facts**; B would still have **50 keys**.
 
-Esa es la tensión real: **A es 5× más lento y 3.600× más grande**, y a cambio
-prueba cosas que B no puede probar.
+That is the real tension: **A is 5× slower and 3,600× bigger**, and in exchange it proves
+things that B cannot prove.
 
-## 3 · Un fallo que salió al ejecutarlo
+## 3 · A failure that came out when running it
 
-En la primera versión de A, dos barcos que escribían a la vez usaban **`seq=0`
-los dos** y colisionaban: el hub **descartaba uno en silencio**. Exactamente el
-mismo fallo que estamos intentando arreglar, reapareciendo dentro del arreglo.
+In the first version of A, two boats writing at the same time used **`seq=0` both** and
+collided: the hub **silently discarded one**. Exactly the same failure we are trying to
+fix, reappearing inside the fix.
 
-**Corrección: la clave del hecho es `(nodo, serie, seq)`, no `(serie, seq)`.**
-Así cada barco tiene su propia secuencia y no se pisan. Verificado: ahora
+**Correction: the fact key is `(nodo, serie, seq)`, not `(serie, seq)`.**
+That way each boat has its own sequence and they do not step on each other. Verified: now
 `hub recibe 2 hechos de 2`.
 
-**Lección que vale para el diseño final:** el identificador de un hecho tiene que
-llevar el nodo dentro, o vuelve el problema.
+**Lesson that is worth for the final design:** a fact's identifier has to carry the node
+inside, or the problem comes back.
 
-## 4 · El veredicto
+## 4 · The verdict
 
-**No es "A o B". Es A donde hace falta probar, B donde no.**
+**It is not "A or B". It is A where proving is needed, B where not.**
 
-La pregunta que decide no es técnica: **¿alguien va a tener que demostrar lo que
-pasó?** Si la respuesta es sí, hace falta A. Si es no, B es mejor en todo.
+The question that decides is not technical: **is someone going to have to prove what
+happened?** If the answer is yes, A is needed. If it is no, B is better in everything.
 
-| Dato | Modelo | Por qué |
+| Datum | Model | Why |
 |---|---|---|
-| Telemetría de barco | **A** | Hay que probar que no falta ninguna hora |
-| Bitácora / auditoría | **A** | Es el sentido del dato |
-| Criptomoneda | **A** | Un registro de hechos es lo que es |
-| Muestras de dron | **A** | Evidencia de lo volado |
-| Config de agentes | B | Nadie audita por qué un agente tiene temperatura 0.7 |
-| Preferencias / UI | B | Converger es todo lo que se pide |
-| Rutinas M y personalidades | B | Estado, no historia |
+| Boat telemetry | **A** | One has to prove that no hour is missing |
+| Logbook / audit | **A** | It is the meaning of the datum |
+| Cryptocurrency | **A** | A record of facts is what it is |
+| Drone samples | **A** | Evidence of what was flown |
+| Agent config | B | Nobody audits why an agent has temperature 0.7 |
+| Preferences / UI | B | Converging is all that is asked |
+| M routines and personalities | B | State, not history |
 
-**Y aquí está lo importante: los dos comparten el mismo transporte.**
+**And here is the important thing: both share the same transport.**
 
-`lumen-znet` mueve mensajes; da igual si el contenido es un hecho o un estado.
-Lo que cambia es la capa de arriba. Por eso no hay que elegir de antemano ni
-meter los dos en el núcleo: **el núcleo replica hechos; el estado es una vista
-derivada de los hechos.**
+`lumen-znet` moves messages; it does not matter if the content is a fact or a state. What
+changes is the layer above. That is why one does not have to choose in advance nor put
+both in the core: **the core replicates facts; the state is a view derived from the
+facts.**
 
-## 5 · Propuesta de arquitectura
+## 5 · Architecture proposal
 
 ```
   CAPA 3 · VISTAS
@@ -92,31 +94,30 @@ derivada de los hechos.**
     · lumen-znet (31 tests verdes) — no cambia
 ```
 
-El estado **no se replica**: se recalcula. Si dos nodos tienen los mismos hechos,
-derivan el mismo estado. Eso elimina de golpe los conflictos de la capa de estado:
-no hay que fusionar estado, hay que fusionar hechos, y los hechos son inmutables.
+The state **is not replicated**: it is recalculated. If two nodes have the same facts, they
+derive the same state. That removes at once the conflicts of the state layer: there is no
+need to merge state, there is a need to merge facts, and facts are immutable.
 
-**Ventaja que no esperaba:** los conflictos dejan de ser un problema de
-transporte. Dos barcos escriben hechos distintos; ambos se conservan; el estado
-derivado aplica la política que se elija. Y se puede cambiar la política sin
-replicar nada otra vez.
+**Advantage I did not expect:** conflicts stop being a transport problem. Two boats write
+different facts; both are kept; the derived state applies whichever policy is chosen. And
+the policy can be changed without replicating anything again.
 
-## 6 · Lo que esto implica para `pdb_sync_engine`
+## 6 · What this implies for `pdb_sync_engine`
 
-Pasa de ser **el mecanismo de sincronización** a ser **la vista derivada**.
-Deja de tener que resolver conflictos, tombstones y diffs de valor: si los hechos
-están bien replicados, la vista es un `SELECT` sobre ellos.
+It goes from being **the synchronisation mechanism** to being **the derived view**.
+It stops having to resolve conflicts, tombstones and value diffs: if the facts are well
+replicated, the view is a `SELECT` over them.
 
-Y el fallo de hoy (solo replica claves nuevas) deja de importar, porque el estado
-ya no es la fuente de verdad.
+And today's failure (it only replicates new keys) stops mattering, because the state is no
+longer the source of truth.
 
-## 7 · Preguntas abiertas
+## 7 · Open questions
 
-1. **Compactación de hechos**: ¿cuánto se retiene? Un barco con 6 meses de datos
-   a 1 Hz son ~15 M hechos. Con sellos de bloque cada 100, se puede archivar y
-   conservar la prueba. **¿Aceptable?**
-2. **¿Los hechos se replican todos a todos?** En un enjambre de 1.000 drones, no.
-   Ahí hace falta **replicación parcial por interés** (quién necesita qué).
-3. **¿Firma por hecho o por bloque?** Por hecho es más seguro y más caro. Por
-   bloque de 100 es 100× más barato, pero un fallo afecta a 100 muestras.
-4. **¿Dónde vive la política de merge del estado?** En la vista, no en el nodo.
+1. **Fact compaction**: how much is retained? A boat with 6 months of data at 1 Hz is
+   ~15 M facts. With block seals every 100, it can be archived and keep the proof.
+   **Acceptable?**
+2. **Are the facts replicated to everyone?** In a swarm of 1,000 drones, no. There
+   **partial replication by interest** is needed (who needs what).
+3. **Per-fact or per-block signature?** Per fact is safer and more expensive. Per block of
+   100 is 100× cheaper, but a failure affects 100 samples.
+4. **Where does the state's merge policy live?** In the view, not in the node.
