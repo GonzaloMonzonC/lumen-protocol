@@ -27,7 +27,8 @@
 | [IDEAS-librerias-protocolo-y-wasm.md](IDEAS-librerias-protocolo-y-wasm.md) | IDEAS — protocol libraries and LUMEN in the browser | EN |
 | [IDEAS-librerias-protocolo-y-wasm_ES.md](IDEAS-librerias-protocolo-y-wasm_ES.md) | IDEAS — bibliotecas del protocolo y LUMEN en el navegador | ES |
 | [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía | ES |
-| [P0-2-RESULTADO.md](P0-2-RESULTADO.md) | P0-2 — Resultado: telemetría por tool | ES |
+| [P0-2-RESULTADO.md](P0-2-RESULTADO.md) | P0-2 — Result: per-tool telemetry | EN |
+| [P0-2-RESULTADO_ES.md](P0-2-RESULTADO_ES.md) | P0-2 — Resultado: telemetría por tool | ES |
 | [POLL-SIN-AMBIGUEDAD.md](POLL-SIN-AMBIGUEDAD.md) | poll() without ambiguity — Vacio | Cerrado | EN |
 | [POLL-SIN-AMBIGUEDAD_ES.md](POLL-SIN-AMBIGUEDAD_ES.md) | poll() sin ambigüedad — Vacio | Cerrado | ES |
 | [PROPUESTA-P0-1-perfiles-catalogo.md](PROPUESTA-P0-1-perfiles-catalogo.md) | P0-1 — Perfiles de catálogo: propuesta basada en el código real | ES |

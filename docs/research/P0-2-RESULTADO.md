@@ -1,14 +1,16 @@
-# P0-2 — Resultado: telemetría por tool
+# P0-2 — Result: per-tool telemetry
 
-**Fecha:** 2026-10-19 · **Repo:** `lumen-protocol` (`46602785`) + plugin de Hermes
-**Estado:** implementado y probado (14/14 checks). **El camino real de esta máquina es el plugin** (ver §5).
+**Date:** 2026-10-19 · **Repo:** `lumen-protocol` (`46602785`) + Hermes plugin
+**Status:** implemented and tested (14/14 checks). **The real path on this machine is the plugin** (see §5).
+
+[Español](P0-2-RESULTADO_ES.md)
 
 ---
 
-## ⚠️ Lo más importante de este documento: hay TRES caminos de dispatch
+## ⚠️ The most important thing in this document: there are THREE dispatch paths
 
-Se implementó la telemetría en `thinking/server.py`, se probó (9/9) y **no escribía nada**. La causa es
-estructural y conviene tenerla escrita:
+Telemetry was implemented in `thinking/server.py`, tested (9/9) and **wrote nothing**. The
+cause is structural and is worth having written down:
 
 ```
 Hermes  →  plugin lumen-shm-bridge  →  conn.call_tool()  →  JSON-RPC "tools/call" por SHM
@@ -19,46 +21,48 @@ Hermes  →  plugin lumen-shm-bridge  →  conn.call_tool()  →  JSON-RPC "tool
                                                         self.handlers[tool](*args)
 ```
 
-| Camino | Dónde está el dispatch | ¿Activo en esta máquina? |
+| Path | Where the dispatch is | Active on this machine? |
 |---|---|---|
-| **stdio** | `thinking/server.py` → `handle_message()` | ❌ no (aunque los procesos sean `server.py`) |
-| **SHM nativo** | `shm_native_server.py` → `ShmNativeServer.run()` | ✅ **SÍ — es el real** |
-| **plugin** | `plugins/lumen-shm-bridge/__init__.py` → `call_tool()` | ✅ **es el punto de paso de todas las llamadas** |
+| **stdio** | `thinking/server.py` → `handle_message()` | ❌ no (even if the processes are `server.py`) |
+| **native SHM** | `shm_native_server.py` → `ShmNativeServer.run()` | ✅ **YES — it is the real one** |
+| **plugin** | `plugins/lumen-shm-bridge/__init__.py` → `call_tool()` | ✅ **it is the waypoint of all calls** |
 
-**Consecuencia:** la instrumentación de `thinking/server.py` es correcta para instalaciones stdio, pero **en
-esta máquina no mide nada**. El punto que ve **todas** las llamadas es `call_tool()` del plugin.
+**Consequence:** the instrumentation of `thinking/server.py` is right for stdio installs,
+but **on this machine it measures nothing**. The point that sees **all** the calls is the
+plugin's `call_tool()`.
 
 ---
 
-## Qué se ha construido
+## What has been built
 
-### 1. En `thinking/server.py` (camino stdio, para portabilidad)
+### 1. In `thinking/server.py` (stdio path, for portability)
 
-| Pieza | Qué hace |
+| Piece | What it does |
 |---|---|
-| `_tool_stats` | `{tool: {calls, errors, times_ms}}` en memoria |
-| `_record_tool()` | +1 llamada, +1 error si falla, muestra de tiempo |
-| `_maybe_flush_tool_stats()` | Volcado **perezoso**: cada 50 llamadas o 60 s |
-| `_load_tool_stats()` | Carga al arrancar → sobrevive al reinicio |
-| `tool_server_stats()` | Tool nueva: desglose + lista de **nunca usadas** |
-| `_telemetry_wrap()` | Envuelve handlers para el camino `ShmNativeServer` |
+| `_tool_stats` | `{tool: {calls, errors, times_ms}}` in memory |
+| `_record_tool()` | +1 call, +1 error if it fails, time sample |
+| `_maybe_flush_tool_stats()` | **Lazy** dump: every 50 calls or 60 s |
+| `_load_tool_stats()` | Loads on startup → survives restart |
+| `tool_server_stats()` | New tool: breakdown + list of **never used** |
+| `_telemetry_wrap()` | Wraps handlers for the `ShmNativeServer` path |
 
-### 2. En el plugin de Hermes (camino REAL de esta máquina)
+### 2. In the Hermes plugin (the REAL path of this machine)
 
-`plugins/lumen-shm-bridge/__init__.py` → `call_tool()` instrumentado (10 líneas) +
+`plugins/lumen-shm-bridge/__init__.py` → `call_tool()` instrumented (10 lines) +
 `_telemetry_record()` / `_telemetry_flush()` / `telemetry_report()`.
 
-**Backup antes de tocar** (el plugin no es repo git): `__init__.py.bak-20261019-195820`.
+**Backup before touching** (the plugin is not a git repo): `__init__.py.bak-20261019-195820`.
 
-**Fichero:** `LUMEN_STATE_DIR/tool_stats.json` (default `%LOCALAPPDATA%/lumen/thinking/`) — **fuera del árbol
-del repo** (no añade otro `.thinking*` al problema P1-5). Escritura atómica con `tmp` único por `pid+uuid`.
-Clave por servidor: `"thinking/assume"`, `"filesystem/read_file"`.
+**File:** `LUMEN_STATE_DIR/tool_stats.json` (default `%LOCALAPPDATA%/lumen/thinking/`) —
+**outside the repo tree** (does not add another `.thinking*` to the P1-5 problem). Atomic
+write with a `tmp` unique per `pid+uuid`. Key per server: `"thinking/assume"`,
+`"filesystem/read_file"`.
 
 ---
 
-## Criterio de aceptación — 14/14
+## Acceptance criterion — 14/14
 
-**Camino stdio (9):**
+**stdio path (9):**
 ```
 PASA   P0-2a telemetria registra llamadas
 PASA   P0-2b p50 calculado
@@ -71,7 +75,7 @@ PASA   P0-2g cuenta errores
 PASA   P0-2h server_stats tool registrada
 ```
 
-**Camino SHM/plugin (5):**
+**SHM/plugin path (5):**
 ```
 PASA   SHM-1 el camino SHM registra llamadas
 PASA   SHM-2 p50 presente
@@ -80,80 +84,86 @@ PASA   SHM-4 el wrapper no altera el resultado
 PASA   SHM-5 volcado a disco
 ```
 
-**Bug encontrado y corregido en el plugin:** el merge con lo ya volcado sumaba `calls` entero en cada volcado
-→ 55 llamadas aparecían como 107. Ahora lleva **delta** por clave: `55 + 40 = 95` (verificado).
+**Bug found and fixed in the plugin:** the merge with what was already dumped added the
+whole `calls` on each dump → 55 calls appeared as 107. Now it carries a **delta** per key:
+`55 + 40 = 95` (verified).
 
 ---
 
-## Estado de despliegue: pendiente de reinicio de Hermes
+## Deployment state: pending Hermes restart
 
-El plugin se carga **dentro del proceso del gateway** (`slash_worker`). Python leyó `__init__.py` al iniciar
-la sesión, así que **el cambio en disco no se aplica hasta reiniciar**.
+The plugin is loaded **inside the gateway process** (`slash_worker`). Python read
+`__init__.py` when starting the session, so **the change on disk is not applied until
+restart**.
 
-| Paso | Estado |
+| Step | Status |
 |---|---|
-| Código escrito y probado | ✅ |
-| Backup del plugin original | ✅ `__init__.py.bak-20261019-195820` |
-| Backup del `server.py` original | ✅ en git (`46602785`) |
-| **Datos reales acumulándose** | ❌ **falta reiniciar gateway + UI** |
+| Code written and tested | ✅ |
+| Backup of the original plugin | ✅ `__init__.py.bak-20261019-195820` |
+| Backup of the original `server.py` | ✅ in git (`46602785`) |
+| **Real data accumulating** | ❌ **need to restart gateway + UI** |
 
-**Tras reiniciar**, verificar:
+**After restarting**, verify:
 ```bash
 ls -la "$LOCALAPPDATA/lumen/thinking/tool_stats.json"
 ```
 
 ---
 
-## La medición que me corrigió a mí mismo
+## The measurement that corrected myself
 
-Mi diseño advertía: *"si `work_start` sube, el diseño está mal"*. Lo medí, subió de 6,4 → 8,2 ms, y **fui a
-buscar la causa**:
+My design warned: *"if `work_start` goes up, the design is wrong"*. I measured it, it went
+up from 6.4 → 8.2 ms, and **I went looking for the cause**:
 
-| Medición | Resultado |
+| Measurement | Result |
 |---|---|
-| `work_start` con telemetría | **8,32 ms** |
-| `work_start` **con la telemetría desactivada** | **15,57 ms** |
-| Coste de `_record_tool` | **0,7 µs** |
+| `work_start` with telemetry | **8.32 ms** |
+| `work_start` **with telemetry disabled** | **15.57 ms** |
+| Cost of `_record_tool` | **0.7 µs** |
 
-> La variación era del entorno (caché de disco), no de la instrumentación. Desactivar la telemetría da un
-> número *peor*. El "baseline 6,4 ms" era de otra caché.
+> The variation was from the environment (disk cache), not from the instrumentation.
+> Disabling the telemetry gives a *worse* number. The "6.4 ms baseline" was from another
+> cache.
 
-**Lección:** no dar por buena una regresión de 1,5 ms sin aislar la variable.
-
----
-
-## Lo que esto desbloquea — y lo que NO autoriza
-
-`server_stats()` / `telemetry_report()` responden *"¿se ha usado `pattern_record`?"* con un número.
-**La poda deja de ser un acto de fe.** Pero **no la autoriza**:
-
-- Una sesión da **una** muestra. Astrid pedía inventario; Smith pedía **grafo de tareas**.
-- `pattern_record` sin usar hoy no significa inútil: el flujo que la justifica aún no se ha probado.
-- **Hay que acumular días de uso real** antes de decidir.
+**Lesson:** do not accept a 1.5 ms regression without isolating the variable.
 
 ---
 
-## Pendiente
+## What this unlocks — and what it does NOT authorise
 
-| Pendiente | Por qué |
+`server_stats()` / `telemetry_report()` answer *"has `pattern_record` been used?"* with a
+number. **Pruning stops being an act of faith.** But **it does not authorise it**:
+
+- One session gives **one** sample. Astrid asked for an inventory; Smith asked for a
+  **task graph**.
+- `pattern_record` unused today does not mean useless: the flow that justifies it has not
+  been tested yet.
+- **Days of real use have to accumulate** before deciding.
+
+---
+
+## Pending
+
+| Pending | Why |
 |---|---|
-| **Reiniciar Hermes** (gateway + UI) | único paso para empezar a acumular |
-| filesystem / pdb / web | el plugin ya los cubre al instrumentar `call_tool()` (clave por servidor) |
-| Arreglar los 35 ficheros `.thinking*` | P1-5 propio; este trabajo no añade uno más |
-| Decidir si el plugin pasa a repo git | hoy vive en `AppData/` sin control de versiones |
+| **Restart Hermes** (gateway + UI) | the only step to start accumulating |
+| filesystem / pdb / web | the plugin already covers them by instrumenting `call_tool()` (key per server) |
+| Fix the 35 `.thinking*` files | P1-5 of its own; this work does not add one more |
+| Decide if the plugin moves to a git repo | today it lives in `AppData/` without version control |
 
 ---
 
-## Riesgo residual
+## Residual risk
 
-**El estado se pierde si el proceso muere sin volcado** (kill -9). Mitigación: volcado cada 50 llamadas o 60 s.
-Pérdida máxima: 49 llamadas. **Aceptable** para decidir qué podar, no para facturación.
+**The state is lost if the process dies without a dump** (kill -9). Mitigation: dump every
+50 calls or 60 s. Maximum loss: 49 calls. **Acceptable** for deciding what to prune, not for
+billing.
 
-**Varios procesos escriben el mismo fichero** (varios `slash_worker`, servidores MCP). El volcado hace *merge*
-con lo que ya hay en disco y lleva delta por clave, pero **no hay lock entre procesos**: dos volcados
-simultáneos pueden perder el delta de uno. Con volcados cada 60 s y escritura atómica (`os.replace`), el
-impacto es una muestra perdida, no corrupción. Si se quiere exactitud, el siguiente paso es un lock de fichero.
+**Several processes write the same file** (several `slash_worker`, MCP servers). The dump
+does a *merge* with what is already on disk and carries a delta per key, but **there is no
+lock between processes**: two simultaneous dumps can lose one's delta. With dumps every 60 s
+and atomic write (`os.replace`), the impact is one lost sample, not corruption. If
+exactness is wanted, the next step is a file lock.
 
-**El plugin no está en git.** Cualquier cambio ahí se pierde si se reinstala Hermes. El backup
-`__init__.py.bak-20261019-195820` está al lado, pero **conviene llevarlo a un repo**.
-
+**The plugin is not in git.** Any change there is lost if Hermes is reinstalled. The backup
+`__init__.py.bak-20261019-195820` is next to it, but **it is worth taking it to a repo**.
