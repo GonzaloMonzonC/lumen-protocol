@@ -34,7 +34,8 @@
 | [MAPSIZE-EN-EL-PERFIL.md](MAPSIZE-EN-EL-PERFIL.md) | MAPSIZE in the profile — a single source of truth | EN |
 | [MAPSIZE-EN-EL-PERFIL_ES.md](MAPSIZE-EN-EL-PERFIL_ES.md) | MAPSIZE en el perfil — una sola fuente de verdad | ES |
 | [MAPSIZE-POR-AMBITO.md](MAPSIZE-POR-AMBITO.md) | `MAPSIZE` — por qué un número fijo no sirve | ES |
-| [NAS-LOTE-Y-QUIC-MEDIDO.md](NAS-LOTE-Y-QUIC-MEDIDO.md) | Lote y QUIC medidos en la NAS | ES |
+| [NAS-LOTE-Y-QUIC-MEDIDO.md](NAS-LOTE-Y-QUIC-MEDIDO.md) | Batch and QUIC measured on the NAS | EN |
+| [NAS-LOTE-Y-QUIC-MEDIDO_ES.md](NAS-LOTE-Y-QUIC-MEDIDO_ES.md) | Lote y QUIC medidos en la NAS | ES |
 | [nodos-experto-diseno.md](nodos-experto-diseno.md) | Knowledge nodes: one expert per domain | EN |
 | [nodos-experto-diseno_ES.md](nodos-experto-diseno_ES.md) | Nodos de conocimiento: un experto por dominio | ES |
 | [PROCEDIMIENTO-nodo-asus.md](PROCEDIMIENTO-nodo-asus.md) | PROCEDIMIENTO — conectar el Asus como nodo a cadences.app | ES |

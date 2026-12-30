@@ -1,124 +1,124 @@
-# Lote y QUIC medidos en la NAS
+# Batch and QUIC measured on the NAS
 
-> 2026-11-24. Medición real en la NAS (ARMv7, HDD rotacional, kernel 3.2.101).
-> Binario `bench_lote` con **reloj externo**.
+> 2026-11-24. Real measurement on the NAS (ARMv7, rotational HDD, kernel 3.2.101).
+> `bench_lote` binary with an **external clock**.
+
+[Español](NAS-LOTE-Y-QUIC-MEDIDO_ES.md)
 
 ---
 
-## 1 · Por qué el reloj va fuera del binario
+## 1 · Why the clock is outside the binary
 
-La NAS hace **panic en `Instant::now()` y en `SystemTime::now()`**:
+The NAS **panics on `Instant::now()` and on `SystemTime::now()`**:
 
 ```
 called `Result::unwrap()` on an `Err` value:
   Os { code: 22, kind: InvalidInput, message: "Invalid argument" }
 ```
 
-Kernel **3.2.101 (2014)** sobre Marvell Armada-370. El reloj de alta resolución
-no está disponible como lo espera la std de Rust.
+Kernel **3.2.101 (2014)** on Marvell Armada-370. The high-resolution clock is not
+available as Rust's std expects it.
 
-**Solución**: el binario solo hace el trabajo y cuenta commits; el tiempo lo
-toma el shell (`date +%s%N`) alrededor. Menos elegante, pero fiable.
+**Solution**: the binary only does the work and counts commits; the time is taken by the
+shell (`date +%s%N`) around it. Less elegant, but reliable.
 
-## 2 · El lote, medido (500 hechos)
+## 2 · The batch, measured (500 facts)
 
-| k (commit cada) | Commits | Tiempo | ms/hecho |
+| k (commit every) | Commits | Time | ms/fact |
 |---|---:|---:|---:|
-| **1** (`sync`) | 500 | **32.106 ms** | 64,2 |
-| 8 | 63 | 4.595 ms | 9,2 |
-| **64** | 8 | **839 ms** | **1,7** |
-| 256 | 2 | 284 ms | 0,57 |
+| **1** (`sync`) | 500 | **32,106 ms** | 64.2 |
+| 8 | 63 | 4,595 ms | 9.2 |
+| **64** | 8 | **839 ms** | **1.7** |
+| 256 | 2 | 284 ms | 0.57 |
 
-**`lote` 64 es 38× más rápido que `sync`**, y todavía conserva fsync 1 de cada 64
-escrituras. Es el punto medio real, no una estimación.
+**`lote` 64 is 38× faster than `sync`**, and it still keeps an fsync 1 out of every 64
+writes. It is the real midpoint, not an estimate.
 
-## 3 · El caso del paper: 21.600 muestras (6 h de barco a 1 Hz)
+## 3 · The paper's case: 21,600 samples (6 h of boat at 1 Hz)
 
-| Modo | Tiempo | Pérdida ante corte |
+| Mode | Time | Loss on a cut |
 |---|---:|---|
-| `sync` | ~23 min (extrapolado) | nada |
-| **`lote` 64** | **46,9 s** | ≤ 64 muestras |
-| **`lote` 256** | **11,2 s** | ≤ 256 muestras |
-| `nosync` | 4,1 s | lo último en vuelo |
+| `sync` | ~23 min (extrapolated) | nothing |
+| **`lote` 64** | **46.9 s** | ≤ 64 samples |
+| **`lote` 256** | **11.2 s** | ≤ 256 samples |
+| `nosync` | 4.1 s | the last in flight |
 
-**El perfil de barco con `lote` 64 sincroniza 6 horas de bitácora en 47 segundos
-y no pierde más de un minuto de telemetría ante un corte.** Ese es el equilibrio
-que buscábamos, y ahora está medido, no calculado.
+**The boat profile with `lote` 64 syncs 6 hours of logbook in 47 seconds and loses no
+more than a minute of telemetry on a cut.** That is the balance we were looking for, and
+now it is measured, not calculated.
 
-## 4 · Validación del perfil
+## 4 · Profile validation
 
-El perfil de barco usa `lote` 64. La medición dice que:
+The boat profile uses `lote` 64. The measurement says that:
 
-- Con `sync` (lo que había antes de configurarlo) serían **23 minutos** por barco.
-- Con `lote` 64 son **47 segundos**.
-- Bajar a 256 ahorra 35 s más pero multiplica por 4 la ventana de pérdida.
+- With `sync` (what there was before configuring it) it would be **23 minutes** per boat.
+- With `lote` 64 it is **47 seconds**.
+- Dropping to 256 saves 35 s more but multiplies the loss window by 4.
 
-**64 es una decisión razonable y ahora tiene respaldo numérico.**
+**64 is a reasonable decision and now it has numerical backing.**
 
-## 5 · QUIC en la NAS: BLOQUEADO, y es un límite esperado
+## 5 · QUIC on the NAS: BLOCKED, and it is an expected limit
 
 ```
 bench quic 1000 -> panic en time.rs (Os code 22)
 ```
 
-**No es un fallo de la replicación: es el mismo problema de reloj.** `tokio`
-(que usa QUIC por debajo) llama a `Instant::now()` internamente, y en este kernel
-no funciona.
+**It is not a replication failure: it is the same clock problem.** `tokio` (which uses
+QUIC underneath) calls `Instant::now()` internally, and on this kernel it does not work.
 
-### Por qué esto NO es un problema del producto
+### Why this is NOT a product problem
 
-**El nodo ARM del paper es una Raspberry Pi, no una NAS.** La NAS Synology
-(`neferu`) es un **experimento interno de hardware legacy**: un Synology DS216se
-con kernel 3.2.101 de 2014 y un Marvell Armada-370. Se usó precisamente para
-saber hasta dónde aguanta hardware viejo, y el resultado es útil:
+**The paper's ARM node is a Raspberry Pi, not a NAS.** The Synology NAS (`neferu`) is an
+**internal legacy hardware experiment**: a Synology DS216se with a 2014 kernel 3.2.101 and
+a Marvell Armada-370. It was used precisely to find out how far old hardware holds up,
+and the result is useful:
 
-- **Aguanta el motor, LMDB y la persistencia.**
-- **No aguanta QUIC**, porque el reloj de alta resolución que necesita `tokio`
-  no existe como la std lo espera en ese kernel.
+- **It holds the engine, LMDB and persistence.**
+- **It does not hold QUIC**, because the high-resolution clock that `tokio` needs does not
+  exist as std expects on that kernel.
 
-Una Raspberry Pi lleva kernel 6.x: `clock_gettime` funciona, `tokio` funciona y
-QUIC funciona. **El sistema completo corre junto en el nodo del paper.**
+A Raspberry Pi has kernel 6.x: `clock_gettime` works, `tokio` works and QUIC works.
+**The whole system runs together on the paper's node.**
 
-### Lo que el experimento legacy SÍ ha dado
+### What the legacy experiment HAS given
 
-1. **El coste real del `fsync`**: 64 ms por escritura en HDD, frente a 0,1 ms en
-   NVMe. Ese dato sirve para el diseño aunque la NAS no sea el destino.
-2. **La prueba de que el lote funciona**: 47 s para 21.600 muestras medidas en
-   hardware lento. En Raspberry será igual o mejor.
-3. **Un límite conocido y documentado**: si algún día alguien quiere correr el
-   nodo en un NAS viejo, ya sabe que necesita kernel moderno para la parte de red.
+1. **The real cost of `fsync`**: 64 ms per write on HDD, versus 0.1 ms on NVMe. That
+   datum is useful for the design even though the NAS is not the target.
+2. **Proof that the batch works**: 47 s for 21,600 samples measured on slow hardware. On
+   Raspberry it will be the same or better.
+3. **A known and documented limit**: if someone someday wants to run the node on an old
+   NAS, they already know it needs a modern kernel for the network part.
 
-**No se adapta la std de Rust a un kernel de 2014.** El experimento ya ha dado lo
-que tenía que dar.
+**Rust's std is not adapted to a 2014 kernel.** The experiment has already given what it
+had to give.
 
-## 6 · Lo que queda demostrado con esto
+## 6 · What this leaves proven
 
-| Pieza | Dónde está probado |
+| Piece | Where it is tested |
 |---|---|
-| Firma Ed25519 real | PC (tests) |
-| Perfil desde fichero | PC (tests) |
-| Persistencia LMDB | **PC y NAS Synology** |
-| Durabilidad sync/nosync/lote | **PC y NAS Synology** |
-| Transporte QUIC + TLS 1.3 | PC (E2E, 500 y 200 mensajes) |
-| Verificación de flota | PC (5 casos) |
-| **Lote a escala de barco** | **NAS: 47 s para 21.600** |
-| QUIC en ARMv7 kernel 3.2 | ❌ límite del kernel viejo, **no aplica al paper** |
+| Real Ed25519 signature | PC (tests) |
+| Profile from file | PC (tests) |
+| LMDB persistence | **PC and Synology NAS** |
+| Durability sync/nosync/lote | **PC and Synology NAS** |
+| QUIC + TLS 1.3 transport | PC (E2E, 500 and 200 messages) |
+| Fleet verification | PC (5 cases) |
+| **Batch at boat scale** | **NAS: 47 s for 21,600** |
+| QUIC on ARMv7 kernel 3.2 | ❌ old kernel limit, **does not apply to the paper** |
 
-**El nodo del paper es Raspberry Pi (kernel moderno).** Todo el sistema corre
-junto allí. La NAS Synology es un banco de pruebas de hardware legacy y sus
-cifras valen como **cota pesimista**: en Raspberry será igual o mejor.
+**The paper's node is a Raspberry Pi (modern kernel).** The whole system runs together
+there. The Synology NAS is a legacy hardware test bench and its figures are worth as a
+**pessimistic bound**: on Raspberry it will be the same or better.
 
-## 7 · Lo que queda pendiente
+## 7 · What is pending
 
-1. **Medir en Raspberry Pi**, que es el nodo del paper. Debería ir mejor que la
-   NAS en todo: kernel moderno (QUIC funciona), CPU más rápida y, si lleva SSD o
-   microSD decente, `fsync` más barato. Las cifras de la NAS son una **cota
-   pesimista**.
-2. **Split-brain**, que sigue sin diseñar.
-3. **Réplica parcial** para enjambres grandes.
+1. **Measure on Raspberry Pi**, which is the paper's node. It should be better than the
+   NAS in everything: modern kernel (QUIC works), faster CPU and, if it carries an SSD or
+   decent microSD, cheaper `fsync`. The NAS figures are a **pessimistic bound**.
+2. **Split-brain**, which is still not designed.
+3. **Partial replica** for large swarms.
 
-## 8 · Nota sobre el estado del nodo de pruebas
+## 8 · Note on the state of the test node
 
-El nodo de `/volume1/backup/lumen-test/` se montó para este experimento. Los
-`.lmdb` de medición ocupan espacio y se pueden borrar cuando no hagan falta.
-**No toca nada de `neferu`**, que sigue con su binario del 7 de octubre.
+The node in `/volume1/backup/lumen-test/` was set up for this experiment. The measurement
+`.lmdb` files take up space and can be deleted when no longer needed.
+**It touches nothing of `neferu`**, which still has its 7 October binary.
