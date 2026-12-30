@@ -59,6 +59,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [PROPUESTA-transporte-entre-nodos.md](protocol/PROPUESTA-transporte-entre-nodos.md) | [PROPUESTA-transporte-entre-nodos_ES.md](protocol/PROPUESTA-transporte-entre-nodos_ES.md) | ✅ Pair |
 | [CONSULTA-zalo-lisa-transporte.md](protocol/CONSULTA-zalo-lisa-transporte.md) | [CONSULTA-zalo-lisa-transporte_ES.md](protocol/CONSULTA-zalo-lisa-transporte_ES.md) | ✅ Pair |
 | [BUILD-I686-SO-VERIFICADO.md](operations/BUILD-I686-SO-VERIFICADO.md) | [BUILD-I686-SO-VERIFICADO_ES.md](operations/BUILD-I686-SO-VERIFICADO_ES.md) | ✅ Pair |
+| [nodos-experto-diseno.md](operations/nodos-experto-diseno.md) | [nodos-experto-diseno_ES.md](operations/nodos-experto-diseno_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix
