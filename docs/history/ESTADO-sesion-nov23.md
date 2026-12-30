@@ -1,81 +1,79 @@
-# Estado de la sesión 22-23 nov 2026
+# Session status 22-23 Nov 2026
 
-> Traspaso para retomar en frío. Lo hecho, lo verificado y lo que queda.
+> Handover to resume cold. What was done, what was verified and what remains.
 
-## Hecho y verificado en producción
+[Español](ESTADO-sesion-nov23_ES.md)
 
-| Qué | Dónde |
+## Done and verified in production
+
+| What | Where |
 |---|---|
-| **Smith**: asesores vuelven a lanzarse (doble escape en Python y en M) | `poli` |
-| **`entries_for_fiber`**: el fiber ve la PDB del turno | `lumen-m-light/src/host.rs` |
-| **`DEVICE_CATALOG`** declaraba mal `audio/img/cam` | `host.rs` |
-| **`hw:temp`** cae a `/sys/class/hwmon` + 11 tests | `hw.rs` |
-| **`sys:mvm`** paniqueaba en WASM | `host.rs` |
-| **`m_execute_async`**: el bucle ceder/inject/reanudar vive en el motor | `wasm.rs` |
-| **Estado observable de Smith** (`^SMITHID`: fase, dominios, asesores, ms) | `poli` |
-| **Tres `SET OUT=""`** que rompían parámetros `.ref` | `poli` |
-| **Web**: `/agents`, bilingüe, menos venta | `lumen-site` |
-| **LLM de pruebas**: cascada de 11 modelos `:free`, 1500 tokens, rate limit por minuto | `lumen-site/functions` |
+| **Smith**: advisers launch again (double escape in Python and in M) | `poli` |
+| **`entries_for_fiber`**: the fiber sees the shift's PDB | `lumen-m-light/src/host.rs` |
+| **`DEVICE_CATALOG`** wrongly declared `audio/img/cam` | `host.rs` |
+| **`hw:temp`** falls back to `/sys/class/hwmon` + 11 tests | `hw.rs` |
+| **`sys:mvm`** panicked in WASM | `host.rs` |
+| **`m_execute_async`**: the yield/inject/resume loop lives in the engine | `wasm.rs` |
+| **Observable state of Smith** (`^SMITHID`: phase, domains, advisers, ms) | `poli` |
+| **Three `SET OUT=""`** that broke `.ref` parameters | `poli` |
+| **Web**: `/agents`, bilingual, less salesy | `lumen-site` |
+| **Test LLM**: cascade of 11 `:free` models, 1500 tokens, per-minute rate limit | `lumen-site/functions` |
 
-**79/79 tests Rust verdes.**
+**79/79 Rust tests green.**
 
-## Segunda tanda (23-nov, tarde)
+## Second batch (23 Nov, afternoon)
 
-| Qué | Dónde |
+| What | Where |
 |---|---|
-| **BUG `$$FUNC` que cede pierde su retorno — CERRADO** | `lumen-m-light/src/vm.rs` (`27c330f8`) |
-| **Smith de punta a punta**: `RET=1` + 223 caracteres por `.REF` | verificado |
-| Regresión nueva: `funcion_que_cede_devuelve_su_valor_de_retorno` | `vm.rs` |
+| **BUG `$$FUNC` that yields loses its return — CLOSED** | `lumen-m-light/src/vm.rs` (`27c330f8`) |
+| **Smith end to end**: `RET=1` + 223 characters through `.REF` | verified |
+| New regression: `funcion_que_cede_devuelve_su_valor_de_retorno` | `vm.rs` |
 
-**80/80 tests Rust verdes.**
+**80/80 Rust tests green.**
 
-El bug del intérprete que bloqueaba Smith está resuelto. Resumen de la causa:
-`reanudar_funcion` borraba `yield_future` (y `$DEVICE("llm:call")` es
-re-ejecutable por diseño → fork nuevo en cada resume, bucle infinito), y el
-valor del `QUIT` viajaba en `return_value`, un registro efímero que ya se
-había consumido. Ahora el valor se deposita en `state.vars`
-(`%QUITFUNC:LABEL.RUT#depth`) —el mismo mecanismo que hace funcionar `.REF`—
-y se recoge al re-evaluar la expresión.
+The interpreter bug that was blocking Smith is resolved. Summary of the cause: `reanudar_funcion` deleted
+`yield_future` (and `$DEVICE("llm:call")` is re-executable by design → a new fork on each resume, infinite
+loop), and the `QUIT` value travelled in `return_value`, an ephemeral register that had already been consumed.
+Now the value is deposited in `state.vars` (`%QUITFUNC:LABEL.RUT#depth`) —the same mechanism that makes `.REF`
+work— and it is collected on re-evaluating the expression.
 
-Detalle completo en `docs/operations/BUG-func-yield-return.md`.
+Full detail in `docs/operations/BUG-func-yield-return.md`.
 
-## Limpieza hecha
+## Cleanup done
 
-- Borrado `lumen-protocol-web` (repo + proyecto Cloudflare): duplicaba la demo.
-- Borrado `lumen-agents`: era la tercera copia de las rutinas. Rescatado su
-  `seed/personas.mac` y dos docs → `poli/seed/` y `poli/docs/`.
-- Borrado `orchestrator.m`: no compilaba como etiqueta y nadie lo usaba.
-- Borrados 1,4 MB de wasm duplicado en `lumen-site/site/demo/`.
+- Deleted `lumen-protocol-web` (repo + Cloudflare project): it duplicated the demo.
+- Deleted `lumen-agents`: it was the third copy of the routines. Its `seed/personas.mac` and two docs were
+  rescued → `poli/seed/` and `poli/docs/`.
+- Deleted `orchestrator.m`: it did not compile as a label and nobody used it.
+- Deleted 1.4 MB of duplicated wasm in `lumen-site/site/demo/`.
 
-**Ahora hay UNA sola copia de `SMITH.mac`** (`poli/src/core/`). Antes había
-dos con contenido distinto, y los fixes se hacían en la que no se ejecutaba.
+**Now there is a SINGLE copy of `SMITH.mac`** (`poli/src/core/`). Before there were two with different
+content, and the fixes were made in the one that was not running.
 
-## Lo que queda abierto
+## What remains open
 
-### 1. BUG del intérprete — RESUELTO (23-nov, tarde)
+### 1. Interpreter BUG — RESOLVED (23 Nov, afternoon)
 `docs/operations/BUG-func-yield-return.md`
 
-Cerrado en `27c330f8`. Una `$$FUNC` que cede conserva ahora su valor de
-retorno. Afectaba a cualquier `S = $$FUNC()` con LLM dentro y fallaba en
-silencio.
+Closed in `27c330f8`. A `$$FUNC` that yields now keeps its return value. It affected any `S = $$FUNC()` with
+an LLM inside and failed in silence.
 
-### 2. Smith de punta a punta — RESUELTO
-Verificado: `$$STREAM^SMITH` devuelve `RET=1` **y** llena `.REF` con 223
-caracteres de los asesores. Las dos vías funcionan a la vez.
+### 2. Smith end to end — RESOLVED
+Verified: `$$STREAM^SMITH` returns `RET=1` **and** fills `.REF` with 223 characters from the advisers. Both
+paths work at once.
 
-**Nota sobre credenciales**: `llm_router.mac` elige `deepseek` por defecto.
-Sin `DEEPSEEK_API_KEY` el pipeline devuelve un `401` de `api.deepseek.com`
-—correctamente, dentro de `OUT`, sin romper—. Para pruebas con mock:
-`S ^LLMROUTER("fast")="local^m"` (y lo mismo para `balanced` y `deep`).
+**Note on credentials**: `llm_router.mac` chooses `deepseek` by default. Without `DEEPSEEK_API_KEY` the
+pipeline returns a `401` from `api.deepseek.com` —correctly, inside `OUT`, without breaking—. For tests with
+a mock: `S ^LLMROUTER("fast")="local^m"` (and the same for `balanced` and `deep`).
 
-### 3. Fibers en WASM — EN GRAN PARTE RESUELTO, SIN RAYON
+### 3. Fibers in WASM — LARGELY RESOLVED, WITHOUT RAYON
 
-No hay hilos: `fiber:bg` da error limpio porque el pool usa
-`std::thread::spawn` + `mpsc`, que no existen en wasm32.
+There are no threads: `fiber:bg` gives a clean error because the pool uses `std::thread::spawn` + `mpsc`,
+which do not exist in wasm32.
 
-**Pero Smith ya no los necesita.** Se descubrió que `llm:fork` y `llm:await`
-SÍ funcionan en el navegador, y que basta con sustituir `$FIBER("bg")` por
-ese par para tener el pipeline completo. Medido en el WASM real:
+**But Smith no longer needs them.** It was discovered that `llm:fork` and `llm:await` DO work in the browser,
+and that it is enough to replace `$FIBER("bg")` with that pair to have the complete pipeline. Measured in the
+real WASM:
 
 ```
 llm:fork  -> id (encola, no bloquea)
@@ -83,61 +81,57 @@ llm:await -> texto (o vacío hasta que el host inyecte)
 ciclo completo con m_execute_async: RET=1 | FASE=hecho | N=2 | RESP=2
 ```
 
-Consecuencia: **`wasm-bindgen-rayon` deja de ser necesario para Smith**. Solo
-haría falta para correr M arbitrario en paralelo en el edge — no para LLM.
-La vía de `COOP`/`COEP` y el rediseño async de `vm.rs` quedan aparcados
-hasta que aparezca ese caso.
+Consequence: **`wasm-bindgen-rayon` stops being necessary for Smith**. It would only be needed to run
+arbitrary M in parallel at the edge — not for LLM. The `COOP`/`COEP` path and the async redesign of `vm.rs`
+are parked until that case appears.
 
-Diferencia práctica entre los dos caminos:
-- **nodo (fibers)**: paralelismo real, N llamadas HTTP a la vez.
-- **navegador (fork)**: concurrencia, el host las resuelve entre pasadas.
+Practical difference between the two paths:
+- **node (fibers)**: real parallelism, N HTTP calls at once.
+- **browser (fork)**: concurrency, the host resolves them between passes.
 
 ### 4. IndexedDB
-Valorado: **no va en el motor** (IndexedDB no tiene API síncrona y `$SET` sí).
-Va en el consumidor: guardar el array `globals` que ya devuelve cada ejecución.
+Assessed: **it does not go in the engine** (IndexedDB has no synchronous API and `$SET` does). It goes in the
+consumer: save the `globals` array that each execution already returns.
 
-**Ojo al probar en WASM**: `m_execute_routines_out` NO persiste globals entre
-llamadas. Hay que pasar `r.globals` de una a la siguiente, como hace la
-consola con su variable `globals`. Si no, cada ejecución arranca con la PDB
-vacía y los síntomas engañan (un seed que "no funciona", un `DETECT` que
-siempre devuelve `poli`).
+**Careful when testing in WASM**: `m_execute_routines_out` does NOT persist globals between calls. `r.globals`
+has to be passed from one to the next, as the console does with its `globals` variable. Otherwise each
+execution starts with an empty PDB and the symptoms deceive (a seed that "does not work", a `DETECT` that
+always returns `poli`).
 
-### 5. Ejemplo de flujo de acceso
-Diseñado, sin construir: código de acceso → PDB → registro → LLM detecta
-patrón → escribe regla → se aplica en caliente. **Sin HTTP y sin visión
-facial** (descartadas por RGPD y por no caber en el binario).
+### 5. Access flow example
+Designed, not built: access code → PDB → registry → LLM detects pattern → writes rule → applied hot.
+**Without HTTP and without facial vision** (discarded for GDPR and for not fitting in the binary).
 
-### 6. Consola: pintar el estado de Smith en vivo
-`^SMITHID` ya publica todo lo necesario — `fase`, `dominios`, `n`, `resp`,
-`fallidos`, `timeouts`, `ms`, `res` y la traza `hist`. La consola todavía no
-lo lee. **Media hora de trabajo y es lo que más se ve en la demo.**
+### 6. Console: paint Smith's state live
+`^SMITHID` already publishes everything needed — `fase`, `dominios`, `n`, `resp`, `fallidos`, `timeouts`,
+`ms`, `res` and the `hist` trace. The console does not read it yet. **Half an hour of work and it is what
+shows most in the demo.**
 
-## Smith: orquestación (23-nov, noche)
+## Smith: orchestration (23 Nov, night)
 
-Tras el bug del intérprete, se revisó la orquestación entera y se reescribió
-lo que estaba mal. Cuatro commits en `poli` (`8e84e20` → `e05b70e`) más uno
-en `lumen-protocol` (`5f9839f1`).
+After the interpreter bug, the whole orchestration was reviewed and what was wrong was rewritten. Four
+commits in `poli` (`8e84e20` → `e05b70e`) plus one in `lumen-protocol` (`5f9839f1`).
 
-### Lo que se arregló
+### What was fixed
 
-| Problema | Estado |
+| Problem | Status |
 |---|---|
-| `DEVICE_CATALOG` no listaba `fiber:*` | el device funcionaba pero `sys:has` daba 0 **también en el nodo**; Smith tomaba el camino de navegador en el nodo y acababa en `stack overflow` |
-| `wasm_llm_fork` deduplicaba contra una lista que se vacía (`mem::take`) | 3 forks del mismo prompt daban `1,2,3`; ahora `1,1,1` |
-| `llm:await` que cede revienta el motor wasm | en wasm no cede; el host completa los forks |
-| `m_execute_async` solo reanudaba | ahora repite si completó con forks en vuelo |
-| Tres listas de agentes desincronizadas | `SMITHKW` lee la PDB: `KW`, `LABEL` y `MODES` |
-| `ACTIVE()` preguntaba por `smith:stream`, que Smith no usa | ahora por `llm:fork` |
-| Cabecera documentaba una arquitectura fantasma | reescrita |
-| Timeout único de 120 s por asesor | dos niveles: `timeout_ms` (90 s) y `deadline_ms` (150 s) |
-| Un timeout y un error eran indistinguibles | `JUNTA` lee el campo `ok`; `^SMITHID("fallidos")` |
-| Tope de 3 dominios invisible | `max_dominios` configurable, con aviso si se sube |
-| Sin revisión del resultado | fase `revisando` + `max_rehacer` |
+| `DEVICE_CATALOG` did not list `fiber:*` | the device worked but `sys:has` gave 0 **also in the node**; Smith took the browser path in the node and ended in `stack overflow` |
+| `wasm_llm_fork` deduplicated against a list that empties itself (`mem::take`) | 3 forks of the same prompt gave `1,2,3`; now `1,1,1` |
+| `llm:await` that yields blows up the wasm engine | in wasm it does not yield; the host completes the forks |
+| `m_execute_async` only resumed | now it repeats if it completed with forks in flight |
+| Three desynchronised agent lists | `SMITHKW` reads the PDB: `KW`, `LABEL` and `MODES` |
+| `ACTIVE()` asked for `smith:stream`, which Smith does not use | now for `llm:fork` |
+| Header documented a ghost architecture | rewritten |
+| Single 120 s timeout per adviser | two levels: `timeout_ms` (90 s) and `deadline_ms` (150 s) |
+| A timeout and an error were indistinguishable | `JUNTA` reads the `ok` field; `^SMITHID("fallidos")` |
+| Cap of 3 domains invisible | `max_dominios` configurable, with a warning if raised |
+| No review of the result | phase `revisando` + `max_rehacer` |
 
-### Máquina de fases (patrón tomado de Lisa)
+### Phase machine (pattern taken from Lisa)
 
-`STREAM` ya no es una función monolítica: es un bucle sobre `PASO^SMITH`, que
-avanza **una** fase y vuelve. Fases:
+`STREAM` is no longer a monolithic function: it is a loop over `PASO^SMITH`, which advances **one** phase
+and returns. Phases:
 
 ```
 recibido -> detectando -> lanzando -> esperando -> sintetizando -> revisando
@@ -145,68 +139,58 @@ recibido -> detectando -> lanzando -> esperando -> sintetizando -> revisando
                                                           hecho / fallido (1 rehacer)
 ```
 
-`vacio` es terminal (sin asesores). Cada transición queda en
-`^SMITHID("hist",n)` con formato `desde|hasta|motivo|hora`, así que se puede
-reconstruir por dónde pasó, no solo dónde está.
+`vacio` is terminal (no advisers). Each transition is left in `^SMITHID("hist",n)` with format
+`desde|hasta|motivo|hora`, so it can be reconstructed where it passed through, not only where it is.
 
-Lo que **no** se copió de Lisa: sus 8 estados (`PLANNING`, `BLOCKED`,
-`REVIEWING` con feedback iterativo). Smith no planifica pasos ni los ejecuta;
-reparte una consulta. Meter ese vocabulario sería disfrazar de progreso algo
-que no lo es.
+What was **not** copied from Lisa: its 8 states (`PLANNING`, `BLOCKED`, `REVIEWING` with iterative
+feedback). Smith does not plan steps nor execute them; it distributes a query. Putting that vocabulary would
+be dressing up as progress something that is not.
 
-### Configuración nueva en `^SMITH`
+### New configuration in `^SMITH`
 
-| Global | Defecto | Qué hace |
+| Global | Default | What it does |
 |---|---|---|
-| `^SMITH("regla","max_dominios")` | 3 | tope de asesores por consulta |
-| `^SMITH("regla","timeout_ms")` | 90000 | timeout **por asesor** |
-| `^SMITH("regla","deadline_ms")` | 150000 | tope del pipeline entero |
-| `^SMITH("regla","max_rehacer")` | 1 | reintentos de la síntesis en `revisando` |
+| `^SMITH("regla","max_dominios")` | 3 | cap of advisers per query |
+| `^SMITH("regla","timeout_ms")` | 90000 | timeout **per adviser** |
+| `^SMITH("regla","deadline_ms")` | 150000 | cap of the whole pipeline |
+| `^SMITH("regla","max_rehacer")` | 1 | retries of the synthesis in `revisando` |
 
-**Ojo con `timeout_ms`:** `fiber:await_all` lo aplica a CADA asesor, no al
-lote. 3 asesores a 90 s son hasta 270 s. Por eso existe `deadline_ms`, que es
-el que acota de verdad.
+**Careful with `timeout_ms`:** `fiber:await_all` applies it to EACH adviser, not to the batch. 3 advisers at
+90 s are up to 270 s. That is why `deadline_ms` exists, it is the one that really bounds it.
 
-## Decisiones tomadas (no reabrir)
+## Decisions taken (do not reopen)
 
-- **`lumen.cadences.app` ES la página oficial de lumen-protocol.** El
-  subdominio `lumen-protocol.cadences.app` queda en standby: el SEO ya apunta
-  a `lumen.cadences.app`.
-- **Frontera LUMEN/ECOS: se queda como está.** No se redefine qué se libera.
-- **Idioma: inglés y español, todo traducido.** En `lumen-site` el defecto es
-  español (público hispanohablante); en un sitio del protocolo sería inglés.
-- **La web usa `lumen-site`**, no un repo nuevo. No crear más repos de web.
+- **`lumen.cadences.app` IS the official page of lumen-protocol.** The `lumen-protocol.cadences.app` subdomain
+  stays on standby: SEO already points to `lumen.cadences.app`.
+- **LUMEN/ECOS boundary: it stays as it is.** What is released is not redefined.
+- **Language: English and Spanish, all translated.** In `lumen-site` the default is Spanish (Spanish-speaking
+  public); in a protocol site it would be English.
+- **The web uses `lumen-site`**, not a new repo. Do not create more web repos.
 
-## Trampas conocidas de M-Light
+## Known M-Light traps
 
-En `skills/lumen/mvm-interpreter-pitfalls`, que es la fuente viva. Resumen de
-las caras, todas con caso mínimo reproducible:
+In `skills/lumen/mvm-interpreter-pitfalls`, which is the living source. Summary of the faces, all with a
+reproducible minimal case:
 
-- `FOR` que duplica iteraciones si el cuerpo llama a ciertas cosas (crear
-  fibers, ceder, `DEVICE` dentro).
-- `QUIT` sin valor devuelve vacío — **es correcto**.
-- `SET .ref = "literal"` rompe la referencia.
-- **NO borrar `yield_future` al reanudar.** `$DEVICE("llm:call")` es
-  re-ejecutable por diseño: reutiliza el id para hacer `poll`. Borrarlo
-  dispara un LLM nuevo en cada resume (bucle infinito).
-- **Rebobinar el ip para re-evaluar una expresión exige truncar
-  `state.output`** a su longitud previa, o el `WRITE` de cada intento se
-  acumula.
-- **`IF cond GOTO ETIQUETA` NO SALTA — la condición se ignora.** Verificado
-  con caso mínimo: imprime la línea siguiente tanto si la condición es cierta
-  como si no. Para despachar por estado, encadena `IF ... QUIT 1` y
-  `QUIT $$SIGUIENTE^RUTINA(args)`. Y ojo: una llamada a rutina **no comparte
-  locales**.
-- **`GOTO` a etiqueta en una rutina que luego cede** pierde el resultado y en
-  WASM acaba en `unreachable`.
-- **`.ref` de dos saltos no propaga**: `DO OTRA(ids,.OUT)` deja `OUT` vacío;
-  hace falta una variable local intermedia.
-- **Varios `llm:await` en UNA línea** revientan el motor wasm con 2+ ids.
-  Uno por línea.
-- **`DO` con cuerpo de puntos** duplica efectos cuando la rutina cede.
-- `$GLOBAL` no existe.
-- **`m_llm_pending()` hace `mem::take`**: vacía la lista al leerla. Cualquier
-  deduplicación que dependa de ella se rompe en cuanto el host la consulta.
-- **En WASM, `m_execute_routines_out` no persiste globals**: hay que pasar
-  `r.globals` entre llamadas o cada ejecución arranca con la PDB vacía.
-- Probar fibers con mock **persistente**, no embebido.
+- `FOR` that duplicates iterations if the body calls certain things (creating fibers, yielding, `DEVICE`
+  inside).
+- `QUIT` without a value returns empty — **it is correct**.
+- `SET .ref = "literal"` breaks the reference.
+- **DO NOT delete `yield_future` on resuming.** `$DEVICE("llm:call")` is re-executable by design: it reuses
+  the id to do `poll`. Deleting it triggers a new LLM on each resume (infinite loop).
+- **Rewinding the ip to re-evaluate an expression demands truncating `state.output`** to its previous length,
+  or the `WRITE` of each attempt accumulates.
+- **`IF cond GOTO ETIQUETA` DOES NOT JUMP — the condition is ignored.** Verified with a minimal case: it
+  prints the next line whether the condition is true or not. To dispatch by state, chain `IF ... QUIT 1` and
+  `QUIT $$SIGUIENTE^RUTINA(args)`. And careful: a routine call **does not share locals**.
+- **`GOTO` to a label in a routine that later yields** loses the result and in WASM ends in `unreachable`.
+- **`.ref` of two hops does not propagate**: `DO OTRA(ids,.OUT)` leaves `OUT` empty; an intermediate local
+  variable is needed.
+- **Several `llm:await` in ONE line** blow up the wasm engine with 2+ ids. One per line.
+- **`DO` with a dotted body** duplicates effects when the routine yields.
+- `$GLOBAL` does not exist.
+- **`m_llm_pending()` does `mem::take`**: it empties the list on reading it. Any deduplication depending on
+  it breaks as soon as the host queries it.
+- **In WASM, `m_execute_routines_out` does not persist globals**: `r.globals` has to be passed between calls
+  or each execution starts with an empty PDB.
+- Test fibers with a **persistent** mock, not embedded.
