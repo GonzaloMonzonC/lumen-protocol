@@ -1,97 +1,99 @@
-# Coste de verificar — PC frente a NAS (ARMv7)
+# Cost of verifying — PC versus NAS (ARMv7)
 
-> 2026-11-24. Medido en los dos entornos con el mismo criterio.
-> **En ARM la conclusión se invierte: la firma por bloque pasa de "mejora" a
-> "imprescindible".**
+> 2026-11-24. Measured in both environments with the same criterion.
+> **On ARM the conclusion flips: per-block signing goes from "improvement" to
+> "essential".**
+
+[Español](COSTE-VERIFICACION-NAS-VS-PC_ES.md)
 
 ---
 
-## 1 · El hardware
+## 1 · The hardware
 
 | | PC (L13) | NAS (neferu) |
 |---|---|---|
-| CPU | Intel i7-10510U, 8 hilos | Marvell Armada-370, 1 núcleo ARMv7 |
-| Disco | SSD NVMe | HDD rotacional |
+| CPU | Intel i7-10510U, 8 threads | Marvell Armada-370, 1 ARMv7 core |
+| Disk | SSD NVMe | rotational HDD |
 | Kernel | Windows | **Linux 3.2.101 (2014)** |
 
-## 2 · Los números
+## 2 · The numbers
 
-| Operación (por hecho) | PC i7 | NAS ARMv7 | Factor |
+| Operation (per fact) | PC i7 | NAS ARMv7 | Factor |
 |---|---:|---:|---:|
-| Cadena SHA-256 | 20,0 µs | **40 µs** | 2× |
-| Firmar Ed25519 | ~60 µs | **1.052 µs** | 17× |
-| **Verificar Ed25519** | 78 µs | **3.555 µs** | **45×** |
-| Verificar sellos (bloque 100) | 8,3 µs | **82 µs** | 10× |
+| SHA-256 chain | 20.0 µs | **40 µs** | 2× |
+| Sign Ed25519 | ~60 µs | **1,052 µs** | 17× |
+| **Verify Ed25519** | 78 µs | **3,555 µs** | **45×** |
+| Verify seals (block 100) | 8.3 µs | **82 µs** | 10× |
 
-Medido con 21.600 hechos (6 h de un barco a 1 Hz), 3 tamaños concordantes
-(1.000, 5.000 y 21.600): la tasa es estable, no es ruido.
+Measured with 21,600 facts (6 h of a boat at 1 Hz), 3 concordant sizes (1,000, 5,000
+and 21,600): the rate is stable, it is not noise.
 
-## 3 · La conclusión se invierte
+## 3 · The conclusion flips
 
-**En el PC:** la cadena cuesta 2,4× más que todas las firmas del bloque. Parecía
-que lo caro era encadenar hashes.
+**On the PC:** the chain costs 2.4× more than all the block's signatures. It seemed
+that chaining hashes was the expensive part.
 
-**En la NAS:** verificar las firmas individuales cuesta **43× más** que verificar
-los sellos (3.555 µs vs 82 µs por hecho). **La criptografía de curva elíptica
-domina por completo.**
+**On the NAS:** verifying the individual signatures costs **43× more** than verifying
+the seals (3,555 µs vs 82 µs per fact). **Elliptic curve cryptography completely
+dominates.**
 
-**Motivo:** SHA-256 tiene aceleración por hardware y está muy optimizado; Ed25519
-en un ARMv7 sin aceleración criptográfica es **45× más lento que en un i7**.
+**Reason:** SHA-256 has hardware acceleration and is highly optimised; Ed25519 on an
+ARMv7 without cryptographic acceleration is **45× slower than on an i7**.
 
-## 4 · Qué significa para cada perfil
+## 4 · What it means for each profile
 
-| Hechos | Verificar cada firma | Cadena + sellos |
+| Facts | Verify each signature | Chain + seals |
 |---:|---:|---:|
-| **21.600** (un barco, 6 h) | **76,8 s** | **1,8 s** |
-| 240.000 (40 barcos) | 14 min | **20 s** |
-| 1.000.000 | 59 min | **1,4 min** |
+| **21,600** (one boat, 6 h) | **76.8 s** | **1.8 s** |
+| 240,000 (40 boats) | 14 min | **20 s** |
+| 1,000,000 | 59 min | **1.4 min** |
 
-**En la NAS, un hub con 40 barcos tarda 20 s en verificar una ronda completa con
-sellos, y 14 minutos con verificación individual.**
+**On the NAS, a hub with 40 boats takes 20 s to verify a complete round with seals, and
+14 minutes with individual verification.**
 
-## 5 · La decisión de diseño que esto valida
+## 5 · The design decision this validates
 
-El perfil de barco usa `firma: por_bloque` desde el principio. La razón original
-era **la batería del barco** (21.600 firmas se la comen).
+The boat profile uses `firma: por_bloque` from the start. The original reason was
+**the boat's battery** (21,600 signatures eat it).
 
-**Ahora hay una segunda razón, más importante: el hub no puede verificar 21.600
-firmas por barco.** Con 40 barcos serían 864.000 verificaciones Ed25519 en un
-ARMv7 = **14 minutos por ronda**.
+**Now there is a second, more important reason: the hub cannot verify 21,600 signatures
+per boat.** With 40 boats it would be 864,000 Ed25519 verifications on an ARMv7 =
+**14 minutes per round**.
 
-La firma por bloque no es una optimización. **Es lo que hace viable el sistema en
-hardware modesto.**
+Per-block signing is not an optimisation. **It is what makes the system feasible on
+modest hardware.**
 
-## 6 · Lo que NO se ha medido
+## 6 · What has NOT been measured
 
-- **Verificación en paralelo en la NAS:** el Armada-370 tiene **1 núcleo**, así
-  que el paralelismo que da 2,8× en el PC **no aplica**. Ese es un límite duro.
-- **Con el hub atendiendo 40 barcos a la vez** (aquí se mide aislamiento).
-- **Aceleración criptográfica:** el Armada-370 no tiene instrucciones AES/SHA
-  dedicadas. Una Raspberry Pi 4/5 **sí** las tiene, y sería mucho más rápida.
-  **Las cifras de la NAS son una cota pesimista.**
+- **Parallel verification on the NAS:** the Armada-370 has **1 core**, so the
+  parallelism that gives 2.8× on the PC **does not apply**. That is a hard limit.
+- **With the hub serving 40 boats at once** (here isolation is measured).
+- **Cryptographic acceleration:** the Armada-370 has no dedicated AES/SHA instructions.
+  A Raspberry Pi 4/5 **does** have them, and would be much faster.
+  **The NAS figures are a pessimistic bound.**
 
-## 7 · Consecuencia para el diseño
+## 7 · Consequence for the design
 
-| Nodo | Papel razonable |
+| Node | Reasonable role |
 |---|---|
-| **NAS ARMv7** (1 núcleo, sin cripto HW) | Guardar y replicar con firma por bloque. **No** verificar todo. |
-| **Raspberry Pi 4/5** (4 núcleos, cripto HW) | Hub completo, con paralelismo. |
-| **PC** | Desarrollo, hubs grandes. |
+| **NAS ARMv7** (1 core, no HW crypto) | Store and replicate with per-block signing. **Not** verify everything. |
+| **Raspberry Pi 4/5** (4 cores, HW crypto) | Full hub, with parallelism. |
+| **PC** | Development, large hubs. |
 
-Y una regla que sale de aquí: **el perfil debe declarar `firma: por_bloque`
-siempre que el nodo vaya a verificar más de unos miles de hechos.** Con
-verificación individual, un ARM modesto no aguanta.
+And a rule that comes out of this: **the profile must declare `firma: por_bloque`
+whenever the node is going to verify more than a few thousand facts.** With individual
+verification, a modest ARM does not hold up.
 
-## 8 · Nota sobre el método
+## 8 · Note on the method
 
-El primer intento de medición dio cifras sin sentido (cadena = 0 ms, tara = 846 ms)
-porque el binario construía la serie de hashes **antes** de la fase `nada`, y esa
-construcción se contaba como tiempo de arranque.
+The first measurement attempt gave meaningless figures (chain = 0 ms, tare = 846 ms)
+because the binary built the hash series **before** the `nada` phase, and that building
+was counted as startup time.
 
-Corregido: `nada` no hace nada, y la tara bajó a 13 ms. Las cifras de esta página
-son las buenas.
+Fixed: `nada` does nothing, and the tare dropped to 13 ms. The figures on this page are
+the good ones.
 
-Y el banco tuvo que ser un crate aparte (`bench-cadenas`) porque el de
-`lumen-nodo` arrastra `ring`, que al compilar para ARM desde Windows pide
-`-ladvapi32` y rompe el enlace. Para medir verificación no hacen falta ni QUIC ni
-LMDB: solo Ed25519 y SHA-256.
+And the bench had to be a separate crate (`bench-cadenas`) because the one in
+`lumen-nodo` drags in `ring`, which when compiling for ARM from Windows asks for
+`-ladvapi32` and breaks the link. To measure verification neither QUIC nor LMDB is
+needed: only Ed25519 and SHA-256.
