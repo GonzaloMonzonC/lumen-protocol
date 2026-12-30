@@ -77,6 +77,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [MAPSIZE-POR-AMBITO.md](operations/MAPSIZE-POR-AMBITO.md) | [MAPSIZE-POR-AMBITO_ES.md](operations/MAPSIZE-POR-AMBITO_ES.md) | ✅ Pair |
 | [BUG-func-yield-return.md](operations/BUG-func-yield-return.md) | [BUG-func-yield-return_ES.md](operations/BUG-func-yield-return_ES.md) | ✅ Pair |
 | [PROCEDIMIENTO-nodo-asus.md](operations/PROCEDIMIENTO-nodo-asus.md) | [PROCEDIMIENTO-nodo-asus_ES.md](operations/PROCEDIMIENTO-nodo-asus_ES.md) | ✅ Pair |
+| [IDEAS-librerias-protocolo-y-wasm.md](research/IDEAS-librerias-protocolo-y-wasm.md) | [IDEAS-librerias-protocolo-y-wasm_ES.md](research/IDEAS-librerias-protocolo-y-wasm_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

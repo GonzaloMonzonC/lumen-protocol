@@ -22,7 +22,8 @@
 | [ESTUDIO-kanban-compartido-nodos.md](ESTUDIO-kanban-compartido-nodos.md) | Estudio — Kanban compartido entre nodos LUMEN y Hermes (punto único de verdad) | ES |
 | [ESTUDIO-lumen-puente-saas-nodos.md](ESTUDIO-lumen-puente-saas-nodos.md) | Estudio — LUMEN como puente entre SaaS organizacional y nodos autónomos | ES |
 | [IDEA-EXTENSIONES-C.md](IDEA-EXTENSIONES-C.md) | Extensiones nativas C/C++ en el MVM — diseño (device `ext:*`) | ES |
-| [IDEAS-librerias-protocolo-y-wasm.md](IDEAS-librerias-protocolo-y-wasm.md) | Ideas: librerías del protocolo y wasm | ES |
+| [IDEAS-librerias-protocolo-y-wasm.md](IDEAS-librerias-protocolo-y-wasm.md) | IDEAS — protocol libraries and LUMEN in the browser | EN |
+| [IDEAS-librerias-protocolo-y-wasm_ES.md](IDEAS-librerias-protocolo-y-wasm_ES.md) | IDEAS — bibliotecas del protocolo y LUMEN en el navegador | ES |
 | [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía | ES |
 | [P0-2-RESULTADO.md](P0-2-RESULTADO.md) | P0-2 — Resultado: telemetría por tool | ES |
 | [POLL-SIN-AMBIGUEDAD.md](POLL-SIN-AMBIGUEDAD.md) | `poll()` sin ambigüedad — `Vacio \| Cerrado` | ES |
