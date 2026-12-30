@@ -1,57 +1,58 @@
-# Coste real de verificar — el cuello de un ledger
+# Real cost of verifying — the bottleneck of a ledger
 
-> 2026-11-24. Medido en el PC (i7-10510U, 8 hilos). Lo que de verdad cuesta
-> verificar hechos firmados, y qué hace falta para que un ledger de millones de
-> usuarios sea viable.
+> 2026-11-24. Measured on the PC (i7-10510U, 8 threads). What verifying signed facts
+> really costs, and what is needed for a ledger of millions of users to be feasible.
+
+[Español](COSTE-VERIFICACION-MEDIDO_ES.md)
 
 ---
 
-## 1 · El dato que importa
+## 1 · The datum that matters
 
-| Hechos | Verificar todas las firmas | Cadena + sellos |
+| Facts | Verify all signatures | Chain + seals |
 |---:|---:|---:|
-| **21.600** (un barco, 6 h) | **1,6 s** | **0,6 s** |
-| 240.000 (40 barcos) | 18,3 s | 7,0 s |
-| 1.000.000 | 76,6 s | 29,2 s |
-| 10.000.000 | **12,7 min** | **4,9 min** |
+| **21,600** (one boat, 6 h) | **1.6 s** | **0.6 s** |
+| 240,000 (40 boats) | 18.3 s | 7.0 s |
+| 1,000,000 | 76.6 s | 29.2 s |
+| 10,000,000 | **12.7 min** | **4.9 min** |
 
-**Coste por hecho:** ~76 µs verificando cada firma, ~29 µs con cadena + sellos.
+**Cost per fact:** ~76 µs verifying each signature, ~29 µs with chain + seals.
 
-## 2 · El hallazgo: el coste NO son las firmas
+## 2 · The finding: the cost is NOT the signatures
 
-Desglose con 21.600 hechos:
+Breakdown with 21,600 facts:
 
-| Componente | Tiempo | µs/hecho |
+| Component | Time | µs/fact |
 |---|---:|---:|
-| Solo sellos (216 firmas Ed25519) | 179 ms | **8,3** |
-| **Solo cadena (21.600 SHA-256 encadenados)** | **432 ms** | **20,0** |
-| Cadena + sellos | 636 ms | 29,5 |
+| Seals only (216 Ed25519 signatures) | 179 ms | **8.3** |
+| **Chain only (21,600 chained SHA-256)** | **432 ms** | **20.0** |
+| Chain + seals | 636 ms | 29.5 |
 
-**La cadena de hashes cuesta 2,4× más que todas las firmas del bloque.**
+**The hash chain costs 2.4× more than all the block's signatures.**
 
-Eso corrige una intuición extendida: no es la criptografía de curva elíptica lo
-que pesa, es **encadenar SHA-256 hecho por hecho**.
+That corrects a widespread intuition: it is not elliptic curve cryptography that
+weighs, it is **chaining SHA-256 fact by fact**.
 
-Y tiene una consecuencia práctica: **optimizar la firma no sirve de mucho**; lo
-que habría que optimizar es el recorrido de la cadena.
+And it has a practical consequence: **optimising the signature is not much use**; what
+would have to be optimised is the chain walk.
 
-## 3 · Firmar por bloque: 3×, no 100×
+## 3 · Per-block signing: 3×, not 100×
 
-| | Tiempo (21.600) |
+| | Time (21,600) |
 |---|---:|
-| Firmar por hecho | 1.285 ms |
-| Firmar por bloque (216 sellos) | 346 ms |
+| Sign per fact | 1,285 ms |
+| Sign per block (216 seals) | 346 ms |
 
-**3,7× al firmar** (216 firmas en vez de 21.600), pero al **verificar** la
-ganancia total es solo 3× porque la cadena se paga igual.
+**3.7× when signing** (216 signatures instead of 21,600), but when **verifying** the
+total gain is only 3× because the chain is paid the same.
 
-Es decir: la firma por bloque **sigue mereciendo la pena** (barco: 21.600
-firmas serían mucha batería), pero **no es la bala de plata** que parecía.
+That is: per-block signing **is still worth it** (boat: 21,600 signatures would be a lot
+of battery), but **it is not the silver bullet** it seemed.
 
-## 4 · Paralelismo: 2,8× con 8 núcleos
+## 4 · Parallelism: 2.8× with 8 cores
 
-La cadena es secuencial **dentro de una serie**, pero **series distintas son
-independientes**. En un ledger, cada cuenta es una serie.
+The chain is sequential **within one series**, but **different series are independent**.
+In a ledger, each account is a series.
 
 ```
 100 series x 200 hechos = 20.000 hechos
@@ -60,47 +61,47 @@ independientes**. En un ledger, cada cuenta es una serie.
   series verificadas OK: 100/100
 ```
 
-**2,8× con 8 núcleos**, no 8×: se crean hilos por tanda y eso cuesta. Pero es
-ganancia real y sin dependencias nuevas (usa `std::thread::scope`).
+**2.8× with 8 cores**, not 8×: threads are created per batch and that costs. But it is
+real gain and without new dependencies (it uses `std::thread::scope`).
 
-Implementado en `hechos_store::verificar_series_en_paralelo`.
+Implemented in `hechos_store::verificar_series_en_paralelo`.
 
-## 5 · Qué significa para el ledger
+## 5 · What it means for the ledger
 
-Con **sharding** (cada nodo dueño de un rango de cuentas), el paralelismo es
-natural: cada nodo tiene muchas series y las verifica a la vez.
+With **sharding** (each node owning a range of accounts), parallelism is natural: each
+node has many series and verifies them at once.
 
-Estimación para un nodo con 100.000 cuentas × 50 hechos/día:
+Estimate for a node with 100,000 accounts × 50 facts/day:
 
-| | Hechos | Tiempo |
+| | Facts | Time |
 |---|---:|---:|
-| Un día de un nodo | 5.000.000 | **4,9 min** solo |
-| Con paralelismo real (8 núcleos, 2,8×) | 5.000.000 | **~1,7 min** |
+| One day of a node | 5,000,000 | **4.9 min** alone |
+| With real parallelism (8 cores, 2.8×) | 5,000,000 | **~1.7 min** |
 
-**Viable**, siempre que no se verifique todo de golpe al recibir.
+**Feasible**, provided that not everything is verified at once on receipt.
 
-## 6 · Las tres estrategias posibles
+## 6 · The three possible strategies
 
-1. **Verificar por lotes al recibir** — no bloquear la recepción.
-2. **Verificar en paralelo por serie** — ya implementado, 2,8×.
-3. **Verificar en diferido**: aceptar marcando "sin verificar", verificar en
-   background, y **no servir** un hecho sin verificar a quien lo pida.
+1. **Verify in batches on receipt** — do not block reception.
+2. **Verify in parallel per series** — already implemented, 2.8×.
+3. **Verify deferred**: accept marking "unverified", verify in the background, and
+   **do not serve** an unverified fact to whoever asks for it.
 
-La 3 es la que permite absorbers picos, pero exige poder responder "no lo tengo
-verificado todavía", que es un estado más del sistema.
+3 is the one that allows absorbing spikes, but it demands being able to answer "I do not
+have it verified yet", which is one more state of the system.
 
-## 7 · Lo que NO se ha medido
+## 7 · What has NOT been measured
 
-- **En la NAS ARMv7.** Los 76 µs son del i7. En ARM el coste será varias veces
-  mayor, y ahí la cadena pesará todavía más.
-- **Verificación durante la recepción** con carga concurrente: aquí se mide
-  aislamiento, no el hub atendiendo 40 barcos y verificando a la vez.
-- **Coste de guardar** (LMDB) separado del de verificar.
+- **On the NAS ARMv7.** The 76 µs are from the i7. On ARM the cost will be several times
+  higher, and there the chain will weigh even more.
+- **Verification during reception** with concurrent load: here isolation is measured, not
+  the hub serving 40 boats and verifying at the same time.
+- **Cost of storing** (LMDB) separated from that of verifying.
 
-## 8 · Conclusión
+## 8 · Conclusion
 
-**El sistema es viable para un ledger**, pero no por la firma por bloque: por
-**sharding + paralelismo + verificación diferida**.
+**The system is feasible for a ledger**, but not because of per-block signing: because
+of **sharding + parallelism + deferred verification**.
 
-Y el dato que cambia prioridades: **lo caro es la cadena de hashes, no las
-firmas**. Cualquier optimización futura debería empezar por ahí.
+And the datum that changes priorities: **what is expensive is the hash chain, not the
+signatures**. Any future optimisation should start there.

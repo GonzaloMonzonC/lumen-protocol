@@ -16,7 +16,8 @@
 | [BUILD-I686-SO-VERIFICADO.md](BUILD-I686-SO-VERIFICADO.md) | .SO build verified (2026-10-01) — step by step | EN |
 | [BUILD-I686-SO-VERIFICADO_ES.md](BUILD-I686-SO-VERIFICADO_ES.md) | .SO compilación verificada (2026-10-01) — paso a paso | ES |
 | [build-wasm.md](build-wasm.md) | Build de WASM | ES |
-| [COSTE-VERIFICACION-MEDIDO.md](COSTE-VERIFICACION-MEDIDO.md) | Coste real de verificar — el cuello de un ledger | ES |
+| [COSTE-VERIFICACION-MEDIDO.md](COSTE-VERIFICACION-MEDIDO.md) | Real cost of verifying — the bottleneck of a ledger | EN |
+| [COSTE-VERIFICACION-MEDIDO_ES.md](COSTE-VERIFICACION-MEDIDO_ES.md) | Coste real de verificar — el cuello de un ledger | ES |
 | [COSTE-VERIFICACION-NAS-VS-PC.md](COSTE-VERIFICACION-NAS-VS-PC.md) | Cost of verifying — PC versus NAS (ARMv7) | EN |
 | [COSTE-VERIFICACION-NAS-VS-PC_ES.md](COSTE-VERIFICACION-NAS-VS-PC_ES.md) | Coste de verificar — PC frente a NAS (ARMv7) | ES |
 | [DDP-DURABILIDAD-CONFIGURABLE.md](DDP-DURABILIDAD-CONFIGURABLE.md) | Configurable durability — sync / nosync / batch | EN |
