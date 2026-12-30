@@ -1,55 +1,57 @@
-# Durabilidad configurable — sync / nosync / lote
+# Configurable durability — sync / nosync / batch
 
-> 2026-11-24. El modo de confirmar en disco sale del perfil, no del código.
-> Código: `src/escritura.rs`.
+> 2026-11-24. The disk-confirm mode comes from the profile, not from the code.
+> Code: `src/escritura.rs`.
+
+[Español](DDP-DURABILIDAD-CONFIGURABLE_ES.md)
 
 ---
 
-## 1 · Por qué es del perfil y no una constante
+## 1 · Why it is the profile's and not a constant
 
-Lo que decide no es la máquina: **es el disco**.
+What decides is not the machine: **it is the disk**.
 
-| Dónde | Disco | fsync cuesta | Conviene |
+| Where | Disk | fsync costs | Convenient |
 |---|---|---|---|
-| NAS Synology ARMv7 | mecánico/lento | **71 ms** | `nosync` o `lote` |
-| Portátil | NVMe | microsegundos | `sync` da igual |
-| Dron | efímero | — | `nosync` (la memoria se va con la batería) |
-| Servidor contable | SSD | barato | `sync` (no se puede perder nada) |
+| NAS Synology ARMv7 | mechanical/slow | **71 ms** | `nosync` or `lote` |
+| Laptop | NVMe | microseconds | `sync` is the same |
+| Drone | ephemeral | — | `nosync` (memory goes with the battery) |
+| Accounting server | SSD | cheap | `sync` (nothing can be lost) |
 
-Por eso es una línea del perfil y no una decisión del motor.
+That is why it is a line of the profile and not an engine decision.
 
-## 2 · Los tres modos
+## 2 · The three modes
 
-| Modo | Qué hace | Se pierde ante un corte | Medido en NAS |
+| Mode | What it does | Lost on a cut | Measured on NAS |
 |---|---|---|---:|
-| `sync` | `commit` + `fsync` por escritura | nada | **71 ms/escritura** |
-| `nosync` | sin `fsync` | lo último en vuelo | **0,41 ms/escritura** |
-| `lote` | un `commit` cada N | como mucho el lote en curso | intermedio |
+| `sync` | `commit` + `fsync` per write | nothing | **71 ms/write** |
+| `nosync` | no `fsync` | the last in flight | **0.41 ms/write** |
+| `lote` | one `commit` every N | at most the batch in progress | intermediate |
 
-Medido en la NAS: **173× de diferencia** entre `sync` y `nosync`.
+Measured on the NAS: **173× difference** between `sync` and `nosync`.
 
-## 3 · Qué lleva cada perfil por defecto
+## 3 · What each profile carries by default
 
-| Perfil | Durabilidad | Por qué |
+| Profile | Durability | Why |
 |---|---|---|
-| **barco** | `lote` (64) | Disco lento a bordo. Con `sync` serían 71 ms por muestra de 1 Hz; por lote baja a ~1 ms y se pierde como mucho el último segundo |
-| **enjambre** | `nosync` | Un dron pierde la memoria al aterrizar igual. Pagar 70 ms para un dato que se va con la batería no tiene sentido |
-| **ledger** | `sync` | Un registro contable no puede perder escrituras. Aquí sí se paga el fsync |
-| **config** | `nosync` | Si se pierde una temperatura de agente, se vuelve a escribir |
+| **barco** | `lote` (64) | Slow disk on board. With `sync` it would be 71 ms per 1 Hz sample; per batch it drops to ~1 ms and at most the last second is lost |
+| **enjambre** | `nosync` | A drone loses memory on landing anyway. Paying 70 ms for a datum that goes with the battery makes no sense |
+| **ledger** | `sync` | An accounting record cannot lose writes. Here the fsync is paid |
+| **config** | `nosync` | If an agent's temperature is lost, it is written again |
 
-## 4 · El cálculo que esto resuelve
+## 4 · The calculation this resolves
 
-Replicar las 21.600 muestras de un barco (6 h a 1 Hz):
+Replicating a boat's 21,600 samples (6 h at 1 Hz):
 
-| Modo | Tiempo |
+| Mode | Time |
 |---|---:|
-| `sync` | **26 minutos** ❌ |
-| `lote` 64 | **≈ 5 segundos** ✅ |
-| `nosync` | 4,5 segundos |
+| `sync` | **26 minutes** ❌ |
+| `lote` 64 | **≈ 5 seconds** ✅ |
+| `nosync` | 4.5 seconds |
 
-## 5 · Cómo se implementa
+## 5 · How it is implemented
 
-`src/escritura.rs` — un `Escritor` que agrupa antes de confirmar:
+`src/escritura.rs` — an `Escritor` that groups before confirming:
 
 ```rust
 let mut w = Escritor::nuevo(&mut host, &perfil)?;   // lee el perfil
@@ -57,11 +59,11 @@ for h in &hechos { w.escribir(h)?; }                 // agrupa según el modo
 w.terminar()?;                                       // cierra el lote
 ```
 
-Usa `Host::transaction_start/commit`, **que ya existía en el trait**: no hubo
-que tocar el motor. Y tiene `Drop` como red de seguridad: si alguien olvida
-`terminar()`, el lote se cierra igual.
+It uses `Host::transaction_start/commit`, **which already existed in the trait**: the
+engine did not have to be touched. And it has `Drop` as a safety net: if someone forgets
+`terminar()`, the batch is closed anyway.
 
-## 6 · Verificado
+## 6 · Verified
 
 ```
 escritura::tests::el_perfil_de_barco_agrupa_en_lotes       -> 100 hechos / lote 10 = 10 commits
@@ -72,17 +74,19 @@ escritura::tests::un_perfil_invalido_no_crea_escritor
 escritura::tests::los_cuatro_perfiles_traen_su_durabilidad
 ```
 
-**El caso del resto es el importante**: 105 hechos con lote 10 son 10 lotes
-completos y 5 sueltos. Sin cerrar el último lote, esos 5 se perderían en
-silencio. Hay test.
+**The remainder case is the important one**: 105 facts with batch 10 are 10 complete
+batches and 5 loose. Without closing the last batch, those 5 would be lost in silence.
+There is a test.
 
-**181 tests, todos verdes.**
+**181 tests, all green.**
 
-## 7 · Lo que queda
+## 7 · What remains
 
-- **Medir el `lote` en la NAS con el binario nuevo.** Los 71 ms y 0,41 ms están
-  medidos; el punto medio del lote está calculado, no medido.
-- **`LUMEN_LMDB_NOSYNC` es variable de entorno**, no campo del perfil. Debería
-  unificarse: hoy hay dos mecanismos para lo mismo.
-- **La replicación sigue sin estar en el binario de la NAS** (`mvm-nas` no usa
-  `lumen-nodo`).
+- **Measure `lote` on the NAS with the new binary.** The 71 ms and 0.41 ms are measured;
+  the batch midpoint is calculated, not measured.
+- ~~**`LUMEN_LMDB_NOSYNC` is an environment variable**, not a profile field.~~ **Done**:
+  `durabilidad` and `durabilidad_lote` are already profile fields in the 4 JSON
+  (`barco` lote 64 · `enjambre` nosync · `ledger` sync · `config` nosync).
+  `LUMEN_LMDB_NOSYNC` is still read for compatibility, but the path is the profile
+  (`MAPSIZE-EN-EL-PERFIL.md`). [Updated 2026-12-29]
+- **Replication is still not in the NAS binary** (`mvm-nas` does not use `lumen-nodo`).

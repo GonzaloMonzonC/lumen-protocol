@@ -17,7 +17,8 @@
 | [build-wasm.md](build-wasm.md) | Build de WASM | ES |
 | [COSTE-VERIFICACION-MEDIDO.md](COSTE-VERIFICACION-MEDIDO.md) | Coste real de verificar — el cuello de un ledger | ES |
 | [COSTE-VERIFICACION-NAS-VS-PC.md](COSTE-VERIFICACION-NAS-VS-PC.md) | Coste de verificar — PC frente a NAS (ARMv7) | ES |
-| [DDP-DURABILIDAD-CONFIGURABLE.md](DDP-DURABILIDAD-CONFIGURABLE.md) | Durabilidad configurable — sync / nosync / lote | ES |
+| [DDP-DURABILIDAD-CONFIGURABLE.md](DDP-DURABILIDAD-CONFIGURABLE.md) | Configurable durability — sync / nosync / batch | EN |
+| [DDP-DURABILIDAD-CONFIGURABLE_ES.md](DDP-DURABILIDAD-CONFIGURABLE_ES.md) | Durabilidad configurable — sync / nosync / lote | ES |
 | [DDP-DURABILIDAD-MEDIDA-NAS.md](DDP-DURABILIDAD-MEDIDA-NAS.md) | Durabilidad unificada — medida real en la NAS | ES |
 | [DDP-SYNC-VS-NOSYNC-NAS-PC.md](DDP-SYNC-VS-NOSYNC-NAS-PC.md) | Sync vs nosync — NAS frente a PC, medido | ES |
 | [GUIA_VM_API_ES.md](GUIA_VM_API_ES.md) | 🚀 GUÍA: MVM Web Engine + DDP Server (`vm_api.py`) | ES |
