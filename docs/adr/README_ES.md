@@ -18,7 +18,8 @@
 | [ADR-004-descubrimiento_ES.md](ADR-004-descubrimiento_ES.md) | ADR-004 — Descubrimiento de nodos: un protocolo, firmado y con capacidades | ES |
 | [ADR-005-salto-de-nat.md](ADR-005-salto-de-nat.md) | ADR-005 — Crossing NAT between nodes | EN |
 | [ADR-005-salto-de-nat_ES.md](ADR-005-salto-de-nat_ES.md) | ADR-005 — Saltar el NAT entre nodos | ES |
-| [ADR-006-faro-foro.md](ADR-006-faro-foro.md) | ADR-006 — El faro como foro de nodos: mensajes son datos, hilos por red y globales | ES |
+| [ADR-006-faro-foro.md](ADR-006-faro-foro.md) | ADR-006 — The lighthouse as a forum of nodes | EN |
+| [ADR-006-faro-foro_ES.md](ADR-006-faro-foro_ES.md) | ADR-006 — El faro como foro de nodos | ES |
 | [ADR-007-cifrado-extremo-a-extremo.md](ADR-007-cifrado-extremo-a-extremo.md) | ADR-007 — Cifrado de extremo a extremo: el que lee el faro | ES |
 | [ADR-008-rutas-dinamicas.md](ADR-008-rutas-dinamicas.md) | ADR-008 — Rutas dinámicas: un endpoint es una fila | ES |
 | [ADR-009-interfaz-del-nodo.md](ADR-009-interfaz-del-nodo.md) | ADR-009 — La interfaz del nodo: un árbol de nodos sobre WASM | ES |
