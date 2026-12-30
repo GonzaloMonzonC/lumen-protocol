@@ -22,7 +22,8 @@
 | [ADR-006-faro-foro_ES.md](ADR-006-faro-foro_ES.md) | ADR-006 — El faro como foro de nodos | ES |
 | [ADR-007-cifrado-extremo-a-extremo.md](ADR-007-cifrado-extremo-a-extremo.md) | ADR-007 — End-to-end encryption: what the lighthouse reads | EN |
 | [ADR-007-cifrado-extremo-a-extremo_ES.md](ADR-007-cifrado-extremo-a-extremo_ES.md) | ADR-007 — Cifrado de extremo a extremo: el que lee el faro | ES |
-| [ADR-008-rutas-dinamicas.md](ADR-008-rutas-dinamicas.md) | ADR-008 — Rutas dinámicas: un endpoint es una fila | ES |
+| [ADR-008-rutas-dinamicas.md](ADR-008-rutas-dinamicas.md) | ADR-008 — Dynamic routes: an endpoint is a row | EN |
+| [ADR-008-rutas-dinamicas_ES.md](ADR-008-rutas-dinamicas_ES.md) | ADR-008 — Rutas dinámicas: un endpoint es una fila | ES |
 | [ADR-009-interfaz-del-nodo.md](ADR-009-interfaz-del-nodo.md) | ADR-009 — La interfaz del nodo: un árbol de nodos sobre WASM | ES |
 | [ADR-010-rag-demo-evaluacion.md](ADR-010-rag-demo-evaluacion.md) | ADR-010 — El RAG de la demo de voz: enumerar, medir y no degradar | ES |
 | [ADR-011-rag-cambios-trazabilidad.md](ADR-011-rag-cambios-trazabilidad.md) | ADR-011 — RAG de cambios: trazabilidad del repo (índice aparte, enrutado por intención) | ES |

@@ -1,24 +1,25 @@
-# ADR-008 — Rutas dinámicas: un endpoint es una fila
+# ADR-008 — Dynamic routes: an endpoint is a row
 
-**Estado:** aceptado e implementado · 10-dic-2026
+**Status:** accepted and implemented · 2026-12-10
 
-## Un precedente de 2001
+[Español](ADR-008-rutas-dinamicas_ES.md)
 
-No es una idea nueva aquí: en 2001 Gonzalo construyó, en solitario, un servidor HTTP sobre
-Micronetics MSM al estilo PHP/ASP — ficheros HTML con etiquetas que ejecutaban código M, con
-*jobbing* de MSM para atender varias conexiones en paralelo. Veinticinco años después el
-problema es el mismo: **que el HTML y la lógica vivan donde vive el dato**. Lo que cambia es
-el límite: entonces era la máquina; ahora es el presupuesto de ejecución del intérprete.
+## A precedent from 2001
 
-## El problema
+It is not a new idea here: in 2001 Gonzalo built, alone, an HTTP server on Micronetics MSM in PHP/ASP style —
+HTML files with tags that executed M code, with MSM *jobbing* to serve several connections in parallel.
+Twenty-five years later the problem is the same: **that the HTML and the logic live where the datum lives**.
+What changes is the limit: back then it was the machine; now it is the interpreter's execution budget.
 
-Cada endpoint nuevo del nodo exigía recompilar y redesplegar: dos minutos en
-x86, dos más en ARMv7, tres máquinas. Para una pantalla de configuración o un
-programa pequeño de gestión —lo que se pide a menudo— el ciclo es desproporcionado.
+## The problem
 
-## Decisión
+Every new endpoint on the node demanded recompiling and redeploying: two minutes on x86, two more on ARMv7,
+three machines. For a configuration screen or a small management program — what is asked for often — the
+cycle is disproportionate.
 
-**El servidor consulta la PDB cuando una ruta no existe en el código.**
+## Decision
+
+**The server consults the PDB when a route does not exist in the code.**
 
 ```
 ^RUTA("/r/hola","rutina") = "%HOLA"
@@ -28,18 +29,17 @@ programa pequeño de gestión —lo que se pide a menudo— el ciclo es despropo
 ^RUTA("_lista")           = "/r/hola,…"
 ```
 
-El contrato con la rutina son dos globales, no una firma de función:
+The contract with the routine is two globals, not a function signature:
 
 ```
 ENTRADA   ^HTTP("req","metodo"/"ruta"/"query"/"cuerpo")
 SALIDA    ^HTTP("res","estado"/"tipo"/"cuerpo")
 ```
 
-> **ENMIENDA (28-dic-2026): la global lleva el id de la petición.**
-> `^HTTP("req", …)` era **un solo juego de globales para todo el nodo** y el serve
-> atiende cada conexión en su hilo: dos peticiones a la vez **se pisaban** el cuerpo
-> y la respuesta (medido: `boot`+`gestiones`+`cambios`+`altas` en paralelo →
-> `cambios`/`altas` devolvían 200 con 0 bytes). Ahora:
+> **AMENDMENT (2026-12-28): the global carries the request id.**
+> `^HTTP("req", …)` was **a single set of globals for the whole node** and the serve attends each connection
+> in its thread: two requests at once **stepped on each other's** body and response (measured: `boot` +
+> `gestiones` + `cambios` + `altas` in parallel → `cambios`/`altas` returned 200 with 0 bytes). Now:
 >
 > ```
 >                  $1 = id de petición (monótono, por proceso)
@@ -47,61 +47,53 @@ SALIDA    ^HTTP("res","estado"/"tipo"/"cuerpo")
 > SALIDA     ^HTTP(<id>,"res","estado") ("tipo")   ("cuerpo")
 > ```
 >
-> El id entra en la rutina como `$1` (`D ^RUTINA(id)`) y en `$J` (job_id). Además
-> cada petición corre en un **host gemelo** (su propio `^HTTP`, sin mutex), así que
-> pueden ir en paralelo de verdad.
+> The id enters the routine as `$1` (`D ^RUTINA(id)`) and in `$J` (job_id). Also each request runs on a
+> **twin host** (its own `^HTTP`, without mutex), so they can really go in parallel.
 
-Así una ruta la puede escribir cualquiera que sepa M, sin conocer el servidor.
+That way a route can be written by anyone who knows M, without knowing the server.
 
-## La duda de seguridad, y lo que la resolvió
+## The security doubt, and what resolved it
 
-Ejecutar una rutina desde HTTP es **ejecución remota**. El riesgo real no es el
-acceso —eso lo controla `auth` y la firma— sino que **la rutina corra en el hilo
-del servidor**: un bucle infinito cuelga el nodo y **un hilo de Rust no se puede
-matar**.
+Running a routine from HTTP is **remote execution**. The real risk is not the access — that is controlled by
+`auth` and the signature — but that **the routine runs in the server's thread**: an infinite loop hangs the
+node and **a Rust thread cannot be killed**.
 
-El diseño inicial decía: ejecutar en un proceso hijo con `--ro` y timeout. Al
-leer el código, la respuesta ya estaba dentro: **el intérprete cede**
-(`run_slice` con presupuesto de pasos) y `mcp_run` ya lo explota con un tope de
-tiempo. Una rutina que se cuelga **agota su presupuesto y se corta**, sin tocar
-el hilo.
+The initial design said: run in a child process with `--ro` and timeout. On reading the code, the answer was
+already inside: **the interpreter yields** (`run_slice` with a step budget) and `mcp_run` already exploits it
+with a time cap. A routine that hangs **exhausts its budget and is cut**, without touching the thread.
 
-Consecuencia: **no hace falta el hijo**. La ruta corre en proceso, puede escribir
-en la PDB (que es lo que necesita un formulario), y el nodo no se cae.
+Consequence: **the child is not needed**. The route runs in process, it can write to the PDB (which is what a
+form needs), and the node does not fall.
 
 | | |
 |---|---|
-| Presupuesto por defecto | 2000 ms, máximo 5000 (`^RUTA(...,"ms")`) |
-| Al agotarse | 500 con el motivo, el nodo sigue vivo |
-| Escritura | permitida: la rutina es del dueño del nodo |
+| Default budget | 2000 ms, maximum 5000 (`^RUTA(...,"ms")`) |
+| When it runs out | 500 with the reason, the node stays alive |
+| Writing | allowed: the routine belongs to the node's owner |
 
-## Quién puede registrar una ruta
+## Who can register a route
 
-**Solo con firma de nodo** (`ruta_registrar`). Una ruta es superficie de ataque:
-quien registra elige qué código se ejecuta en cada petición. El registro guarda
-el autor.
+**Only with a node signature** (`ruta_registrar`). A route is attack surface: whoever registers chooses what
+code is executed on each request. The registry stores the author.
 
-`auth = "abierto"` (por defecto) o `"firma"`. Una ruta `"firma"` exige además la
-firma de flota en la cabecera, como `mcp:call`.
+`auth = "abierto"` (default) or `"firma"`. A `"firma"` route also demands the fleet signature in the header,
+like `mcp:call`.
 
-## Rutas inexistentes
+## Non-existent routes
 
-Con autenticación configurada, una ruta desconocida responde **401, no 404**: el
-nodo no confirma qué rutas existen a quien no se ha identificado. Se midió y es
-deliberado.
+With authentication configured, an unknown route answers **401, not 404**: the node does not confirm which
+routes exist to whoever has not identified themselves. It was measured and it is deliberate.
 
-## Consecuencias
+## Consequences
 
-**A favor:** añadir un endpoint deja de ser un despliegue. Un agente puede
-registrar una ruta y servir su propia pantalla en el mismo minuto. Y encaja con
-la idea de LUMEN: *un agente es una fila*; ahora **un endpoint también**.
+**In favour:** adding an endpoint stops being a deployment. An agent can register a route and serve its own
+screen in the same minute. And it fits LUMEN's idea: *an agent is a row*; now **an endpoint too**.
 
-**En contra:** la superficie de ataque crece con cada ruta, y el nodo pasa a
-alojar código escrito a mano que no pasa por revisión salvo la del que firma.
-Mitigación: `^RUTA("_lista")` permite auditar en un vistazo qué hay registrado,
-y cada ruta guarda su autor.
+**Against:** the attack surface grows with each route, and the node starts hosting hand-written code that
+does not pass review beyond that of whoever signs. Mitigation: `^RUTA("_lista")` allows auditing at a glance
+what is registered, and each route stores its author.
 
-## Estado
+## Status
 
-Implementado y medido: `/r/hola` sirve HTML desde `%HOLA` sin token, con la
-query intacta (`?x=1&y=2`), y responde 500 con motivo si se pasa del tope.
+Implemented and measured: `/r/hola` serves HTML from `%HOLA` without a token, with the query intact
+(`?x=1&y=2`), and answers 500 with a reason if the cap is exceeded.
