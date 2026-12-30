@@ -36,3 +36,6 @@
 | [token-efficient-tools-2026-06-20.md](token-efficient-tools-2026-06-20.md) | Token-Efficient Tools — LUMEN Cognitive OS | EN |
 | [VALIDACION-puente-saas-nodos.md](VALIDACION-puente-saas-nodos.md) | Validation with Zalo and Poli — LUMEN as a bridge SaaS ↔ nodes | EN |
 | [VALIDACION-puente-saas-nodos_ES.md](VALIDACION-puente-saas-nodos_ES.md) | Validación con Zalo y Poli — LUMEN como puente SaaS ↔ nodos | ES |
+
+| [IDEA-EXTENSIONES-C_ES.md](IDEA-EXTENSIONES-C_ES.md) | Native C/C++ extensions in the MVM — design (2026-12-28) | ES |
+| [IDEAS-librerias-protocolo-y-wasm_ES.md](IDEAS-librerias-protocolo-y-wasm_ES.md) | IDEAS — protocol libraries and LUMEN in the browser | ES |
