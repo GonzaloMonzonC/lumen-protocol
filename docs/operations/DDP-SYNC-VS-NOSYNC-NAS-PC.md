@@ -1,88 +1,90 @@
-# Sync vs nosync — NAS frente a PC, medido
+# Sync vs nosync — NAS versus PC, measured
 
-> 2026-11-24. Comparación del mismo binario y las mismas pruebas en los dos
-> entornos. **Corrige una medición anterior que estaba mal hecha.**
+> 2026-11-24. Comparison of the same binary and the same tests in both environments.
+> **Corrects an earlier measurement that was badly done.**
+
+[Español](DDP-SYNC-VS-NOSYNC-NAS-PC_ES.md)
 
 ---
 
-## 1 · El hardware
+## 1 · The hardware
 
 | | **NAS (neferu)** | **PC (L13)** |
 |---|---|---|
-| CPU | Marvell Armada-370 (ARMv7, ~795 BogoMIPS) | Intel i7-10510U (4 núcleos) |
-| Disco | **HDD rotacional** (2 discos, `rotational=1`) | **SSD NVMe** Samsung |
-| RAM | 242 MB | 15,7 GB |
+| CPU | Marvell Armada-370 (ARMv7, ~795 BogoMIPS) | Intel i7-10510U (4 cores) |
+| Disk | **rotational HDD** (2 disks, `rotational=1`) | Samsung **SSD NVMe** |
+| RAM | 242 MB | 15.7 GB |
 
-## 2 · Los resultados, con 3 pasadas y mediana
+## 2 · The results, with 3 passes and median
 
-| Escrituras | NAS `sync` | NAS `nosync` | PC `sync` | PC `nosync` |
+| Writes | NAS `sync` | NAS `nosync` | PC `sync` | PC `nosync` |
 |---|---:|---:|---:|---:|
-| 100 | 5.371 ms | **36 ms** | 89 ms | 89 ms |
-| 1.000 | 59.159 ms | **203 ms** | 105 ms | 105 ms |
+| 100 | 5,371 ms | **36 ms** | 89 ms | 89 ms |
+| 1,000 | 59,159 ms | **203 ms** | 105 ms | 105 ms |
 
-**El dato que importa:**
+**The datum that matters:**
 
 | | Ratio sync/nosync |
 |---|---:|
 | **NAS (HDD)** | **291×** |
-| **PC (NVMe)** | **1,0×** (ninguna diferencia) |
+| **PC (NVMe)** | **1.0×** (no difference) |
 
-## 3 · La conclusión, y es clara
+## 3 · The conclusion, and it is clear
 
-**El coste del `fsync` depende del disco, no del procesador.**
+**The cost of `fsync` depends on the disk, not on the processor.**
 
-- En el PC con NVMe, `sync` **no cuesta nada**: 105 ms frente a 105 ms. El
-  fsync es tan barato que no se nota.
-- En la NAS con HDD, `sync` cuesta **291× más**.
+- On the PC with NVMe, `sync` **costs nothing**: 105 ms versus 105 ms. The fsync is so
+  cheap it is not noticed.
+- On the NAS with HDD, `sync` costs **291× more**.
 
-Eso valida la decisión de diseño: **la durabilidad se configura por el disco**.
-Un portátil puede ir en `sync` sin pagar nada; una NAS no puede permitírselo.
+That validates the design decision: **durability is configured by the disk**.
+A laptop can go in `sync` without paying anything; a NAS cannot afford it.
 
-## 4 · La corrección metodológica (importante)
+## 4 · The methodological correction (important)
 
-**La primera medición del PC dio 76.771 ms para `sync` con 21.600 escrituras.**
-Era una lectura falsa: la primera pasada en frío. Repitiendo tres veces y
-tomando la mediana:
+**The first measurement of the PC gave 76,771 ms for `sync` with 21,600 writes.**
+It was a false reading: the first cold pass. Repeating three times and taking the
+median:
 
-| 21.600 escrituras | Primera pasada | Mediana de 3 |
+| 21,600 writes | First pass | Median of 3 |
 |---|---:|---:|
-| PC `sync` | 76.771 ms | **110 ms** |
+| PC `sync` | 76,771 ms | **110 ms** |
 | PC `nosync` | 111 ms | **102 ms** |
 
-La primera pasada paga la creación del entorno LMDB, la extensión del fichero y
-el primer `fsync` del volumen. **Medir una sola vez da cifras que no valen** —
-y en este caso habrían hecho concluir que el PC también sufría, cuando no es así.
+The first pass pays for the creation of the LMDB environment, the file extension and
+the first `fsync` of the volume. **Measuring only once gives figures that are not worth
+anything** — and in this case they would have led to concluding that the PC suffered
+too, when it does not.
 
-**Método aplicado a partir de ahora: 3 pasadas, mediana, y cada pasada con su
-propio fichero.**
+**Method applied from now on: 3 passes, median, and each pass with its own file.**
 
-## 5 · Qué significa para los perfiles
+## 5 · What it means for the profiles
 
-| Perfil | Durabilidad | Por qué sigue siendo correcto |
+| Profile | Durability | Why it is still correct |
 |---|---|---|
-| **barco** | `lote` 64 | El barco puede llevar HDD/SD. En la NAS, `sync` son 59 s por 1.000 muestras; 21.600 serían ~21 minutos |
-| **enjambre** | `nosync` | La memoria se va con la batería; no hay nada que proteger |
-| **ledger** | `sync` | Si el ledger corre en SSD (lo normal), `sync` **no cuesta nada**: 105 ms por 1.000 |
-| **config** | `nosync` | Estado efímero |
+| **barco** | `lote` 64 | The boat may carry HDD/SD. On the NAS, `sync` is 59 s per 1,000 samples; 21,600 would be ~21 minutes |
+| **enjambre** | `nosync` | Memory goes with the battery; there is nothing to protect |
+| **ledger** | `sync` | If the ledger runs on SSD (the normal thing), `sync` **costs nothing**: 105 ms per 1,000 |
+| **config** | `nosync` | Ephemeral state |
 
-Y una consecuencia para el `ledger` que antes no estaba clara: **en SSD, `sync`
-es gratis**. Solo es caro en disco lento. Así que el ledger no necesita renunciar
-a la durabilidad.
+And a consequence for the `ledger` that was not clear before: **on SSD, `sync` is
+free**. It is only expensive on a slow disk. So the ledger does not need to give up
+durability.
 
-## 6 · Cifras para el caso del paper
+## 6 · Figures for the paper's case
 
-Un barco con 6 h de corte = 21.600 muestras. En la NAS (HDD):
+A boat with 6 h of outage = 21,600 samples. On the NAS (HDD):
 
-| Modo | Tiempo |
+| Mode | Time |
 |---|---:|
-| `sync` | **~21 minutos** (extrapolado de 59 s / 1.000) |
-| `nosync` | **~4 s** (medido: 4.120 ms) |
+| `sync` | **~21 minutes** (extrapolated from 59 s / 1,000) |
+| `nosync` | **~4 s** (measured: 4,120 ms) |
 
-En un portátil con SSD, `sync` sería **~110 ms**: los dos modos son iguales.
+On a laptop with SSD, `sync` would be **~110 ms**: both modes are the same.
 
-## 7 · Lo que sigue sin medir
+## 7 · What is still not measured
 
-- **El `lote` como tal.** Lo medido son los extremos. El lote estará entre los
-  dos, más cerca de `nosync` (el fsync cae 1 de cada 64).
-- **La replicación por QUIC en la NAS.** `mvm-nas` no usa `lumen-nodo`; lo
-  medido allí es el motor y LMDB.
+- **The `lote` as such.** What is measured are the extremes. The batch will be between
+  the two, closer to `nosync` (the fsync falls 1 out of every 64).
+- **Replication over QUIC on the NAS.** `mvm-nas` does not use `lumen-nodo`; what is
+  measured there is the engine and LMDB.
