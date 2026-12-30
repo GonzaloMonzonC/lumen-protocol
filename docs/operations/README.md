@@ -40,7 +40,8 @@
 | [NAS-LOTE-Y-QUIC-MEDIDO_ES.md](NAS-LOTE-Y-QUIC-MEDIDO_ES.md) | Lote y QUIC medidos en la NAS | ES |
 | [nodos-experto-diseno.md](nodos-experto-diseno.md) | Knowledge nodes: one expert per domain | EN |
 | [nodos-experto-diseno_ES.md](nodos-experto-diseno_ES.md) | Nodos de conocimiento: un experto por dominio | ES |
-| [PROCEDIMIENTO-nodo-asus.md](PROCEDIMIENTO-nodo-asus.md) | PROCEDIMIENTO — conectar el Asus como nodo a cadences.app | ES |
+| [PROCEDIMIENTO-nodo-asus.md](PROCEDIMIENTO-nodo-asus.md) | PROCEDURE — connect the Asus as a node to cadences.app | EN |
+| [PROCEDIMIENTO-nodo-asus_ES.md](PROCEDIMIENTO-nodo-asus_ES.md) | PROCEDIMIENTO — conectar el Asus como nodo a cadences.app | ES |
 | [PUMP-ESTADO.md](PUMP-ESTADO.md) | pump_estado() — closes the ambiguity in the full cycle too | EN |
 | [PUMP-ESTADO_ES.md](PUMP-ESTADO_ES.md) | pump_estado() — cierra la ambigüedad también en el ciclo completo | ES |
 | [QUIC-SERVIDOR-PARALELO.md](QUIC-SERVIDOR-PARALELO.md) | Parallel QUIC server — from 10 to 40 boats | EN |

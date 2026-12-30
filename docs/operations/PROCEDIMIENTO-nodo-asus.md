@@ -1,32 +1,34 @@
-# PROCEDIMIENTO — conectar el Asus como nodo a cadences.app
+# PROCEDURE — connect the Asus as a node to cadences.app
 
-**Fecha:** 2026-10-19 · **Estado:** PC verificado (200 OK); **Asus operativo** desde dic-2026 (`operations/asus-llm-puerta-nodos.md`, 13-dic-2026). _(Actualizado 17-dic-2026: decía «Asus pendiente».)_
+**Date:** 2026-10-19 · **Status:** PC verified (200 OK); **Asus operational** since Dec 2026 (`operations/asus-llm-puerta-nodos.md`, 2026-12-13). _(Updated 2026-12-17: it said «Asus pending».)_
+
+[Español](PROCEDIMIENTO-nodo-asus_ES.md)
 
 ---
 
-## Lo que ya está hecho (en el PC)
+## What is already done (on the PC)
 
-| Pieza | Estado |
+| Piece | Status |
 |---|---|
-| Endpoint `/api/nodes/sync` | ✅ desplegado en `cadences.app` |
-| Secreto `NODES_HMAC_KEY` | ✅ instalado en Cloudflare (clave cuántica Tuna-17, job 1233912) |
-| Cliente `tools/node_link.py` | ✅ en `lumen-protocol` |
-| Auth verificada | ✅ clave buena → 200 · clave mala → **401** |
+| `/api/nodes/sync` endpoint | ✅ deployed on `cadences.app` |
+| `NODES_HMAC_KEY` secret | ✅ installed in Cloudflare (Tuna-17 quantum key, job 1233912) |
+| `tools/node_link.py` client | ✅ in `lumen-protocol` |
+| Auth verified | ✅ good key → 200 · bad key → **401** |
 
-**La clave es cuántica de verdad**: 64 hex (256 bits) generados en `Tuna-17`, job `1233912`, del 2026-08-03. Id 1 de las 25 disponibles, ninguna usada antes.
+**The key is truly quantum**: 64 hex (256 bits) generated in `Tuna-17`, job `1233912`, of 2026-08-03. Id 1 of the 25 available, none used before.
 
 ---
 
-## Paso 1 — En el Asus: traer el código
+## Step 1 — On the Asus: fetch the code
 
 ```bash
 cd ~/lumen-protocol          # o donde lo tengas
 git pull origin main
 ```
 
-**Qué esperar:** deberías ver los commits nuevos, incluido `47bf9682` (sesión de equipo) y los ficheros `tools/node_link.py`.
+**What to expect:** you should see the new commits, including `47bf9682` (team session) and the `tools/node_link.py` files.
 
-Verifica:
+Verify:
 
 ```bash
 ls -la tools/node_link.py
@@ -35,120 +37,120 @@ git log --oneline -3
 
 ---
 
-## Paso 2 — Pasar la clave (por fichero, sí)
+## Step 2 — Pass the key (via file, yes)
 
-**No** la copies al repo. Va a tu home, con permisos restringidos.
+**Do not** copy it into the repo. It goes to your home, with restricted permissions.
 
-### Opción A — desde el PC (recomendado si tienes SSH al Asus)
+### Option A — from the PC (recommended if you have SSH to the Asus)
 
-En el **PC**:
+On the **PC**:
 
 ```bash
 scp ~/.cadences-node.key gonzalo@<IP-DEL-ASUS>:~/.cadences-node.key
 ```
 
-Luego, en el **Asus**:
+Then, on the **Asus**:
 
 ```bash
 chmod 600 ~/.cadences-node.key
 ```
 
-### Opción B — a mano
+### Option B — by hand
 
-En el **PC**, muestra la clave una vez:
+On the **PC**, show the key once:
 
 ```bash
 cat ~/.cadences-node.key
 ```
 
-En el **Asus**:
+On the **Asus**:
 
 ```bash
 nano ~/.cadences-node.key     # pega la clave, una sola línea, sin espacios
 chmod 600 ~/.cadences-node.key
 ```
 
-### Opción C — sin fichero (variable de entorno, solo para una sesión)
+### Option C — without a file (environment variable, one session only)
 
 ```bash
 export CADENCES_NODE_KEY="<la-clave>"
 ```
 
-**Recomiendo A o B.** La C se pierde al cerrar la terminal.
+**I recommend A or B.** C is lost when the terminal closes.
 
-### Comprobación de que el fichero está bien
+### Checking that the file is right
 
 ```bash
 wc -c ~/.cadences-node.key     # debe dar 65 (64 hex + salto de línea)
 ```
 
-Si da 65, está bien. Si da más, tiene espacios o varias líneas.
+If it gives 65, it is right. If it gives more, it has spaces or several lines.
 
 ---
 
-## Paso 3 — Probar desde el Asus
+## Step 3 — Test from the Asus
 
 ```bash
 cd ~/lumen-protocol
 python tools/node_link.py ping
 ```
 
-**Qué esperar:**
+**What to expect:**
 
 ```
 OK   status=200 :: True
 ```
 
-Si sale eso, **el Asus ya se autentica contra cadences.app**.
+If that comes out, **the Asus already authenticates against cadences.app**.
 
-### Si sale error
+### If an error comes out
 
-| Error | Causa | Arreglo |
+| Error | Cause | Fix |
 |---|---|---|
-| `No hay clave.` | no encuentra el fichero | comprobar `~/.cadences-node.key` existe |
-| `FALLO status=401 :: Firma inválida.` | clave distinta a la del servidor | recopiar la clave del PC |
-| `FALLO status=401 :: Timestamp fuera de ventana.` | reloj del Asus desfasado > 5 min | `sudo ntpdate -s pool.ntp.org` |
-| `FALLO status=503` | falta `NODES_HMAC_KEY` en Cloudflare | volver a instalarla |
-| `FALLO status=405` | endpoint no desplegado | `npm run deploy` en ProjectOS |
-| `URLError` / timeout | sin red o DNS | comprobar `ping cadences.app` |
+| `No hay clave.` | cannot find the file | check `~/.cadences-node.key` exists |
+| `FALLO status=401 :: Firma inválida.` | key different from the server's | re-copy the key from the PC |
+| `FALLO status=401 :: Timestamp fuera de ventana.` | Asus clock off by > 5 min | `sudo ntpdate -s pool.ntp.org` |
+| `FALLO status=503` | `NODES_HMAC_KEY` missing in Cloudflare | install it again |
+| `FALLO status=405` | endpoint not deployed | `npm run deploy` in ProjectOS |
+| `URLError` / timeout | no network or DNS | check `ping cadences.app` |
 
 ---
 
-## Paso 4 — Registrar el nodo
+## Step 4 — Register the node
 
 ```bash
 python tools/node_link.py register --node hermes-asus
 ```
 
-**Qué esperar:**
+**What to expect:**
 
 ```
 OK   status=200 :: identidad verificada; persistencia de nodos pendiente
      nodo registrado: hermes-asus
 ```
 
-**Nota honesta:** hoy `register` solo **confirma la identidad**. La tabla `nodes` en D1 (para que el nodo "exista" en cadences.app con su manifiesto y last-seen) es el **siguiente paso**. Ahora mismo el valor de esto es: **la autenticación funciona entre máquinas.**
+**Honest note:** today `register` only **confirms the identity**. The `nodes` table in D1 (so the node "exists" in cadences.app with its manifest and last-seen) is the **next step**. Right now the value of this is: **authentication works between machines.**
 
 ---
 
-## Paso 5 — Probar el turno compartido (esto ya lleva PDB, no HMAC)
+## Step 5 — Test the shared turn (this one now uses PDB, not HMAC)
 
-**Ojo, esto es importante y hay que ser claro:**
+**Careful, this is important and has to be clear:**
 
-`team_*` y `contract_*` funcionan sobre **la PDB local del nodo**. Para que el Asus vea los turnos del PC, hay **dos caminos**:
+`team_*` and `contract_*` work on **the node's local PDB**. For the Asus to see the PC's turns, there are **two paths**:
 
-| Camino | Qué requiere | Estado |
+| Path | What it requires | Status |
 |---|---|---|
-| **A — PDB compartida** | que ambos apunten al mismo `.db` (NAS, carpeta compartida) | no montado |
-| **B — sincronizar por HTTPS** | `pull`/`push` de turnos vía `/api/nodes/sync` | **endpoint solo tiene `ping`/`register`** |
+| **A — shared PDB** | both pointing at the same `.db` (NAS, shared folder) | not mounted |
+| **B — synchronise over HTTPS** | `pull`/`push` of turns via `/api/nodes/sync` | **the endpoint only has `ping`/`register`** |
 
-**Es decir: el HMAC ya funciona, pero el intercambio de turnos entre máquinas todavía no.** Eso es lo siguiente que hay que construir (`pull`/`push` con fusión por id, nunca overwrite).
+**That is: the HMAC already works, but the exchange of turns between machines does not yet.** That is the next thing to build (`pull`/`push` with merge by id, never overwrite).
 
-**Lo que sí puedes hacer hoy en el Asus:** usar `team_*` localmente (abrir turnos, reclamar, handoff) — el mecanismo funciona, solo que sobre su propia PDB.
+**What you can do today on the Asus:** use `team_*` locally (open turns, claim, handoff) — the mechanism works, just on its own PDB.
 
 ---
 
-## Resumen de lo que hay que hacer en el Asus
+## Summary of what has to be done on the Asus
 
 ```bash
 # 1. traer código
@@ -164,24 +166,24 @@ python tools/node_link.py ping
 python tools/node_link.py register --node hermes-asus
 ```
 
-**4 comandos.** Si el paso 3 da `OK status=200`, el enlace está hecho.
+**4 commands.** If step 3 gives `OK status=200`, the link is made.
 
 ---
 
-## Sobre la seguridad (lo que planteaste)
+## About security (what you raised)
 
-Tu razonamiento era correcto: **es como una API key**. Pero con matices que apliqué:
+Your reasoning was right: **it is like an API key**. But with nuances I applied:
 
-| Tu idea | Lo que hice |
+| Your idea | What I did |
 |---|---|
-| "Usar la HMAC actual" | **No**: creé una nueva. La actual está commiteada en `ProjectOS` (`FALLBACK_HMAC_KEY` en `systemone.js`) — aunque el repo sea privado, una clave en el historial git es difícil de revocar |
-| "Guardarla en cadences.app" | ✅ En Cloudflare como **secret** (nunca en el repo, nunca en el bundle) |
-| "Como una API key" | ✅ Exacto: HMAC con timestamp + ventana de 5 min + comparación en tiempo constante |
-| "No es crítico" | ✅ De acuerdo: el riesgo real era **gastar tus créditos de Workers AI**, no acceder a datos |
+| "Use the current HMAC" | **No**: I created a new one. The current one is committed in `ProjectOS` (`FALLBACK_HMAC_KEY` in `systemone.js`) — even if the repo is private, a key in the git history is hard to revoke |
+| "Store it in cadences.app" | ✅ In Cloudflare as a **secret** (never in the repo, never in the bundle) |
+| "Like an API key" | ✅ Exactly: HMAC with timestamp + 5 min window + constant-time comparison |
+| "It is not critical" | ✅ Agreed: the real risk was **spending your Workers AI credits**, not accessing data |
 
-### Dos cosas pendientes de seguridad
+### Two pending security items
 
-1. **Rotar `FALLBACK_HMAC_KEY`** en `systemone.js`. Aunque el repo sea privado, esa clave está en el historial.
-2. **`NODES_HMAC_KEY` es de 256 bits cuánticos** — no hay prisa por rotarla (no es fuerza bruta viable).
+1. **Rotate `FALLBACK_HMAC_KEY`** in `systemone.js`. Even if the repo is private, that key is in the history.
+2. **`NODES_HMAC_KEY` is 256 quantum bits** — there is no hurry to rotate it (brute force is not viable).
 
-**Lo que esta clave NO hace:** no da acceso a tu cuenta, ni a D1, ni a la consola de Cloudflare. Solo permite llamar a `/api/nodes/sync`. Por eso tu valoración de riesgo era razonable.
+**What this key does NOT do:** it does not give access to your account, nor to D1, nor to the Cloudflare console. It only allows calling `/api/nodes/sync`. That is why your risk assessment was reasonable.
