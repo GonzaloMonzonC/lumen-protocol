@@ -330,8 +330,14 @@ class ShmRingBuffer:
         self.read_cursor = nr
         return n
 
-    def read_frame(self) -> Optional[bytes]:
-        """Read a complete length-prefixed frame. Returns None on timeout."""
+    def read_frame(self, max_spin: Optional[int] = None) -> Optional[bytes]:
+        """Read a complete length-prefixed frame. Returns None on timeout.
+
+        30-dic-2026: `max_spin` opcional. El defecto sigue siendo MAX_SPIN (50M)
+        para no cambiar a los que ya esperan ese comportamiento; un servidor que
+        atiende en bucle debe pasar un valor bajo y dormir (ver inmo_puente).
+        """
+        spin_max = MAX_SPIN if max_spin is None else int(max_spin)
         # Read 4-byte length header with retry
         lb = bytearray(4)
         hdr_read = 0
@@ -345,7 +351,7 @@ class ShmRingBuffer:
                 hdr_spins = 0
             else:
                 hdr_spins += 1
-                if hdr_spins >= MAX_SPIN:
+                if hdr_spins >= spin_max:
                     return None  # timeout
                 if hdr_spins % YIELD_INTERVAL == 0:
                     time.sleep(0)
@@ -365,7 +371,7 @@ class ShmRingBuffer:
             n = self.read(buf)
             if n == 0:
                 spins += 1
-                if spins >= MAX_SPIN:
+                if spins >= spin_max:
                     return None  # timeout
                 if spins % YIELD_INTERVAL == 0:
                     time.sleep(0)

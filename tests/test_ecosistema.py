@@ -45,8 +45,11 @@ def _exec(code, gas=30000, timeout=40):
     return (d.get('output') or '').strip()
 
 def check(name, fn):
+    # F3: las lambdas devuelven bool; antes el resultado se descartaba y la
+    # suite solo fallaba con excepcion -> VERDE falso aunque una rutina no existiera.
     try:
-        fn()
+        if fn() is False:
+            raise AssertionError('condición falsa')
         print(f'[PASS] {name}')
         return True
     except Exception as e:
@@ -58,9 +61,11 @@ ok = True
 ok &= check('vm-api :8081 health', lambda: _http('http://127.0.0.1:8081/health'))
 ok &= check('poli :8082 health', lambda: _http('http://127.0.0.1:8082/health'))
 ok &= check('exec trivial', lambda: _exec('W "ping"') == 'ping')
-ok &= check('rutina FIXER sembrada', lambda: _exec('W $D(^ROUTINE("FIXER"))') == '1')
-ok &= check('rutina LLMFREE sembrada', lambda: _exec('W $D(^ROUTINE("LLMFREE"))') == '1')
-ok &= check('rutina LLMROUTER sembrada', lambda: _exec('W $D(^ROUTINE("LLMROUTER"))') == '1')
+# F3: una rutina sembrada puede devolver $D=10 (valor + descendientes), no 1.
+# Semántica correcta (misma que mvm_smoke.py): existe si $D != 0.
+ok &= check('rutina FIXER sembrada', lambda: _exec('W $D(^ROUTINE("FIXER"))') != '0')
+ok &= check('rutina LLMFREE sembrada', lambda: _exec('W $D(^ROUTINE("LLMFREE"))') != '0')
+ok &= check('rutina LLMROUTER sembrada', lambda: _exec('W $D(^ROUTINE("LLMROUTER"))') != '0')
 ok &= check('KANBANCNT responde', lambda: _exec('W $$CNT^KANBANCNT()') != '')
 ok &= check('FIXLOG escribible', lambda: _exec('S ^FIXLOG($H,"suite")="1" W $G(^FIXLOG($H,"suite"))') == '1')
 

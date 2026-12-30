@@ -159,11 +159,37 @@ def main() -> int:
         lineas.append(f"- **{ns}** ({len(por_ns[ns])}): " + ", ".join(f"`{x}`" for x in por_ns[ns]))
     texto = "\n".join(lineas) + "\n"
 
+    # 29-dic-2026: convencion X.md = EN, X_ES.md = ES. El catalogo se genera en
+    # los dos idiomas (mismas filas; el EN traduce la cabecera y la columna doc).
+    lineas_en = [
+        "# Device catalogue of the engine",
+        "",
+        "> **GENERATED** by `tools/catalogo_devices.py` from the code.",
+        "> Do not edit by hand: it is regenerated. The «doc» column says whether the device",
+        "> appears at least once in some `.md` in the repo.",
+        "",
+        f"**{total} devices in the code · {faltan} not mentioned in the documentation.**",
+        "",
+        "| device | space | code | doc | what it does |",
+        "|---|---|---|---|---|",
+    ]
+    for d, ns, src, doc, desc in filas:
+        doc_en = "yes" if doc == "sí" else ("**NO**" if doc == "**NO**" else doc)
+        lineas_en.append(f"| `{d}` | {ns} | {src} | {doc_en} | {desc} |")
+    lineas_en += ["", "## Not documented, by space", ""]
+    for ns in sorted(por_ns):
+        lineas_en.append(f"- **{ns}** ({len(por_ns[ns])}): " + ", ".join(f"`{x}`" for x in por_ns[ns]))
+    texto_en = "\n".join(lineas_en) + "\n"
+
     if a.salida:
         destino = RAIZ / a.salida
         destino.parent.mkdir(parents=True, exist_ok=True)
-        destino.write_text(texto, encoding="utf-8")
-        print(f"catálogo -> {destino} ({total} devices, {faltan} sin doc)")
+        if destino.name.endswith("_ES.md"):
+            (RAIZ / "docs/protocol/DEVICES-CATALOGO.md").write_text(texto_en, encoding="utf-8")
+        else:
+            destino.with_name(destino.stem + "_ES.md").write_text(texto, encoding="utf-8")
+            destino.write_text(texto_en, encoding="utf-8")
+        print(f"catálogo -> {destino} ({total} devices, {faltan} sin doc) [ES+EN]")
     else:
         print(texto[:1200])
     return 0
