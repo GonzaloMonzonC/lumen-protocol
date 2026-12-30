@@ -89,6 +89,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [IDEA-EXTENSIONES-C.md](research/IDEA-EXTENSIONES-C.md) | [IDEA-EXTENSIONES-C_ES.md](research/IDEA-EXTENSIONES-C_ES.md) | ✅ Pair |
 | [ESTUDIO-kanban-compartido-nodos.md](research/ESTUDIO-kanban-compartido-nodos.md) | [ESTUDIO-kanban-compartido-nodos_ES.md](research/ESTUDIO-kanban-compartido-nodos_ES.md) | ✅ Pair |
 | [DISENO-P0-2-telemetria.md](research/DISENO-P0-2-telemetria.md) | [DISENO-P0-2-telemetria_ES.md](research/DISENO-P0-2-telemetria_ES.md) | ✅ Pair |
+| [DDP-ESCENARIOS-PAPERS.md](research/DDP-ESCENARIOS-PAPERS.md) | [DDP-ESCENARIOS-PAPERS_ES.md](research/DDP-ESCENARIOS-PAPERS_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix
