@@ -1,44 +1,49 @@
-# P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía
+# P0-1 seen from the game study — and a finding that widens it
 
-**Fecha:** 2026-10-19 · **Fuente:** `analisis/estudio-lumen-juego-pdb-mvm-2026-10/` (26 docs) + código real
+**Date:** 2026-10-19 · **Source:** `analisis/estudio-lumen-juego-pdb-mvm-2026-10/` (26 docs) + real code
 
----
-
-## Resumen
-
-> **P0-1 no se rompe, pero se queda corto: el catálogo MCP no es el único inventario de tools del stack.**
-> La MVM tiene el suyo — `^TOOLS` + `$DEVICE("tool:list")` + `%AGENTE.m` (bucle de tool-calling completo,
-> DISENO-4, 04-oct-2026). Podar el catálogo de Hermes **no poda la superficie real del stack**: la poda de uno.
+[Español](P0-1-vs-estudio-juego_ES.md)
 
 ---
 
-## 1. El hallazgo: hay DOS catálogos de tools — y su estado en OSS es asimétrico
+## Summary
 
-### Estado real en el repo OSS (verificado con `git ls-files`)
+> **P0-1 does not break, but it falls short: the MCP catalogue is not the only inventory of
+> tools in the stack.**
+> The MVM has its own — `^TOOLS` + `$DEVICE("tool:list")` + `%AGENTE.m` (full tool-calling
+> loop, DISENO-4, 2026-10-04). Pruning Hermes's catalogue **does not prune the real surface
+> of the stack**: it prunes one.
 
-| Pieza | ¿En el repo OSS? | Evidencia |
+---
+
+## 1. The finding: there are TWO tool catalogues — and their state in OSS is asymmetric
+
+### Real state in the OSS repo (verified with `git ls-files`)
+
+| Piece | In the OSS repo? | Evidence |
 |---|---|---|
-| **`llm:tools` + `tool:list` (host Rust)** | ✅ **SÍ** | `implementations/rust/lumen-m-light/src/host.rs` — versionado, compilado por defecto |
-| **`%AGENTE.m` (bucle tool-calling)** | ❌ **NO** | `.gitignore:132` — `build-iso-i686/` entero fuera |
-| **`^TOOLS` base (los 10)** | ❌ **NO** | se escribe desde `%AGENTE.m` (`D TOOLS^%AGENTE`) |
-| Resto de rutinas `.m` | solo **5** en git | el taller de ISO queda fuera por diseño |
+| **`llm:tools` + `tool:list` (Rust host)** | ✅ **YES** | `implementations/rust/lumen-m-light/src/host.rs` — versioned, compiled by default |
+| **`%AGENTE.m` (tool-calling loop)** | ❌ **NO** | `.gitignore:132` — `build-iso-i686/` entirely excluded |
+| **`^TOOLS` base (the 10)** | ❌ **NO** | written from `%AGENTE.m` (`D TOOLS^%AGENTE`) |
+| Rest of the `.m` routines | only **5** in git | the ISO workshop stays outside by design |
 
-**Corrección a lo que dije antes:** el *mecanismo* está en OSS y en producción; **`%AGENTE.m` y su catálogo
-`^TOOLS` no**. Están en el taller de `build-iso-i686/`, excluido a propósito (869 MB de artefactos + IPs
-privadas de la red interna). Un `git clone` del repo OSS **no trae el bucle ni el catálogo**.
+**Correction to what I said before:** the *mechanism* is in OSS and in production;
+**`%AGENTE.m` and its `^TOOLS` catalogue are not**. They are in the workshop of
+`build-iso-i686/`, excluded on purpose (869 MB of artefacts + private IPs of the internal
+network). A `git clone` of the OSS repo **does not bring the loop nor the catalogue**.
 
-Es decir: **la capacidad está en la base, el agente de referencia no está publicado.** Eso es una diferencia
-relevante para cualquier conclusión sobre "superficie del stack".
+That is: **the capability is in the base, the reference agent is not published.** That is a
+relevant difference for any conclusion about "surface of the stack".
 
-| | Catálogo MCP (lo que podamos en P0-1) | Catálogo MVM (`^TOOLS`) |
+| | MCP catalogue (what we prune in P0-1) | MVM catalogue (`^TOOLS`) |
 |---|---|---|
-| Dónde vive | `TOOLS` en 4 `server.py` | global `^TOOLS(__names + desc)` |
-| Quién lo lista | `tools/list` (JSON-RPC) | **`$DEVICE("tool:list")`** |
-| Quién lo ejecuta | el cliente MCP | **`%AGENTE.m` → `$$EJECUTA`** |
-| Coste en el prompt | **14.138 tokens, cada turno** | **0 hasta que preguntas** |
-| Estado | se carga siempre | 82 → 17 tras P0-1 (pendiente) |
+| Where it lives | `TOOLS` in 4 `server.py` | global `^TOOLS(__names + desc)` |
+| Who lists it | `tools/list` (JSON-RPC) | **`$DEVICE("tool:list")`** |
+| Who runs it | the MCP client | **`%AGENTE.m` → `$$EJECUTA`** |
+| Cost in the prompt | **14,138 tokens, every turn** | **0 until you ask** |
+| State | always loaded | 82 → 17 after P0-1 (pending) |
 
-**Evidencia en código** (`implementations/rust/lumen-m-light/src/host.rs`):
+**Evidence in code** (`implementations/rust/lumen-m-light/src/host.rs`):
 
 ```
 $DEVICE("tool:list")          -> "nombre|descripcion" por tool
@@ -46,131 +51,142 @@ $DEVICE("tool:list","g:NS")   -> idem leyendo el catalogo de ^NS
 $DEVICE("tool:list","r:RTN")  -> idem con RTN devolviendo "nombre|desc" por linea
 ```
 
-Y `%AGENTE.m` es el bucle entero: pide catálogo → `llm:tools` → ejecuta las calls → devuelve resultados al LLM
-→ repite hasta `MX` vueltas. **Tool-calling nativo en M, sin MCP de por medio.**
+And `%AGENTE.m` is the whole loop: asks for the catalogue → `llm:tools` → runs the calls →
+returns results to the LLM → repeats up to `MX` rounds. **Native tool-calling in M, without
+MCP in between.**
 
-### Qué significa para P0-1
+### What it means for P0-1
 
-- **No invalida la propuesta.** El prompt de Hermes sigue pagando 14.138 tokens y sigue siendo el sitio donde
-  más barato es recortar.
-- **Acota su alcance, y eso hay que decirlo.** «117 → 52 tools» es cierto **para el cliente Hermes**. No es
-  «la superficie de LUMEN son 52 tools»: la MVM tiene su propio inventario, y `^TOOLS` **no lo hemos medido**.
-- **Abre una pregunta que ya está contestada:** `^TOOLS` base tiene **10 tools** (medido, ver abajo). La MVM
-  no tiene el problema de superficie: lo resolvió por diseño.
-
----
-
-## 2. La MVM tiene el mecanismo, pero no el catálogo cognitivo
-
-`tools_for_profile()` + lista blanca + `$DEVICE("tool:list")` **que ya acepta una referencia**
-(`"g:NS"`, `"r:RTN"`) significa que la MVM **puede** servir un catálogo distinto por perfil sin tocar el motor:
-`^TOOLS` por un lado, `^TOOLS_AGENTE` por otro, y `%AGENTE` apunta al que toque.
-
-**Pero hoy ese catálogo son 10 utilidades de nodo.** El mecanismo está; el contenido cognitivo no.
-Si algún día la MVM debe hacer el trabajo de Hermes, **hay que llevarle las tools de cognición** — y entonces
-P0-1 (qué 17 se cargan) se convierte en el diseño de *ese* catálogo. Hoy no es una migración: es un hueco.
-
-**No es argumento para tocar P0-1 ahora.** Es contexto para no creer que la MVM ya resuelve esto.
+- **It does not invalidate the proposal.** Hermes's prompt still pays 14,138 tokens and is
+  still where trimming is cheapest.
+- **It bounds its scope, and that has to be said.** «117 → 52 tools» is true **for the
+  Hermes client**. It is not «LUMEN's surface is 52 tools»: the MVM has its own inventory,
+  and `^TOOLS` **we have not measured it**.
+- **It opens a question that is already answered:** `^TOOLS` base has **10 tools**
+  (measured, see below). The MVM does not have the surface problem: it solved it by design.
 
 ---
 
-## 3. El replay (doc `15`) cambiará el criterio de poda — pero no hoy
+## 2 · The MVM has the mechanism, but not the cognitive catalogue
 
-La tesis del `15`: el agente corre en la MVM con el LLM como **device con caché**, y cada decisión deja un
-**certificado con digest** re-ejecutable.
+`tools_for_profile()` + allowlist + `$DEVICE("tool:list")` **which already accepts a
+reference** (`"g:NS"`, `"r:RTN"`) means the MVM **can** serve a different catalogue per
+profile without touching the engine: `^TOOLS` on one side, `^TOOLS_AGENTE` on another, and
+`%AGENTE` points at whichever.
 
-Si eso avanza, algunas tools de thinking pierden peso:
+**But today that catalogue is 10 node utilities.** The mechanism is there; the cognitive
+content is not.
+If some day the MVM has to do Hermes's job, **the cognition tools have to be taken to it** —
+and then P0-1 (which 17 are loaded) becomes the design of *that* catalogue. Today it is not
+a migration: it is a gap.
 
-| tool | con replay en MVM |
+**It is not an argument to touch P0-1 now.** It is context so as not to believe that the
+MVM already solves this.
+
+---
+
+## 3 · The replay (doc `15`) will change the pruning criterion — but not today
+
+The thesis of `15`: the agent runs in the MVM with the LLM as a **device with cache**, and
+each decision leaves a **certificate with digest** re-executable.
+
+If that advances, some thinking tools lose weight:
+
+| tool | with replay in MVM |
 |---|---|
-| `decision_log` | **el certificado lo sustituye** |
-| `assume` | el certificado registra los supuestos |
-| `state_snapshot` | **el digest** es el snapshot verificable |
-| `agent_message` | igual de útil |
-| `task_*` | igual de útil |
+| `decision_log` | **the certificate replaces it** |
+| `assume` | the certificate records the assumptions |
+| `state_snapshot` | **the digest** is the verifiable snapshot |
+| `agent_message` | just as useful |
+| `task_*` | just as useful |
 
-**No cambia la decisión de hoy**: el `19-que-toca-la-base` deja claro que el **contrato de caché LLM no está
-definido** (*"hoy no lo hay"*), y el replay no existe. Pero conviene tenerlo escrito para la poda de dentro de
-3 meses: **si el certificado llega, `decision_log` y `assume` valen menos de lo que dice el estudio del Asus.**
-
----
-
-## 4. El gas es el MISMO defecto que el presupuesto 100/100
-
-**Fuente:** `11-gas-como-mercado` §1, `22-enums-wasm-y-gas`.
-
-El gas de la MVM es **plano**: una rama tomada (~30 µs) y una no tomada (~6 µs) cuestan **1 gas igual**. Y el
-`22` encontró que **a partir de ~250 escrituras el programa se queda sin gas** con el default de 1000.
-
-> Es literalmente `Budget exceeded: 100/100` en thinking: contador plano, default arbitrario, corta trabajo
-> legítimo a mitad de tarea, falla en silencio.
-
-**Consecuencia:** cuando arreglemos P0-4 (o el presupuesto), **el criterio debe ser el mismo en los dos sitios**
-—el límite protege de bucles, no raciona trabajo interactivo; y el default no debe cortar uso legítimo—, no una
-solución por servidor. Si no, arreglamos el mismo patrón dos veces con dos criterios distintos.
+**It does not change today's decision**: the `19-que-toca-la-base` makes clear that the
+**LLM cache contract is not defined** (*"today there is none"*), and the replay does not
+exist. But it is worth having written for the pruning in 3 months: **if the certificate
+arrives, `decision_log` and `assume` are worth less than the Asus study says.**
 
 ---
 
-## 5. Lo que NO afecta (verificado, para no volver a mirarlo)
+## 4 · Gas is the SAME defect as the 100/100 budget
 
-| Doc | Falsa alarma |
+**Source:** `11-gas-como-mercado` §1, `22-enums-wasm-y-gas`.
+
+MVM's gas is **flat**: a taken branch (~30 µs) and a non-taken one (~6 µs) cost the **same
+1 gas**. And the `22` found that **from ~250 writes the program runs out of gas** with the
+default of 1000.
+
+> It is literally `Budget exceeded: 100/100` in thinking: flat counter, arbitrary default,
+> cuts legitimate work mid-task, fails in silence.
+
+**Consequence:** when we fix P0-4 (or the budget), **the criterion must be the same in both
+places** —the limit protects against loops, it does not ration interactive work; and the
+default must not cut legitimate use—, not one solution per server. Otherwise we fix the
+same pattern twice with two different criteria.
+
+---
+
+## 5 · What is NOT affected (verified, so as not to look again)
+
+| Doc | False alarm |
 |---|---|
-| `09` fábrica FHIR | sus «perfiles» son `StructureDefinition`, no catálogos de tools |
-| `16` árbol / perfilador | producto y datos, no tools del agente |
-| `16` nicho VistA/Cache | pide **no romper lo que funciona** — exactamente lo que hace P0-1 |
-| `12` voz como `$DEVICE` | encaja «sin tocar nada»: refuerza, no condiciona |
-| `02`,`04`,`05`,`13`,`14` (red, veleros, camiones, furgoneta, enjambre) | producto y hardware; no tocan el núcleo |
+| `09` FHIR factory | its «profiles» are `StructureDefinition`, not tool catalogues |
+| `16` tree / profiler | product and data, not agent tools |
+| `16` VistA/Cache niche | asks **not to break what works** — exactly what P0-1 does |
+| `12` voice as `$DEVICE` | fits «without touching anything»: reinforces, does not condition |
+| `02`,`04`,`05`,`13`,`14` (network, sailboats, trucks, van, swarm) | product and hardware; do not touch the core |
 
 ---
 
-## Veredicto
+## Verdict
 
-| Pregunta | Respuesta |
+| Question | Answer |
 |---|---|
-| ¿P0-1 cambia? | **No.** 117 → 52 tools en el prompt de Hermes sigue siendo correcto y medible. |
-| ¿Qué hay que añadir? | **Nota de alcance**: hay **dos** superficies (MCP y `^TOOLS`); P0-1 toca una. |
-| ¿Qué NO adelantar? | La poda por «el certificado sustituye a `decision_log`»: el replay no existe. |
-| ¿Qué se refuerza? | El gas plano y el 100/100 son **el mismo patrón**: arreglarlos con el mismo criterio. |
-| ¿Qué se corrige? | `^TOOLS` **no es precedente de poda**: son 10 utilidades de nodo, ninguna cognitiva. |
-| ¿Qué se descubre? | `%AGENTE.m` y `^TOOLS` **no están en OSS** (`.gitignore`); solo el *mecanismo* (`llm:tools`, `tool:list`) está publicado. |
+| Does P0-1 change? | **No.** 117 → 52 tools in Hermes's prompt is still right and measurable. |
+| What has to be added? | **Scope note**: there are **two** surfaces (MCP and `^TOOLS`); P0-1 touches one. |
+| What NOT to advance? | Pruning by «the certificate replaces `decision_log`»: the replay does not exist. |
+| What is reinforced? | Flat gas and 100/100 are **the same pattern**: fix them with the same criterion. |
+| What is corrected? | `^TOOLS` **is not a pruning precedent**: they are 10 node utilities, none cognitive. |
+| What is discovered? | `%AGENTE.m` and `^TOOLS` **are not in OSS** (`.gitignore`); only the *mechanism* (`llm:tools`, `tool:list`) is published. |
 
-### `^TOOLS` medido — y por qué NO es un argumento a favor de P0-1
+### `^TOOLS` measured — and why it is NOT an argument in favour of P0-1
 
-`%AGENTE.m` línea 113 declara el catálogo base:
+`%AGENTE.m` line 113 declares the base catalogue:
 
 ```
 ^TOOLS("__names") = "%SS,%GD,%WIFI,%NM,%CRON,%AG,sys:ps,sys:mvm,audio:info,cam:list"
 ```
 
-**10 entradas.** Frente a las 117 del MCP. **Pero no son comparables, y decir «la MVM ya está podada» era
-una lectura mala mía.** Mira qué son:
+**10 entries.** Against the 117 of MCP. **But they are not comparable, and saying «the MVM
+is already pruned» was a bad reading of mine.** Look at what they are:
 
-| tool | qué es |
+| tool | what it is |
 |---|---|
-| `%SS` | estado del sistema (proceso, RAM, red, DDP, jobs) |
-| `%GD` | directorio de globals y rutinas |
-| `%WIFI` | red inalámbrica |
+| `%SS` | system status (process, RAM, network, DDP, jobs) |
+| `%GD` | directory of globals and routines |
+| `%WIFI` | wireless network |
 | `%NM` | network manager |
-| `%CRON` | tareas programadas |
-| `%AG` | agente |
-| `sys:ps`, `sys:mvm` | procesos / VM |
-| `audio:info`, `cam:list` | dispositivos |
+| `%CRON` | scheduled tasks |
+| `%AG` | agent |
+| `sys:ps`, `sys:mvm` | processes / VM |
+| `audio:info`, `cam:list` | devices |
 
-> **Son administración del nodo, no un catálogo de herramientas de agente IA.** Son el equivalente a `htop`,
-> `iwconfig`, `crontab -l`. Ninguna de ellas es «leer memoria», «registrar una decisión», «buscar en la PDB»
-> ni «hablar con otra sesión».
+> **They are node administration, not a catalogue of AI agent tools.** They are the
+> equivalent of `htop`, `iwconfig`, `crontab -l`. None of them is «read memory», «record a
+> decision», «search the PDB» or «talk to another session».
 
-**Consecuencia:** la MVM tiene **10 utilidades de sistema**, no 10 tools cognitivas. **No aplica el principio de
-P0-1 ahí**, porque no hay nada que podar: son pocas y hacen falta todas. Y **no sirve como precedente** de que
-«el stack ya poda por diseño» — ese argumento se cae.
+**Consequence:** the MVM has **10 system utilities**, not 10 cognitive tools. **P0-1's
+principle does not apply there**, because there is nothing to prune: they are few and all of
+them are needed. And **it does not serve as a precedent** that «the stack already prunes by
+design» — that argument falls.
 
-Lo que **sí** queda en pie: el *mecanismo* (`tool:list` con referencia a `^NS` o `r:RTN`) permite servir
-catálogos distintos. Es una capacidad, no una política aplicada.
+What **does** stand: the *mechanism* (`tool:list` with reference to `^NS` or `r:RTN`) allows
+serving different catalogues. It is a capability, not an applied policy.
 
-**Donde el `^TOOLS` sí es revelador:** con 10 utilidades de nodo y **ninguna tool cognitiva**, la MVM **no
-puede** hoy ejecutar el mismo trabajo que hace Hermes con thinking+pdb. Las 117 tools del MCP no son
-redundantes con `^TOOLS`: **son la capa que falta en la MVM**. Eso cambia la pregunta de sitio — no es «podemos
-las dos», es «una tiene 10 utilidades de nodo y la otra 117 de cognición».
+**Where `^TOOLS` is revealing:** with 10 node utilities and **no cognitive tool**, the MVM
+**cannot** today do the same work that Hermes does with thinking+pdb. The 117 MCP tools are
+not redundant with `^TOOLS`: **they are the layer missing in the MVM**. That moves the
+question's place — it is not «we can prune both», it is «one has 10 node utilities and the
+other 117 of cognition».
 
-**Nada de esto bloquea P0-1.** El estudio del juego confirma la dirección y añade dos frentes futuros que
-conviene dejar escritos, no resueltos.
+**None of this blocks P0-1.** The game study confirms the direction and adds two future
+fronts that are worth leaving written, not solved.

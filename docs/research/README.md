@@ -26,7 +26,8 @@
 | [IDEA-EXTENSIONES-C.md](IDEA-EXTENSIONES-C.md) | Extensiones nativas C/C++ en el MVM — diseño (device `ext:*`) | ES |
 | [IDEAS-librerias-protocolo-y-wasm.md](IDEAS-librerias-protocolo-y-wasm.md) | IDEAS — protocol libraries and LUMEN in the browser | EN |
 | [IDEAS-librerias-protocolo-y-wasm_ES.md](IDEAS-librerias-protocolo-y-wasm_ES.md) | IDEAS — bibliotecas del protocolo y LUMEN en el navegador | ES |
-| [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía | ES |
+| [P0-1-vs-estudio-juego.md](P0-1-vs-estudio-juego.md) | P0-1 seen from the game study — and a finding that widens it | EN |
+| [P0-1-vs-estudio-juego_ES.md](P0-1-vs-estudio-juego_ES.md) | P0-1 visto desde el estudio del juego — y un hallazgo que lo amplía | ES |
 | [P0-2-RESULTADO.md](P0-2-RESULTADO.md) | P0-2 — Result: per-tool telemetry | EN |
 | [P0-2-RESULTADO_ES.md](P0-2-RESULTADO_ES.md) | P0-2 — Resultado: telemetría por tool | ES |
 | [POLL-SIN-AMBIGUEDAD.md](POLL-SIN-AMBIGUEDAD.md) | poll() without ambiguity — Vacio | Cerrado | EN |
