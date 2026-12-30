@@ -1,32 +1,33 @@
-# Historial de retiradas de `docs/`
+# History of `docs/` retirements
 
-> Registro de documentos que **estuvieron** en `docs/` y ya no están, con el motivo.
-> El contenido íntegro se conserva fuera del repo OSS (archivo privado) y en el
-> historial de git.
+> Record of documents that **were** in `docs/` and are no longer there, with the reason.
+> The full content is kept outside the OSS repo (private archive) and in the git history.
 >
-> Regla: si en algún momento alguien busca «dónde estaba el documento X», la
-> respuesta tiene que estar aquí, no en un commit perdido.
+> Rule: if at some point someone looks for «where was document X», the answer has to be here, not in a lost
+> commit.
+
+[Español](HISTORIAL_ES.md)
 
 ---
 
-## 2026-12-04 — Lote 1 del estudio de docs
+## 2026-12-04 — Batch 1 of the docs study
 
-Estudio de referencia: `cadenceslab-social/analisis/estudio-docs-lumen-protocol-2026-12-04/`.
+Reference study: `cadenceslab-social/analisis/estudio-docs-lumen-protocol-2026-12-04/`.
 
-| Documento retirado | Motivo | Dónde está ahora |
+| Retired document | Reason | Where it is now |
 |---|---|---|
-| `SSOT_ARQUITECTURA.md` | Arquitectura **interna del negocio**: jerarquía canónica de datos (D1/PDB/edge), esquema HMAC M2M, nombres de workers internos (Zalo, Angi, Lisa, Tom, Gon, Campo). Publicado en un repo MIT público y enlazado desde el README. | Archivo privado (`analisis/…/retirados-de-oss/`) + historial git |
-| `NAS-NODO-PRUEBAS.md` | Contenía IP LAN real y el usuario SSH del NAS de pruebas. | Archivo privado + historial git |
-| `PENDIENTES.md` | Backlog interno del ecosistema (agentes, HMAC, pendientes de producto). Nada que ver con el protocolo. | Archivo privado + historial git |
+| `SSOT_ARQUITECTURA.md` | **Internal business** architecture: canonical data hierarchy (D1/PDB/edge), M2M HMAC scheme, names of internal workers (Zalo, Angi, Lisa, Tom, Gon, Campo). Published in a public MIT repo and linked from the README. | Private archive (`analisis/…/retirados-de-oss/`) + git history |
+| `NAS-NODO-PRUEBAS.md` | Contained the real LAN IP and the SSH user of the test NAS. | Private archive + git history |
+| `PENDIENTES.md` | Internal ecosystem backlog (agents, HMAC, product pending items). Nothing to do with the protocol. | Private archive + git history |
 
-**Documentos saneados en el mismo lote** (no retirados, solo limpiados):
+**Documents sanitised in the same batch** (not retired, only cleaned):
 
-- `GUIA_VM_API_ES.md` — se quedan los endpoints públicos y el contrato `/vm/execute`; se quitaron las
-  referencias a agentes internos (`Angi→KANBAN`), la URL interna del worker edge y el enlace al
-  SSOT. El esquema HMAC **sigue documentado**: es parte del protocolo, no del negocio.
-- `DDP-INDICE_ES.md` y `DDP-DURABILIDAD-CONFIGURABLE.md` — dejaron de enlazar `NAS-NODO-PRUEBAS.md`.
-- `README.md` / `README_ES.md` — retirada la fila que apuntaba al SSOT en la tabla de documentación.
+- `GUIA_VM_API_ES.md` — the public endpoints and the `/vm/execute` contract stay; references to internal
+  agents (`Angi→KANBAN`), the internal URL of the edge worker and the link to the SSOT were removed. The HMAC
+  scheme **is still documented**: it is part of the protocol, not of the business.
+- `DDP-INDICE_ES.md` and `DDP-DURABILIDAD-CONFIGURABLE.md` — stopped linking `NAS-NODO-PRUEBAS.md`.
+- `README.md` / `README_ES.md` — the row that pointed to the SSOT in the documentation table was withdrawn.
 
-**Nota sobre el historial:** estos ficheros siguen accesibles en commits anteriores. Si afecta al
-repo público, evaluar `git filter-repo` sobre las rutas retiradas (ya se hizo una purga de historial
-en su día). Decidir antes de publicar la retirada.
+**Note on the history:** these files are still accessible in previous commits. If it affects the public repo,
+evaluate `git filter-repo` on the retired paths (a history purge was done one day). Decide before publishing
+the retirement.
