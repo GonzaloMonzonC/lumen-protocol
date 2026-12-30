@@ -71,6 +71,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [BUG-CONTAR-SERIE.md](operations/BUG-CONTAR-SERIE.md) | [BUG-CONTAR-SERIE_ES.md](operations/BUG-CONTAR-SERIE_ES.md) | ✅ Pair |
 | [COSTE-VERIFICACION-MEDIDO.md](operations/COSTE-VERIFICACION-MEDIDO.md) | [COSTE-VERIFICACION-MEDIDO_ES.md](operations/COSTE-VERIFICACION-MEDIDO_ES.md) | ✅ Pair |
 | [RAM-HUB-MEDIDA.md](operations/RAM-HUB-MEDIDA.md) | [RAM-HUB-MEDIDA_ES.md](operations/RAM-HUB-MEDIDA_ES.md) | ✅ Pair |
+| [QUIC-SERVIDOR-PARALELO.md](operations/QUIC-SERVIDOR-PARALELO.md) | [QUIC-SERVIDOR-PARALELO_ES.md](operations/QUIC-SERVIDOR-PARALELO_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix
