@@ -10,7 +10,8 @@
 |---|---|---|
 | [BUG-CONTAR-SERIE.md](BUG-CONTAR-SERIE.md) | El bug de `contar_serie` / `leer_serie` — cerrado de raíz | ES |
 | [BUG-func-yield-return.md](BUG-func-yield-return.md) | RESUELTO — una `$$FUNC` que cede perdía su valor de retorno | ES |
-| [BUILD-I686-SO-VERIFICADO.md](BUILD-I686-SO-VERIFICADO.md) | Compilación .SO verificada (2026-10-01) - paso a paso | ES |
+| [BUILD-I686-SO-VERIFICADO.md](BUILD-I686-SO-VERIFICADO.md) | .SO build verified (2026-10-01) — step by step | EN |
+| [BUILD-I686-SO-VERIFICADO_ES.md](BUILD-I686-SO-VERIFICADO_ES.md) | .SO compilación verificada (2026-10-01) — paso a paso | ES |
 | [build-wasm.md](build-wasm.md) | Build de WASM | ES |
 | [COSTE-VERIFICACION-MEDIDO.md](COSTE-VERIFICACION-MEDIDO.md) | Coste real de verificar — el cuello de un ledger | ES |
 | [COSTE-VERIFICACION-NAS-VS-PC.md](COSTE-VERIFICACION-NAS-VS-PC.md) | Coste de verificar — PC frente a NAS (ARMv7) | ES |
