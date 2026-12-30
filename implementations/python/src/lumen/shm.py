@@ -138,7 +138,9 @@ class ShmRegion:
 
     def ring_buffer(self, side: RingSide) -> "ShmRingBuffer":
         """Create a ring buffer for the given side."""
-        return ShmRingBuffer(self, side)
+        rb = ShmRingBuffer(self, side)
+        rb._cargar_geometria()      # 30-dic-2026: cachear la geometria una vez
+        return rb
 
     def close(self) -> None:
         """Unmap and clean up."""
@@ -202,6 +204,8 @@ class ShmRingBuffer:
         self._region = region
         self._side = side
         self._mm = region._get_mmap()
+        self._geo_start = 0
+        self._geo_len = 0
 
         # Map cursor offsets based on side
         if side == RingSide.A:
@@ -214,6 +218,15 @@ class ShmRingBuffer:
             self._off_read = OFF_READ_B
             self._rng_start = OFF_MID
             self._rng_end = OFF_DATA_OFFSET
+
+    # ── Geometria: se lee UNA vez (30-dic-2026) ──
+    # ring_start / ring_end / ring_len leian del mmap en CADA acceso. Con el
+    # bucle de read() dentro de read_frame eran 5 lecturas por vuelta (~85 us):
+    # 43% de un nucleo con el puente OCIOSO (medido en el asus, perfilado).
+    # La geometria no cambia en la vida de la region: se cachea al abrir.
+    def _cargar_geometria(self) -> None:
+        self._geo_start = self._region._read_u64(self._rng_start)
+        self._geo_len = self._region._read_u64(self._rng_end) - self._geo_start
 
     # ── Cursor access ──
 
@@ -306,8 +319,8 @@ class ShmRingBuffer:
 
     def read(self, buf: bytearray) -> int:
         """Read available data into buf. Returns bytes read (0 if empty)."""
-        start = self.ring_start
-        length = self.ring_len
+        start = self._geo_start if self._geo_len else self.ring_start
+        length = self._geo_len if self._geo_len else self.ring_len
         w = self.write_cursor
         r = self.read_cursor
 
@@ -338,6 +351,13 @@ class ShmRingBuffer:
         atiende en bucle debe pasar un valor bajo y dormir (ver inmo_puente).
         """
         spin_max = MAX_SPIN if max_spin is None else int(max_spin)
+        # 30-dic-2026: atajo de "vacio". Sin el, cada vuelta llamaba a read()
+        # y read() lee DOS cursores del mmap: 2 lecturas * spin_max giros. Con
+        # max_spin=500 eran ~1000 lecturas mmap por vuelta y el puente ocioso
+        # se comia 43% de un nucleo (medido en el asus, perfilado).
+        # Aqui se mira UNA vez: si el anillo esta vacio -> None sin girar.
+        if self.write_cursor == self.read_cursor:
+            return None
         # Read 4-byte length header with retry
         lb = bytearray(4)
         hdr_read = 0
