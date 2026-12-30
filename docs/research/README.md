@@ -33,4 +33,5 @@
 | [SIMULACION-FLOTA-20-NODOS.md](SIMULACION-FLOTA-20-NODOS.md) | Fleet simulation — 20 real nodes | EN |
 | [SIMULACION-FLOTA-20-NODOS_ES.md](SIMULACION-FLOTA-20-NODOS_ES.md) | Simulación de flota — 20 nodos reales | ES |
 | [token-efficient-tools-2026-06-20.md](token-efficient-tools-2026-06-20.md) | Token-Efficient Tools — LUMEN Cognitive OS | EN |
-| [VALIDACION-puente-saas-nodos.md](VALIDACION-puente-saas-nodos.md) | Validación con Zalo y Poli — LUMEN como puente SaaS ↔ nodos | ES |
+| [VALIDACION-puente-saas-nodos.md](VALIDACION-puente-saas-nodos.md) | Validation with Zalo and Poli — LUMEN as a bridge SaaS ↔ nodes | EN |
+| [VALIDACION-puente-saas-nodos_ES.md](VALIDACION-puente-saas-nodos_ES.md) | Validación con Zalo y Poli — LUMEN como puente SaaS ↔ nodos | ES |

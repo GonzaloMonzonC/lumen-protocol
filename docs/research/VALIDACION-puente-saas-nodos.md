@@ -1,126 +1,136 @@
-# Validación con Zalo y Poli — LUMEN como puente SaaS ↔ nodos
+# Validation with Zalo and Poli — LUMEN as a bridge SaaS ↔ nodes
 
-**Fecha:** 2026-10-19 · **Consultados:** Zalo (KB del ecosistema), Poli en modo Astrid y Smith
-**Veredicto:** **la idea se sostiene, pero tal como estaba planteada tenía un fallo que la mata.**
-Los tres consultados coinciden en cuál y en cómo arreglarlo.
+**Date:** 2026-10-19 · **Consulted:** Zalo (ecosystem KB), Poli in Astrid mode and Smith
+**Verdict:** **the idea holds up, but as it was posed it had a fault that kills it.**
+The three consulted agree on which one and on how to fix it.
 
----
-
-## Lo que Zalo encontró: **8 agujeros**, no opiniones
-
-> *"1. **Identidad**: un nodo no es un usuario. Necesitas claves de nodo + macaroons delegados con
-> revocación; si no, es una api-key glorificada sin dueño.
-> 2. **Solo-índice no es privacidad**: el índice filtra contenido (términos, cardinalidades, embeddings →
-> inversión semántica).
-> 3. **Push unidireccional sin ack ni revocación**: nodo dado de baja sigue con copia del índice. Falta
-> epoch + CRL + tombstones.
-> 4. **Sin retorno no hay prueba de vida ni de cómputo**: billing por nodo es inauditable; **sybil trivial**
-> (10 nodos falsos = 10 asientos).
-> 5. **Offline = deriva**: sin snapshots firmados y resync por merkle, el índice diverge en dos semanas.
-> 6. **Permisos**: el índice no es row-level; un nodo con 3 roles sube un índice con visibilidades mezcladas.
-> 7. **GDPR**: índice en endpoint del cliente = tratamiento fuera de frontera.
-> 8. **Monetización**: si el nodo no devuelve contenido, **cobras presencia, no uso**. El valor está en la
-> org, el coste en el nodo."*
-
-Los ocho son reales. **Cuatro de ellos (2, 4, 6, 8) invalidaban la propuesta de valor que escribí.**
+[Español](VALIDACION-puente-saas-nodos_ES.md)
 
 ---
 
-## El fallo mortal (consenso de las tres fuentes)
+## What Zalo found: **8 holes**, not opinions
 
-**Astrid** (con los datos verificados):
-> *"El más grave para comercializar es el **aislamiento/fuga de contenido multi-tenant vía índice de nodo**,
-> no el billing sybil. Con `permissions` en JSON sin RLS por proyecto, `projects` sin `visibility` por fila y
-> sin `org_nodes`, **no hay frontera técnica verificable**. Eso rompe confianza enterprise, bloquea contratos
-> y crea responsabilidad legal."*
+> *"1. **Identity**: a node is not a user. You need node keys + delegated macaroons with
+> revocation; otherwise it is a glorified api-key without an owner.
+> 2. **Index-only is not privacy**: the index leaks content (terms, cardinalities,
+> embeddings → semantic inversion).
+> 3. **Unidirectional push without ack or revocation**: a decommissioned node still has a
+> copy of the index. Epoch + CRL + tombstones are missing.
+> 4. **Without return there is no proof of life or of computation**: billing per node is
+> unauditable; **trivial sybil** (10 fake nodes = 10 seats).
+> 5. **Offline = drift**: without signed snapshots and merkle resync, the index diverges
+> in two weeks.
+> 6. **Permissions**: the index is not row-level; a node with 3 roles uploads an index
+> with mixed visibilities.
+> 7. **GDPR**: index at the client endpoint = processing across the border.
+> 8. **Monetisation**: if the node does not return content, **you charge for presence,
+> not for use**. The value is in the org, the cost in the node."*
 
-**Verificado en código** (`ProjectOS`):
+The eight are real. **Four of them (2, 4, 6, 8) invalidated the value proposition I wrote.**
 
-| Afirmación | Verificado |
+---
+
+## The fatal fault (consensus of the three sources)
+
+**Astrid** (with the verified data):
+> *"The most serious for commercialising is the **multi-tenant content isolation/leak via
+> the node index**, not the sybil billing. With `permissions` in JSON without RLS per
+> project, `projects` without row `visibility` and without `org_nodes`, **there is no
+> verifiable technical boundary**. That breaks enterprise trust, blocks contracts and
+> creates legal liability."*
+
+**Verified in code** (`ProjectOS`):
+
+| Claim | Verified |
 |---|---|
-| `permissions` es JSON suelto, sin ACL normalizada | ✅ `migrations/0010:60` — `permissions TEXT -- JSON` |
-| `projects` no tiene visibilidad por fila | ✅ solo `organizationId`, `scope`, `isOrgShared` |
-| No existe `org_nodes` | ✅ no hay tabla con ese nombre |
+| `permissions` is loose JSON, without normalised ACL | ✅ `migrations/0010:60` — `permissions TEXT -- JSON` |
+| `projects` has no row visibility | ✅ only `organizationId`, `scope`, `isOrgShared` |
+| `org_nodes` does not exist | ✅ there is no table with that name |
 
-**Consecuencia:** mi afirmación *"sube solo el índice, no el contenido → soberanía preservada"* **es falsa**.
-El índice **es** contenido: revela términos, cardinalidades y estructura. Un índice sin aislamiento por fila
-**filtra entre organizaciones**.
+**Consequence:** my statement *"it uploads only the index, not the content → sovereignty
+preserved"* **is false**. The index **is** content: it reveals terms, cardinalities and
+structure. An index without row isolation **leaks between organisations**.
 
 ---
 
-## Los 3 cambios que la hacen vendible (sin rediseñar)
+## The 3 changes that make it sellable (without redesigning)
 
 **Smith:**
-> *"Son cimientos, no features:*
-> *1. **Aislamiento real por tenant en `projects` + índice.** `org_id NOT NULL`, RLS forzado con política por
-> `current_setting('app.org_id')`, rol de app sin bypass. El índice particionado/namespaced por `org_id` y
-> consultado con `org_id` obligatorio: **que sea incapaz de devolver contenido de otra org**, no un filtro
-> posterior.*
-> *2. **`org_nodes` como contrato de identidad y revocación.** `org_id`, `node_id`, `pubkey`, `status`,
-> `revoked_at`, `epoch`, `region/retention`. Tokens de push cortos, firmados y atados a
-> `org_node_id + epoch`; el gateway comprueba revocación. Cierra push sin revocación, deriva offline y parte
-> de GDPR.*
-> *3. **Normalizar permisos y billing por org.** Sacar `permissions` JSON a tabla ACL (`org_id`, `node_id`,
-> `subject`, `role`) con RLS; el JSON queda como caché. **Billing y cuotas ligados a `org_id` con aprobación
-> de nodo**, no a identidad de nodo: mata sybil billing y hace monetizable el puente."*
+> *"They are foundations, not features:*
+> *1. **Real per-tenant isolation in `projects` + index.** `org_id NOT NULL`, RLS forced
+> with policy by `current_setting('app.org_id')`, app role without bypass. The index
+> partitioned/namespaced by `org_id` and queried with mandatory `org_id`: **that it be
+> incapable of returning content from another org**, not a later filter.*
+> *2. **`org_nodes` as identity and revocation contract.** `org_id`, `node_id`, `pubkey`,
+> `status`, `revoked_at`, `epoch`, `region/retention`. Short push tokens, signed and bound
+> to `org_node_id + epoch`; the gateway checks revocation. It closes push without
+> revocation, offline drift and part of GDPR.*
+> *3. **Normalise permissions and billing per org.** Move `permissions` JSON out to an ACL
+> table (`org_id`, `node_id`, `subject`, `role`) with RLS; the JSON stays as cache.
+> **Billing and quotas bound to `org_id` with node approval**, not to node identity: it
+> kills sybil billing and makes the bridge monetisable."*
 
 ---
 
-## Correcciones al estudio `ESTUDIO-lumen-puente-saas-nodos.md`
+## Corrections to the study `ESTUDIO-lumen-puente-saas-nodos.md`
 
-| Lo que escribí | Corrección |
+| What I wrote | Correction |
 |---|---|
-| "Sube solo el índice, no el contenido → soberanía preservada" | **Falso.** El índice es contenido. Sin aislamiento por `org_id`, filtra entre organizaciones |
-| "Primer paso: `org_nodes`" | **Correcto**, pero **no es el primero**: antes hay que **normalizar el aislamiento** (RLS en `projects`) y **sacar `permissions` del JSON** |
-| "Push unidireccional" | **Incompleto.** Necesita `epoch` + revocación + tombstones, o un nodo dado de baja sigue con copia |
-| "Cobrar por presencia" | Tal como estaba, **sí**: si el nodo no devuelve contenido, se cobra asiento, no uso. Hay que decidir cuál de los dos es el modelo |
-| "Offline real" | **Riesgo de deriva.** Sin snapshots firmados y resync por merkle, diverge en dos semanas |
+| "It uploads only the index, not the content → sovereignty preserved" | **False.** The index is content. Without isolation by `org_id`, it leaks between organisations |
+| "First step: `org_nodes`" | **Correct**, but **it is not the first**: before that comes **normalising isolation** (RLS in `projects`) and **taking `permissions` out of JSON** |
+| "Unidirectional push" | **Incomplete.** Needs `epoch` + revocation + tombstones, or a decommissioned node still has a copy |
+| "Charge for presence" | As it was, **yes**: if the node does not return content, you charge for the seat, not for use. One has to decide which of the two is the model |
+| "Real offline" | **Drift risk.** Without signed snapshots and merkle resync, it diverges in two weeks |
 
 ---
 
-## El orden correcto, revisado
+## The correct order, revised
 
-| # | paso | por qué este orden |
+| # | step | why this order |
 |---|---|---|
-| **0** | **RLS en `projects` + ACL normalizada** (sacar `permissions` del JSON) | sin esto, el índice filtra entre orgs. **Es el fallo mortal** |
-| **1** | `org_nodes` con `pubkey`, `epoch`, `revoked_at` | identidad + revocación + base de GDPR |
-| **2** | `uid` en `tasks` y `^KANBAN` | el sync sin identificador común duplica |
-| **3** | MCP `lumen-org` (7 tools) | ya con frontera verificable |
-| **4** | Índice namespaced por `org_id` + resync por merkle | evita deriva offline |
-| **5** | Decidir modelo de cobro: **presencia o uso** | determina qué se mide |
+| **0** | **RLS in `projects` + normalised ACL** (take `permissions` out of JSON) | without this, the index leaks between orgs. **It is the fatal fault** |
+| **1** | `org_nodes` with `pubkey`, `epoch`, `revoked_at` | identity + revocation + GDPR base |
+| **2** | `uid` in `tasks` and `^KANBAN` | sync without a common identifier duplicates |
+| **3** | MCP `lumen-org` (7 tools) | now with verifiable boundary |
+| **4** | Index namespaced by `org_id` + merkle resync | avoids offline drift |
+| **5** | Decide charging model: **presence or use** | determines what is measured |
 
-**Mi propuesta anterior ponía el paso 0 como último.** Es el primero.
-
----
-
-## Lo que sigue en pie de la idea
-
-- **La parte SaaS ya existe** (`organizations`, `organization_members`, `organization_api_keys` con
-  `api_key_mode`, `billing_plans`, `ai_agents`, `workflows`). Eso no lo discute ninguna de las tres fuentes.
-- **El nodo como miembro de primera clase** es el concepto correcto.
-- **Cadences aporta gobernanza; LUMEN aporta soberanía** — sigue siendo la propuesta de valor, **pero solo si
-  el aislamiento es verificable**.
+**My previous proposal put step 0 last.** It is the first.
 
 ---
 
-## Lo que hay que decidir antes de escribir código
+## What still stands of the idea
 
-1. **¿Presencia o uso?** Si el nodo no devuelve contenido, se cobra asiento (sybil-trivial). Si devuelve
-   contenido, se pierde la soberanía. **Hay que elegir y no se puede tener las dos.**
-2. **¿GDPR: dónde vive el índice?** Si el índice está en el nodo, la org no puede buscar sin consultarlo.
-   Si está en D1, no es soberanía. Tercera vía: índice cifrado con clave del cliente.
-3. **¿`org_id` obligatorio en todas las queries** o RLS de base de datos? Smith propone RLS; es más caro pero
-   es la única frontera *verificable*.
+- **The SaaS part already exists** (`organizations`, `organization_members`,
+  `organization_api_keys` with `api_key_mode`, `billing_plans`, `ai_agents`, `workflows`).
+  None of the three sources disputes that.
+- **The node as a first-class member** is the right concept.
+- **Cadences provides governance; LUMEN provides sovereignty** — it is still the value
+  proposition, **but only if the isolation is verifiable**.
 
 ---
 
-## Conclusión
+## What has to be decided before writing code
 
-> **La idea es buena y comercializable, pero mi primera versión vendía soberanía sin tener el aislamiento que
-> la hace real.** Zalo encontró 8 agujeros; Astrid identificó el mortal; Smith dio los tres cimientos.
+1. **Presence or use?** If the node does not return content, you charge for the seat
+   (sybil-trivial). If it returns content, sovereignty is lost. **One has to choose and
+   cannot have both.**
+2. **GDPR: where does the index live?** If the index is in the node, the org cannot search
+   without querying it. If it is in D1, it is not sovereignty. Third way: index encrypted
+   with the client's key.
+3. **Mandatory `org_id` in all queries** or database RLS? Smith proposes RLS; it is more
+   expensive but it is the only *verifiable* boundary.
 
-**No hay que rediseñar el producto: hay que poner los cimientos antes que las paredes.** Y el primer cimiento
-es RLS por organización, no `org_nodes`.
+---
 
-**Ninguno de los tres dijo que la idea fuera mala.** Los tres dijeron, con distintas palabras, lo mismo:
-*"el modelo está bien, pero sin frontera verificable no se puede vender a una empresa".*
+## Conclusion
+
+> **The idea is good and sellable, but my first version sold sovereignty without having
+> the isolation that makes it real.** Zalo found 8 holes; Astrid identified the fatal one;
+> Smith gave the three foundations.
+
+**The product does not have to be redesigned: the foundations have to be put before the
+walls.** And the first foundation is RLS per organisation, not `org_nodes`.
+
+**None of the three said the idea was bad.** All three said, in different words, the same:
+*"the model is fine, but without a verifiable boundary it cannot be sold to a company".*
