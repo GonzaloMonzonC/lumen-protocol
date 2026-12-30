@@ -1,109 +1,113 @@
-# RAM del hub — medida, y la conclusión no era la esperada
+# Hub RAM — measured, and the conclusion was not the expected one
 
-> 2026-11-24. Se investigó la RAM del hub antes de buscar el techo de barcos,
-> porque el caso del paper (40 × 21.600) parecía condenado.
-> **Conclusión: no hay fuga. La RAM es de LMDB, y es correcta.**
+> 2026-11-24. The hub's RAM was investigated before looking for the boat ceiling,
+> because the paper's case (40 × 21,600) seemed doomed.
+> **Conclusion: there is no leak. The RAM is LMDB's, and it is correct.**
+
+[Español](RAM-HUB-MEDIDA_ES.md)
 
 ---
 
-## 1 · La sospecha inicial
+## 1 · The initial suspicion
 
-El hub acumulaba los hechos en un `Vec` por conexión y los guardaba al final.
-Con 864.000 hechos (40 barcos × 21.600) serían cientos de MB en RAM **que no
-hacen falta**, porque los hechos van a LMDB de todos modos.
+The hub accumulated the facts in a `Vec` per connection and stored them at the end.
+With 864,000 facts (40 boats × 21,600) that would be hundreds of MB in RAM **that are
+not needed**, because the facts go to LMDB anyway.
 
-Era una sospecha razonable. Y **era falsa a medias**.
+It was a reasonable suspicion. And **it was half false**.
 
-## 2 · Lo que se midió
+## 2 · What was measured
 
-| Barcos | Muestras | Hechos | Aceptados | RAM pico | KB/hecho |
+| Boats | Samples | Facts | Accepted | Peak RAM | KB/fact |
 |---:|---:|---:|---:|---:|---:|
-| 5 | 6.000 | 30.000 | 30.000 | 21,3 MB | 0,73 |
-| 10 | 6.000 | 60.000 | 60.000 | 30,8 MB | 0,53 |
-| 20 | 6.000 | 120.000 | 120.000 | 56,3 MB | 0,48 |
-| 20 | 12.000 | 240.000 | 177.709 | 96,6 MB | 0,41 |
-| 40 | 2.000 | 80.000 | 80.000 | 44,9 MB | 0,58 |
-| 40 | 6.000 | 240.000 | 204.072 | 90,4 MB | 0,39 |
+| 5 | 6,000 | 30,000 | 30,000 | 21.3 MB | 0.73 |
+| 10 | 6,000 | 60,000 | 60,000 | 30.8 MB | 0.53 |
+| 20 | 6,000 | 120,000 | 120,000 | 56.3 MB | 0.48 |
+| 20 | 12,000 | 240,000 | 177,709 | 96.6 MB | 0.41 |
+| 40 | 2,000 | 80,000 | 80,000 | 44.9 MB | 0.58 |
+| 40 | 6,000 | 240,000 | 204,072 | 90.4 MB | 0.39 |
 
-La tasa **baja** al subir el volumen (0,73 → 0,39 KB/hecho). Eso es lo contrario
-de una fuga: una fuga mantiene o sube la tasa.
+The rate **drops** as the volume rises (0.73 → 0.39 KB/fact). That is the opposite of a
+leak: a leak keeps or raises the rate.
 
-## 3 · La prueba que zanjó el asunto
+## 3 · The test that settled the matter
 
-**Mismos 120.000 hechos, repartidos distinto:**
+**Same 120,000 facts, distributed differently:**
 
-| Reparto | Hechos | RAM |
+| Distribution | Facts | RAM |
 |---|---:|---:|
-| 2 barcos × 60.000 | 120.000 | **47,5 MB** |
-| 20 barcos × 6.000 | 120.000 | **56,4 MB** |
+| 2 boats × 60,000 | 120,000 | **47.5 MB** |
+| 20 boats × 6,000 | 120,000 | **56.4 MB** |
 
-Solo **9 MB de diferencia por 18 conexiones más** — unos 0,5 MB por conexión.
-Si los hechos se acumularan en RAM, los dos casos pesarían lo mismo. No pesan lo
-mismo por los hechos, sino por las **conexiones**.
+Only **9 MB of difference for 18 more connections** — about 0.5 MB per connection. If
+the facts were accumulated in RAM, the two cases would weigh the same. They do not
+weigh the same for the facts, but for the **connections**.
 
-## 4 · La conclusión
+## 4 · The conclusion
 
-**La RAM del hub es el caché de páginas de LMDB.**
+**The hub's RAM is LMDB's page cache.**
 
-- 120.000 hechos × ~470 B de valor real ≈ **56 MB de datos**.
-- Medido: **47–56 MB**. Coincide con los **bytes escritos**, no con el número de
-  hechos acumulados.
-- LMDB cachea en RAM las páginas que escribe. Es su comportamiento normal, y
-  **esa memoria es reclamable** por el sistema (es mmap limpio, no heap anónimo).
+- 120,000 facts × ~470 B of real value ≈ **56 MB of data**.
+- Measured: **47–56 MB**. It matches the **bytes written**, not the number of accumulated
+  facts.
+- LMDB caches in RAM the pages it writes. That is its normal behaviour, and **that memory
+  is reclaimable** by the system (it is clean mmap, not anonymous heap).
 
-Y una comprobación del código que lo confirma: `MemoryHost::set` con LMDB
-**no guarda en el mapa de RAM** salvo para `^SYSINFO`. El BTreeMap en memoria
-solo se usa cuando no hay LMDB detrás.
+And a check of the code that confirms it: `MemoryHost::set` with LMDB **does not store in
+the RAM map** except for `^SYSINFO`. The in-memory BTreeMap is only used when there is no
+LMDB behind.
 
-## 5 · Qué se cambió igualmente
+## 5 · What was changed anyway
 
-Aunque no había fuga, el diseño anterior (acumular y guardar al final) **sí era
-frágil**: dependía de que cada conexión mandara poco. Se pasó a **streaming por
-canal**: el hilo de red recibe y manda lotes; el hilo principal guarda y suelta.
+Although there was no leak, the previous design (accumulate and store at the end) **was
+fragile**: it depended on each connection sending little. It moved to **streaming per
+channel**: the network thread receives and sends batches; the main thread stores and
+releases.
 
-**Se intentó drenar los canales durante la aceptación** y empeoró: bloqueaba el
-bucle de `accept` y los barcos se agotaban (18.000 de 120.000). Se revirtió.
+**Draining the channels during acceptance was tried** and it made things worse: it
+blocked the `accept` loop and the boats ran out (18,000 of 120,000). It was reverted.
 
-El streaming por canal se mantiene porque el diseño es mejor, aunque la medición
-demuestre que la RAM no venía de ahí.
+Per-channel streaming is kept because the design is better, even though the measurement
+shows the RAM did not come from there.
 
-## 6 · Lo que esto significa para el paper
+## 6 · What this means for the paper
 
-**40 barcos × 21.600 muestras = 864.000 hechos.**
+**40 boats × 21,600 samples = 864,000 facts.**
 
-| Componente | RAM estimada |
+| Component | Estimated RAM |
 |---|---:|
-| Datos en LMDB (caché de páginas) | ~400 MB |
-| Conexiones (40 × 0,5 MB) | ~20 MB |
+| Data in LMDB (page cache) | ~400 MB |
+| Connections (40 × 0.5 MB) | ~20 MB |
 | **Total** | **~420 MB** |
 
-Cabe en cualquier máquina moderna. **Y en una Raspberry Pi con 4 GB, también.**
+It fits on any modern machine. **And on a Raspberry Pi with 4 GB, too.**
 
-El problema que se temía — el hub muriendo por RAM — **no existe**. Lo que había
-era una arquitectura mejorable, no un fallo.
+The problem that was feared — the hub dying for RAM — **does not exist**. What there was
+is an improvable architecture, not a failure.
 
-## 7 · Lo que sí es un problema real: el techo de 20-40 barcos
+## 7 · What is a real problem: the ceiling of 20-40 boats
 
-En las mediciones aparece un patrón que **no es de RAM y sí hay que resolver**:
+In the measurements a pattern appears that **is not about RAM and does have to be
+solved**:
 
-| Caso | Aceptados | Rechazados |
+| Case | Accepted | Rejected |
 |---|---:|---:|
-| 20 × 6.000 | 120.000 | **0** |
-| 20 × 12.000 | 177.709 | **62.291** |
-| 40 × 6.000 | 204.072 | **35.928** |
+| 20 × 6,000 | 120,000 | **0** |
+| 20 × 12,000 | 177,709 | **62,291** |
+| 40 × 6,000 | 204,072 | **35,928** |
 
-A partir de cierto volumen por barco **se pierden hechos**, y el hub no los
-rechaza por mala firma: se cortan por el temporizador de inactividad (3 s).
+From a certain volume per boat **facts are lost**, and the hub does not reject them for a
+bad signature: they are cut by the inactivity timer (3 s).
 
-**Es un límite de la simulación, no del protocolo**, pero apunta a algo real:
-el hub necesita **control de flujo** (decirle al barco "espera, que voy lleno")
-en vez de depender de que el barco mande rápido.
+**It is a limit of the simulation, not of the protocol**, but it points to something
+real: the hub needs **flow control** (telling the boat "wait, I am filling up") instead of
+depending on the boat sending fast.
 
-## 8 · Lo que queda
+## 8 · What remains
 
-1. **Control de flujo en la replicación.** El ACK actual es de fin de envío;
-   hace falta un ACK intermedio o una ventana, para que el barco no sature.
-2. **Buscar el techo real** (100, 500 barcos) ahora que se sabe que la RAM no
-   es el límite.
-3. **El temporizador de 3 s** es una tirita: con volumen alto, el hub debe seguir
-   leyendo mientras tenga datos, sin cortar por silencio.
+1. **Flow control in replication.** The current ACK is end-of-send; an intermediate ACK or
+   a window is needed, so the boat does not saturate.
+2. **Look for the real ceiling** (100, 500 boats) now that it is known that RAM is not the
+   limit.
+3. **The 3 s timer** is a band-aid: with high volume, the hub must keep reading while it
+   has data, without cutting for silence.
