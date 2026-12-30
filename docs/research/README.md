@@ -11,7 +11,8 @@
 | [BENCHMARKS.md](BENCHMARKS.md) | LUMEN — Performance Benchmarks | EN |
 | [BRIEF-web-oss.md](BRIEF-web-oss.md) | Brief — Redesign of lumen.cadences.app as the official OSS site of lumen-protocol | EN |
 | [BRIEF-web-oss_ES.md](BRIEF-web-oss_ES.md) | Brief — Rediseño de lumen.cadences.app como sitio oficial OSS de lumen-protocol | ES |
-| [DDP-ESCENARIOS-estudio.md](DDP-ESCENARIOS-estudio.md) | Escenarios DDP — estudio | ES |
+| [DDP-ESCENARIOS-estudio.md](DDP-ESCENARIOS-estudio.md) | DDP scenarios — study | EN |
+| [DDP-ESCENARIOS-estudio_ES.md](DDP-ESCENARIOS-estudio_ES.md) | Escenarios DDP — estudio | ES |
 | [DDP-ESCENARIOS-PAPERS.md](DDP-ESCENARIOS-PAPERS.md) | DDP for the paper scenarios — what there is, what is missing | EN |
 | [DDP-ESCENARIOS-PAPERS_ES.md](DDP-ESCENARIOS-PAPERS_ES.md) | DDP para los escenarios de los papers — qué hay, qué falta | ES |
 | [DDP-PROTOTIPOS-A-vs-B.md](DDP-PROTOTIPOS-A-vs-B.md) | Prototypes A vs B — result with hands in the dirt | EN |
