@@ -1,9 +1,12 @@
-# Puerta de los nodos para la demo: `asus-llm`
+# Node gateway for the demo: `asus-llm`
 
-> Cómo la demo pública usa **frontera** (DS del nodo del Asus) sin llevar la clave en
-> el navegador, cómo se reparte la carga entre nodos y qué pasa cuando se agota.
+> How the public demo uses **frontier** (the DS model of the Asus node) without carrying
+> the key in the browser, how the load is shared between nodes and what happens when it
+> runs out.
 
-## Las piezas
+[Español](asus-llm-puerta-nodos_ES.md)
+
+## The pieces
 
 ```
 navegador (lumen-wasm.cadences.app)
@@ -13,45 +16,47 @@ Worker asus-llm  ──┬─ cuota OK ──→ nodo elegido (round-robin) ─�
    (clave secreta)  └─ 429 ───────→ la demo sigue en la cadena free
 ```
 
-| pieza | dónde | qué hace |
+| piece | where | what it does |
 |---|---|---|
-| **Worker `asus-llm`** | `lumen-wasm/workers/asus-llm` | guarda la clave del nodo como secreto, cuenta la cuota, reparte entre nodos |
-| **túnel `asus-llm`** | `~/.cloudflared/asus-llm.yml` | `asus-llm.cadences.app → http://192.168.1.20:8142` |
-| **nodo Asus** | `192.168.1.20:8142` (LMDB) | sirve `lumen-ds-memory-plus` (deepseek-flash) |
-| **nodo Neferu** | `neferu-llm.cadences.app` | misma puerta, apagada en el reparto hasta tener su clave |
+| **Worker `asus-llm`** | `lumen-wasm/workers/asus-llm` | stores the node key as a secret, counts the quota, shares between nodes |
+| **`asus-llm` tunnel** | `~/.cloudflared/asus-llm.yml` | `asus-llm.cadences.app → http://192.168.1.20:8142` |
+| **Asus node** | `192.168.1.20:8142` (LMDB) | serves `lumen-ds-memory-plus` (deepseek-flash) |
+| **Neferu node** | `neferu-llm.cadences.app` | same gateway, switched off in the sharing until it has its key |
 
-## La clave del nodo
+## The node key
 
-Formato del motor: **`lm_<id 16 hex>_<secreto 64 hex>`**. En la PDB:
-`^LLMKEY(id,"hash")` guarda `HMAC-SHA256(pepper, secreto)`; el secreto no se guarda
-nunca. El rol decide qué modelos se pueden pedir:
+Engine format: **`lm_<id 16 hex>_<secret 64 hex>`**. In the PDB:
+`^LLMKEY(id,"hash")` stores `HMAC-SHA256(pepper, secret)`; the secret is never stored.
+The role decides which models can be requested:
 
-| rol | modelos |
+| role | models |
 |---|---|
 | `free` | `lumen-auto`, `lumen-free`, `lumen-memory` |
 | `subscriber` | + `lumen-ds`, `lumen-ds-memory`, `lumen-ds-memory-plus` |
 | `pro` / `admin` | + `lumen-ds-pro` |
 
-La clave de la demo es `voz-demo`, rol `subscriber`. **Nunca** se sirve `pro`.
+The demo's key is `voz-demo`, role `subscriber`. **Never** serves `pro`.
 
-## Cuota
+## Quota
 
-- Por **IP y día** (`ip:<ip>:<aaaa-mm-dd>` en KV `CUOTA`), `LIMITE` = 20.
-- Con **clave de cortesía** (`X-Cortesia: <clave>`), el límite es el de esa clave
-  (KV `CLAVES`: `k:<clave>` → `{nombre, limite, revocada}`), con contador propio.
-- Al agotarse: **429** con `type: "cuota"`; la demo lo detecta y sigue en la cadena
-  gratuita. No hay error para el usuario, solo un chip que lo dice.
+- Per **IP and day** (`ip:<ip>:<aaaa-mm-dd>` in KV `CUOTA`), `LIMITE` = 20
+  [Updated 2026-12-29: in `wrangler.toml` today `LIMITE = "600"` (and the code's default
+  if missing is 5). The number lives in the config, not in the doc.]
+- With a **courtesy key** (`X-Cortesia: <key>`), the limit is that key's (KV `CLAVES`:
+  `k:<key>` → `{nombre, limite, revocada}`), with its own counter.
+- When it runs out: **429** with `type: "cuota"`; the demo detects it and continues on
+  the free chain. There is no error for the user, only a chip that says so.
 
-## Reparto entre nodos
+## Sharing between nodes
 
-**Round-robin con caída**, no carrera: se elige un nodo por turno (contador `rr` en
-KV) y, si falla, se prueba el siguiente. Una carrera (mandar a los dos y quedarse el
-primero) **dobla el coste** sin necesidad; el reparto ya baja la latencia media.
+**Round-robin with fallback**, not a race: a node is chosen in turn (counter `rr` in KV)
+and, if it fails, the next is tried. A race (send to both and keep the first) **doubles
+the cost** without need; the sharing already lowers the average latency.
 
-`X-Nodo: asus` fuerza un nodo concreto (para pruebas). La respuesta incluye `nodo`
-para saber quién contestó, y `fallos` si hubo que reintentar en otro.
+`X-Nodo: asus` forces a specific node (for tests). The response includes `nodo` to know
+who answered, and `fallos` if it had to retry on another.
 
-## Comprobar que está sano
+## Checking that it is healthy
 
 ```bash
 curl https://asus-llm.gonzalomonzonc.workers.dev/nodos \
@@ -61,14 +66,15 @@ curl https://asus-llm.gonzalomonzonc.workers.dev/nodos \
 curl https://asus-llm.cadences.app/health          # el nodo directo
 ```
 
-## Activar Neferu
+## Enabling Neferu
 
-1. Conseguir/crear una clave del nodo Neferu con rol `subscriber`.
-2. `wrangler secret put NEFERU_KEY --name asus-llm` (la URL ya está en `wrangler.toml`).
-3. Redesplegar. El reparto pasa a dos nodos sin tocar la demo.
+1. Get/create a key of the Neferu node with role `subscriber`.
+2. `wrangler secret put NEFERU_KEY --name asus-llm` (the URL is already in `wrangler.toml`).
+3. Redeploy. The sharing moves to two nodes without touching the demo.
 
-## Lo que **no** hace
+## What it does **not** do
 
-- No expone modelos `pro` ni permite elegir modelo desde el navegador.
-- No manda la misma pregunta a dos nodos a la vez.
-- No sustituye al nodo: si el Asus está apagado, la demo va en free y se ve en el chip.
+- It does not expose `pro` models nor allow choosing the model from the browser.
+- It does not send the same question to two nodes at once.
+- It does not replace the node: if the Asus is off, the demo goes on free and it shows in
+  the chip.
