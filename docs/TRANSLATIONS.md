@@ -55,6 +55,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [RECONVERGENCIA-DISENO.md](protocol/RECONVERGENCIA-DISENO.md) | [RECONVERGENCIA-DISENO_ES.md](protocol/RECONVERGENCIA-DISENO_ES.md) | ✅ Pair |
 | [CABLEADO-RECONVERGENCIA.md](protocol/CABLEADO-RECONVERGENCIA.md) | [CABLEADO-RECONVERGENCIA_ES.md](protocol/CABLEADO-RECONVERGENCIA_ES.md) | ✅ Pair |
 | [CIERRE-RECONVERGENCIA.md](protocol/CIERRE-RECONVERGENCIA.md) | [CIERRE-RECONVERGENCIA_ES.md](protocol/CIERRE-RECONVERGENCIA_ES.md) | ✅ Pair |
+| [REVISION-cadena-decisiones.md](protocol/REVISION-cadena-decisiones.md) | [REVISION-cadena-decisiones_ES.md](protocol/REVISION-cadena-decisiones_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

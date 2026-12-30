@@ -1,53 +1,50 @@
-# Revisión de la cadena de decisiones — Poli, Astrid, Smith y Zalo
+# Review of the decision chain — Poli, Astrid, Smith and Zalo
 
-**Fecha:** 2026-10-19 · **Consultados:** Poli (`:8082 /v1/chat`), modo **Astrid** (evidencia registrada) y
-modo **Creative**; **Smith** (síntesis multi-perspectiva); **Zalo** (KB del ecosistema).
-**Método:** mensajes cortos sin acentos (el DLL rompe con UTF-8). **Toda cifra de Poli verificada** con
-una segunda consulta independiente antes de darla por buena.
+**Date:** 2026-10-19 · **Consulted:** Poli (`:8082 /v1/chat`), **Astrid** mode (recorded evidence) and **Creative** mode; **Smith** (multi-perspective synthesis); **Zalo** (ecosystem KB).
+**Method:** short messages without accents (the DLL breaks with UTF-8). **Every Poli figure verified** with a second independent query before accepting it.
+
+> **Note (2026-12-29).** This document is a **dated review (2026-10-19)**; it is kept as a record. Afterwards: P0-2 (per-tool telemetry) **was done** (`docs/research/DISENO-P0-2-telemetria.md`, `P0-2-RESULTADO.md`) and the agentic host proposal is still **not implemented** (re-verified 2026-12-29 in `PROPUESTA-MVM-host-agentico.md`).
+
+[Español](REVISION-cadena-decisiones_ES.md)
 
 ---
 
-## Veredicto de la revisión: **la cadena está mal ordenada**
+## Verdict of the review: **the chain is badly ordered**
 
-Las cuatro decisiones (`P0-1` → `host agéntico` → `transporte` → `consulta Zalo`) tienen un problema de
-**orden**, no de contenido. Y ninguna de las tres fuentes coincidió con el orden propuesto.
+The four decisions (`P0-1` → `agentic host` → `transport` → `Zalo query`) have an **order** problem, not a content one. And none of the three sources agreed with the proposed order.
 
-### El orden que propuse
+### The order I proposed
 
 ```
-P0-1 (podar) → MVM host agéntico → transporte QUIC → Zalo ratifica
+P0-1 (prune) → agentic host MVM → QUIC transport → Zalo ratifies
 ```
 
-### El orden que devuelven las tres fuentes
+### The order the three sources return
 
-| # | paso | quién lo pide |
+| # | step | who asks for it |
 |---|---|---|
-| **0** | **Zalo pre-ratifica CRITERIOS**, no resultado | Smith |
-| **1** | **Reconciliar las 5 cifras de agentes** | Astrid (bloqueante) |
-| **2** | **Baseline + grafo de tools** (no solo frecuencia) | Astrid + Smith |
-| **3** | **ADR/spike del host agéntico** | Smith |
-| **4** | **Podar en olas reversibles** (alias, shadow, flags) | Smith |
-| **5** | **Contrato frame v0 + QUIC en paralelo** | Smith |
-| **6** | **Certificado de pureza ACOTADO** | Creative + Smith |
-| **7** | **Freeze final + ratificación** | todas |
+| **0** | **Zalo pre-ratifies CRITERIA**, not the result | Smith |
+| **1** | **Reconcile the 5 agent figures** | Astrid (blocking) |
+| **2** | **Baseline + tool graph** (not just frequency) | Astrid + Smith |
+| **3** | **ADR/spike of the agentic host** | Smith |
+| **4** | **Prune in reversible waves** (alias, shadow, flags) | Smith |
+| **5** | **Frame v0 contract + QUIC in parallel** | Smith |
+| **6** | **BOUNDED purity certificate** | Creative + Smith |
+| **7** | **Final freeze + ratification** | all |
 
 ---
 
-## 1. El hallazgo bloqueante (Astrid, verificado)
+## 1. The blocking finding (Astrid, verified)
 
-> *"No puedo criticar el contenido de los 4 docs: no están registrados. No existe en la evidencia: 117 ni 52
-> tools. `^SYS(MCP)` sólo tiene type=http y url de 5 servers. **Cero telemetría por tool.**"*
+> *"I cannot criticise the content of the 4 docs: they are not recorded. It does not exist in the evidence: 117 or 52 tools. `^SYS(MCP)` only has type=http and url for 5 servers. **Zero telemetry per tool.**"*
 
-**Sin telemetría, la poda 117→52 es un acto de fe, no de arquitectura.** Mi propuesta usaba el uso real
-*del estudio del Asus* — un agente, una máquina, una semana. Eso no es telemetría del sistema.
+**Without telemetry, pruning 117→52 is an act of faith, not architecture.** My proposal used the real usage *from the Asus study* — one agent, one machine, one week. That is not system telemetry.
 
-Y hay una contradicción que yo mismo señalé y no apliqué: **P0-2 (telemetría) estaba en el backlog y lo
-puse por detrás de P0-1.** Astrid lo detecta: *"podar sin prerrequisito de medición rompe consumidores de
-forma invisible y no falsificable"*.
+And there is a contradiction I myself pointed out and did not apply: **P0-2 (telemetry) was in the backlog and I put it behind P0-1.** Astrid detects it: *"pruning without a measurement prerequisite breaks consumers invisibly and unfalsifiably"*.
 
-## 2. Las cinco cifras de agentes (verificado dos veces)
+## 2. The five agent figures (verified twice)
 
-| Fuente | Valor |
+| Source | Value |
 |---|---|
 | `^MVM(agents)` | **8** |
 | `^MVM(api) agent_count` | **7** |
@@ -55,99 +52,76 @@ forma invisible y no falsificable"*.
 | `^ANGI(metrics,agents_online)` | **12** |
 | `^MVM(router) agents` | **2** |
 
-> *"Entregarle autoridad de host agéntico a un componente cuya propia contabilidad de huéspedes se
-> contradice dentro del mismo nodo es riesgo de gobernanza, no de performance. **El host no sabe a quién
-> hospeda.**"*
+> *"Giving agentic host authority to a component whose own host accounting contradicts itself inside the same node is a governance risk, not a performance one. **The host does not know whom it hosts.**"*
 
-**Confirmado en dos consultas independientes.** Es real y no lo había visto.
+**Confirmed in two independent queries.** It is real and I had not seen it.
 
-**Smith añade el matiz que lo hace más grave:**
-> *"Las 5 cifras no son 5 números: son **5 ontologías**. Agente ≠ proceso ≠ sesión ≠ bot ≠ tool caller.
-> Reconciliar es definir identidad, no sumar."*
+**Smith adds the nuance that makes it worse:**
+> *"The 5 figures are not 5 numbers: they are **5 ontologies**. Agent ≠ process ≠ session ≠ bot ≠ tool caller. Reconciling is defining identity, not adding up."*
 
-## 3. No hay sustrato para el transporte entre nodos
+## 3. There is no substrate for transport between nodes
 
-| Verificado | Resultado |
+| Verified | Result |
 |---|---|
-| `^SPACE` | **3 espacios, los 3 en loopback** (`127.0.0.1:9100/9102/9104`) |
-| `^BIND` | **no existe** |
-| `^VIRTUAL` | **no existe** |
+| `^SPACE` | **3 spaces, all 3 on loopback** (`127.0.0.1:9100/9102/9104`) |
+| `^BIND` | **does not exist** |
+| `^VIRTUAL` | **does not exist** |
 
-> *"La decisión 3 (transporte entre nodos) no tiene capa de descubrimiento sobre la cual operar. Es una
-> decisión sin prerequisito."*
+> *"Decision 3 (transport between nodes) has no discovery layer to operate on. It is a decision without a prerequisite."*
 
-**Se está decidiendo el wire format para nodos que no existen todavía.** Zalo ratificó `frame.rs` — pero Zalo
-ratifica contra su KB, no contra un despliegue multi-nodo real.
+**A wire format is being decided for nodes that do not exist yet.** Zalo ratified `frame.rs` — but Zalo ratifies against its KB, not against a real multi-node deployment.
 
-## 4. La disputa que aporta más valor: Astrid vs Creative sobre el freeze
+## 4. The dispute that adds most value: Astrid vs Creative on the freeze
 
-**Astrid (evidencia):**
-> *"Canonización invertida. Se congela el wire format sin una sola instancia productiva que lo valide. Si el
-> frame se congela primero, la poda y el re-scope del host se vuelven breaking changes. **Es la decisión más
-> cara de revertir y está puesta como última — pero opera como primera.**"*
+**Astrid (evidence):**
+> *"Inverted canonisation. The wire format is frozen without a single production instance validating it. If the frame is frozen first, pruning and the host re-scope become breaking changes. **It is the most expensive decision to revert and it is placed last — but it operates as first.**"*
 
-**Creative (dispara):**
-> *"Discrepo: congelar `frame.rs` es barato y reversible; lo caro e irreversible es el **certificado de
-> pureza** que emite. […] El riesgo mayor no es el hielo, es el museo: exhibir un frame disecado como si
-> fuera la película."*
+**Creative (triggers):**
+> *"I disagree: freezing `frame.rs` is cheap and reversible; what is expensive and irreversible is the **purity certificate** it issues. […] The biggest risk is not the ice, it is the museum: exhibiting a stuffed frame as if it were the film."*
 
-**Smith resuelve el conflicto, y la resolución es mejor que las dos posturas:**
-> *"Astrid tiene razón en que el freeze final va al final; pero necesita un **freeze provisional** antes. La
-> diferencia es «contrato de trabajo» vs «lock irreversible»."*
+**Smith resolves the conflict, and the resolution is better than both positions:**
+> *"Astrid is right that the final freeze goes at the end; but it needs a **provisional freeze** before. The difference is «work contract» vs «irreversible lock»."*
 
-**Esto es lo que se nos escapaba.** Yo planteé el canónico como una decisión binaria (sí/no). No lo es:
-hay **contrato v0** (para poder medir y construir) y **freeze final** (con certificado). Separarlos desbloquea
-todo sin comprometer nada.
+**This is what we were missing.** I posed the canonical as a binary decision (yes/no). It is not: there is a **v0 contract** (to be able to measure and build) and a **final freeze** (with certificate). Separating them unblocks everything without compromising anything.
 
-## 5. Donde Smith corrige a las dos
+## 5. Where Smith corrects both
 
-> *"**frame.rs y QUIC no son una sola decisión.** El codec debe ser transport-agnostic. Si acoplas frame a
-> QUIC, el certificado de pureza se vuelve imposible o carísimo."*
+> *"**frame.rs and QUIC are not a single decision.** The codec must be transport-agnostic. If you couple frame to QUIC, the purity certificate becomes impossible or very expensive."*
 
-**Esto invalida una parte de mi propuesta de transporte.** Yo escribí *"LUMEN sobre QUIC"* como si fuera una
-unidad. Son dos capas: **el codec (frame) y el transporte (QUIC)**. Acoplarlas impide certificar el codec.
+**This invalidates part of my transport proposal.** I wrote *"LUMEN over QUIC"* as if it were one unit. They are two layers: **the codec (frame) and the transport (QUIC)**. Coupling them prevents certifying the codec.
 
-## 6. El aviso sobre la poda que no había considerado
+## 6. The warning about pruning I had not considered
 
-> *"**Podar por uso no es podar por valor.** Tools de bajo uso pueden ser fallback crítico, ruta de seguridad
-> o long tail de tareas. La unidad de decisión es el **grafo de tareas**, no el ranking de llamadas."*
+> *"**Pruning by use is not pruning by value.** Low-use tools can be a critical fallback, a safety route or a long tail of tasks. The unit of decision is the **task graph**, not the call ranking."*
 
-Mi whitelist de 17 se basó en "qué usa el agente del Asus". Eso es ranking de llamadas. **No es grafo de
-tareas.** Y el propio estudio del Asus dice que `pattern_*`, `model_*` y `objective_*` no se usaron — pero
-tampoco existía el flujo que las justifica. **Podarlas ahora cierra la puerta a un flujo que aún no se ha
-probado.**
+My whitelist of 17 was based on "what the Asus agent uses". That is call ranking. **It is not a task graph.** And the Asus study itself says that `pattern_*`, `model_*` and `objective_*` were not used — but neither did the flow justifying them exist. **Pruning them now closes the door to a flow that has not yet been tested.**
 
 ---
 
-## 7. Correcciones concretas a los cuatro documentos
+## 7. Concrete corrections to the four documents
 
-| Doc | Qué cambia |
+| Doc | What changes |
 |---|---|
-| **P0-1 perfiles** | Deja de ser el paso 1. **P0-2 (telemetría) pasa delante**: sin inventario de invocaciones, la poda no es falsificable. Y el whitelist de 17 se revisa con **grafo de tareas**, no con ranking de uso |
-| **MVM host agéntico** | Bloqueado por las **5 cifras**. Antes de dar autoridad de host hay que reconciliar identidad |
-| **Transporte** | **Separar codec y transporte.** Contrato frame v0 ya; freeze final al final. QUIC puede arrancar en paralelo, no acoplado |
-| **Consulta Zalo** | Zalo ratificó el canónico **sin instancia multi-nodo que lo valide**. La ratificación es válida como criterio, no como evidencia de producción |
+| **P0-1 profiles** | It stops being step 1. **P0-2 (telemetry) goes in front**: without an invocation inventory, pruning is not falsifiable. And the whitelist of 17 is reviewed with a **task graph**, not a use ranking |
+| **Agentic host MVM** | Blocked by the **5 figures**. Before giving host authority, identity has to be reconciled |
+| **Transport** | **Separate codec and transport.** Frame v0 contract now; final freeze at the end. QUIC can start in parallel, not coupled |
+| **Zalo query** | Zalo ratified the canonical **without a multi-node instance validating it**. The ratification is valid as a criterion, not as production evidence |
 
-## 8. Lo que esto NO cambia
+## 8. What this does NOT change
 
-- **`frame.rs` sigue siendo el canónico** (Zalo + código). Lo que cambia es **cuándo** se congela.
-- **`filesystem` y `web` se quedan** (medido: 0,31 ms, 4 tools únicas, DDG gratis). Eso lo sostuve con datos
-  reales de esta máquina, y ninguno de los tres consultados lo cuestionó.
-- **La tesis del estudio del Asus** (el stack falla por superficie) sigue en pie. Lo que falla es mi plan
-  para actuar sobre ella.
+- **`frame.rs` is still the canonical** (Zalo + code). What changes is **when** it is frozen.
+- **`filesystem` and `web` stay** (measured: 0.31 ms, 4 unique tools, DDG free). I sustained that with real data from this machine, and none of the three consulted questioned it.
+- **The thesis of the Asus study** (the stack fails by surface) still stands. What fails is my plan to act on it.
 
 ---
 
-## Conclusión
+## Conclusion
 
-**La cadena propuesta tenía el orden invertido en dos ejes**, y las tres fuentes coinciden en señalarlo aunque
-discrepen en el detalle:
+**The proposed chain had the order inverted on two axes**, and the three sources agree in pointing it out although they differ in detail:
 
-1. **Medir antes de podar** — y yo tenía la telemetría en el backlog, detrás de la poda.
-2. **Reconciliar identidad antes de dar autoridad de host** — cinco cifras contradictorias en el mismo nodo.
-3. **Separar contrato de freeze** — ni congelar ya (Astrid) ni dejarlo para el final sin contrato (mi plan).
-4. **Separar codec de transporte** — acoplarlos hace imposible certificar el codec.
+1. **Measure before pruning** — and I had telemetry in the backlog, behind the pruning.
+2. **Reconcile identity before giving host authority** — five contradictory figures in the same node.
+3. **Separate contract from freeze** — neither freeze now (Astrid) nor leave it to the end without a contract (my plan).
+4. **Separate codec from transport** — coupling them makes it impossible to certify the codec.
 
-**El próximo paso real no es escribir código: es P0-2 (telemetría por tool).** Es la pieza que hoy no existe,
-que desbloquea la poda con datos y que además es la entrada para reconciliar las 5 cifras. Es la única de todo
-el backlog que es **prerrequisito de las demás**.
+**The next real step is not writing code: it is P0-2 (per-tool telemetry).** It is the piece that does not exist today, that unblocks pruning with data and that is also the entry point to reconcile the 5 figures. It is the only one in the whole backlog that is a **prerequisite of the others**.
