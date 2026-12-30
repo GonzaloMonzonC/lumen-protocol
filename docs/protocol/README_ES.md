@@ -8,7 +8,8 @@
 
 | Documento | Contenido | Idioma |
 |---|---|---|
-| [CABLEADO-RECONVERGENCIA.md](CABLEADO-RECONVERGENCIA.md) | Cableado — las cuatro piezas ahora se llaman | ES |
+| [CABLEADO-RECONVERGENCIA.md](CABLEADO-RECONVERGENCIA.md) | Wiring — the four pieces now talk to each other | EN |
+| [CABLEADO-RECONVERGENCIA_ES.md](CABLEADO-RECONVERGENCIA_ES.md) | Cableado — las cuatro piezas ahora se llaman | ES |
 | [CIERRE-RECONVERGENCIA.md](CIERRE-RECONVERGENCIA.md) | Cierre de la reconvergencia — y el bug que apareció al cerrarla | ES |
 | [CONSULTA-zalo-lisa-transporte.md](CONSULTA-zalo-lisa-transporte.md) | Consulta a Zalo y Lisa — formato canónico y transporte entre nodos | ES |
 | [COTA-DE-EPOCH.md](COTA-DE-EPOCH.md) | Epoch quota — what custody alone cannot stop | EN |
