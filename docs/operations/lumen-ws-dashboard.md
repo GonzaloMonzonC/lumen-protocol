@@ -2,6 +2,12 @@
 
 Date: 2026-06-20
 
+> **Note (2026-12-29).** This is the **dashboard lineage** (`LUM\x01` + zlib, in
+> `thinking/lumen_transport.py`), *not* the canonical LUMEN frame
+> (`frame.rs`: `[LEN:Hyb128][TYPE][FLAGS][PAYLOAD]`, no magic, static dictionary).
+> See `docs/protocol/lumen-universal-protocol-strategy.md` (marked historical) and
+> `docs/protocol/PROPUESTA-transporte-entre-nodos.md`.
+
 ## How It Works
 
 The HTTP dashboard server (:9876) also starts a LUMEN WebSocket server on port+1 (:9877). Every `/metrics` request triggers a broadcast to all connected WebSocket clients, using the LUMEN wire format:
