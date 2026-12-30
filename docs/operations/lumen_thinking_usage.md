@@ -4,6 +4,10 @@
 **34 tools** across thinking, filesystem, and web servers. **49 total**.
 Token-efficient output: 90-95% savings with compact mode.
 
+> **Note (2026-12-29).** Verified: the tools named below still exist in
+> `implementations/mcp-servers/thinking/server.py` (`state_snapshot`, `tool_cache`,
+> `batch_call`, …). The catalogue has grown: **54 tool definitions** today, not 49.
+
 ---
 
 ## Table of Contents
