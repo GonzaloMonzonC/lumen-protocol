@@ -85,6 +85,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [DEMOCRATIZACION-LUMEN-HOME-RADIO.md](research/DEMOCRATIZACION-LUMEN-HOME-RADIO.md) | [DEMOCRATIZACION-LUMEN-HOME-RADIO_ES.md](research/DEMOCRATIZACION-LUMEN-HOME-RADIO_ES.md) | ✅ Pair |
 | [P0-2-RESULTADO.md](research/P0-2-RESULTADO.md) | [P0-2-RESULTADO_ES.md](research/P0-2-RESULTADO_ES.md) | ✅ Pair |
 | [P0-1-vs-estudio-juego.md](research/P0-1-vs-estudio-juego.md) | [P0-1-vs-estudio-juego_ES.md](research/P0-1-vs-estudio-juego_ES.md) | ✅ Pair |
+| [BRIEF-web-oss.md](research/BRIEF-web-oss.md) | [BRIEF-web-oss_ES.md](research/BRIEF-web-oss_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

@@ -1,50 +1,52 @@
-# Brief — Rediseño de lumen.cadences.app como sitio oficial OSS de lumen-protocol
+# Brief — Redesign of lumen.cadences.app as the official OSS site of lumen-protocol
 
-> Documento de traspaso. Preparado el 22-nov-2026 al cerrar sesión.
-> **No hay decisiones tomadas.** Recoge datos verificados, hallazgos y opciones
-> para que la próxima sesión decida con criterio, no para ejecutar a ciegas.
+> Handover document. Prepared 2026-11-22 when closing the session.
+> **No decisions have been taken.** It collects verified data, findings and options
+> so that the next session decides with criterion, not to execute blindly.
 
----
-
-## 1. Qué pidió Gonzalo (literal)
-
-> "Deberíamos revisar el contenido de la página principal de lumen.cadences.app.
-> Es el website del repo oficial lumen-protocol, y diría que no está a la altura.
-> Revisa el README principal: hace mención a AGENT_USE_CASES_ES.md y debería salir
-> ese doc pero en inglés, no sé si lo tenemos. Y luego como página principal lo que
-> tenemos en lumen.cadences.app no me gusta mucho. Estaría bien dejarlo como una
-> sección... /agentes, /agentes/demo no sé. Pero en la web de un sitio OSS como
-> lumen-protocol deberíamos... hay que investigar bien, habría que fijarse en
-> páginas de repositorios similares a ver qué suelen poner en la web y luego
-> decidir si solo añadir contenido a lo actual, o rehacerlo. Sobre el tema de chat
-> con agentes, como tenemos ecos.cadenceslab.com, no es necesario."
-
-Preguntas abiertas que dejó:
-1. ¿Añadir a lo actual, rehacer, o reestructurar?
-2. ¿Qué se libera más de LUMEN (OSS) y qué queda en ECOS (propietario)?
+[Español](BRIEF-web-oss_ES.md)
 
 ---
 
-## 2. Hallazgos verificados
+## 1. What Gonzalo asked for (literally)
 
-### 2.1 El doc enlazado está en español
-`README.md` (en inglés, líneas 246 y 364) apunta a
-`docs/architecture/AGENT_USE_CASES_ES.md`, y ese documento **está en español** (25 KB).
+> "We should revise the content of the main page of lumen.cadences.app.
+> It is the website of the official lumen-protocol repo, and I would say it is not up
+> to standard. Check the main README: it mentions AGENT_USE_CASES_ES.md and that doc
+> should come out in English, I don't know if we have it. And then as the main page,
+> what we have in lumen.cadences.app I don't like much. It would be good to leave it
+> as a section... /agentes, /agentes/demo I don't know. But on the website of an OSS
+> project like lumen-protocol we should... one has to really investigate, we should
+> look at pages of similar repositories to see what they usually put on the web and
+> then decide whether to just add content to what is there, or redo it. On the matter
+> of chat with agents, since we have ecos.cadenceslab.com, it is not necessary."
 
-Es un fallo de coherencia real: un lector inglés que pulsa el enlace
-aterriza en otro idioma.
+Open questions he left:
+1. Add to what is there, redo, or restructure?
+2. What of LUMEN is released more (OSS) and what stays in ECOS (proprietary)?
 
-**Opciones:**
-- Traducirlo a `docs/architecture/AGENT_USE_CASES.md` (en) y mantener el español como
+---
+
+## 2. Verified findings
+
+### 2.1 The linked doc is in Spanish
+`README.md` (in English, lines 246 and 364) points to
+`docs/architecture/AGENT_USE_CASES_ES.md`, and that document **is in Spanish** (25 KB).
+
+It is a real coherence failure: an English reader who clicks the link lands in another
+language.
+
+**Options:**
+- Translate it to `docs/architecture/AGENT_USE_CASES.md` (en) and keep the Spanish as
   `CASOS_USO_AGENTES.es.md`.
-- Traducirlo y dejar solo inglés (pierde al lector hispanohablante).
-- Lo mismo aplica a los otros ~44 docs de `docs/`, muchos en español.
+- Translate it and leave only English (loses the Spanish-speaking reader).
+- The same applies to the other ~44 docs in `docs/`, many in Spanish.
 
-**Pendiente de decidir:** ¿cuál es el idioma de referencia del proyecto?
-El README está en inglés, los docs mayoritariamente en español. Hay que
-elegir una política y aplicarla, no dejar la mezcla.
+**To decide:** what is the project's reference language?
+The README is in English, the docs mostly in Spanish. A policy has to be chosen and
+applied, not leave the mixture.
 
-### 2.2 El README tiene 396 líneas y 14 secciones
+### 2.2 The README has 396 lines and 14 sections
 ```
 🌍 Why LUMEN exists — the three bets
 Why?
@@ -61,70 +63,70 @@ Status & Roadmap
 Docs
 License
 ```
-Es un README **completo**, casi un documento de producto. Eso es relevante:
-la web no debería repetirlo, debería **resumirlo y enlazarlo**.
+It is a **complete** README, almost a product document. That is relevant:
+the website should not repeat it, it should **summarise it and link it**.
 
-### 2.3 Estado actual de la web (`lumen-site`, desplegada en lumen.cadences.app)
-- `/` — posicionamiento "Un agente es una fila, no una clase". Buena tesis,
-  pero es **una landing de producto**, no un sitio de proyecto OSS.
-- `/demo/` — 20 agentes en el navegador (WASM). Funciona.
-- `/console/` — panel de operación de la MVM. Funciona.
+### 2.3 Current state of the website (`lumen-site`, deployed at lumen.cadences.app)
+- `/` — positioning "An agent is a row, not a class". Good thesis,
+  but it is a **product landing**, not an OSS project site.
+- `/demo/` — 20 agents in the browser (WASM). Works.
+- `/console/` — MVM operation panel. Works.
 
-Problema de fondo: **el sitio vende** (landing comercial) cuando debería
-**explicar y documentar** (sitio de proyecto abierto). Son registros distintos.
+Underlying problem: **the site sells** (commercial landing) when it should
+**explain and document** (open project site). They are different registers.
 
-### 2.4 Lo que hacen los proyectos OSS de referencia (investigado)
-Patrones que se repiten en webs de proyectos OSS consolidados:
+### 2.4 What reference OSS projects do (investigated)
+Patterns that repeat in the websites of consolidated OSS projects:
 
-| Elemento | Por qué está |
+| Element | Why it is there |
 |---|---|
-| **Hero con la propuesta en una frase** | Qué es, en 5 segundos |
-| **Instalación en 1-2 líneas** (`npm i`, `cargo add`, `docker run`) | Lo primero que busca un dev |
-| **Demo o GIF funcionando** | Prueba antes de instalar |
-| **Features en 3-4 bloques cortos** | Escaneable, no un muro |
-| **Enlaces a docs / API / ejemplos** | El sitio no documenta: deriva |
-| **Quién lo usa / casos reales** | Confianza |
-| **Estado del proyecto** (versión, licencia, CI, roadmap) | Señal de salud |
-| **Cómo contribuir** | Es un proyecto abierto, no un producto |
+| **Hero with the proposal in one sentence** | What it is, in 5 seconds |
+| **Installation in 1-2 lines** (`npm i`, `cargo add`, `docker run`) | The first thing a dev looks for |
+| **Working demo or GIF** | Proof before installing |
+| **Features in 3-4 short blocks** | Scannable, not a wall |
+| **Links to docs / API / examples** | The site does not document: it refers |
+| **Who uses it / real cases** | Trust |
+| **Project state** (version, license, CI, roadmap) | Health signal |
+| **How to contribute** | It is an open project, not a product |
 
-Fuentes consultadas: patrón Docusaurus/GitBook/Mintlify para docs;
-anatomía de landings OSS (Strapi); ejemplos de frameworks de agentes
-(GraphBit, HAMLET, Bunshin) — todos con la misma estructura:
-**hero → install → features → docs → contribuir**.
+Sources consulted: Docusaurus/GitBook/Mintlify pattern for docs;
+anatomy of OSS landings (Strapi); examples of agent frameworks
+(GraphBit, HAMLET, Bunshin) — all with the same structure:
+**hero → install → features → docs → contribute**.
 
-### 2.5 Lo que NO debe ir en la web OSS
-- Chat con agentes en vivo → ya existe en **ecos.cadenceslab.com** (propietario).
-  Gonzalo lo descartó explícitamente.
-- Tono comercial, superlativos, comparativas con otros frameworks.
-
----
-
-## 3. La tensión de fondo: LUMEN (OSS) vs ECOS (propietario)
-
-Esto salió en conversaciones anteriores y **no está resuelto**:
-
-- **ECOS** = Edge Cognitive OS. Producto propietario. Tiene su web con chat.
-- **LUMEN / lumen-protocol** = el motor, el protocolo, las rutinas. Es lo abierto.
-
-**Pregunta abierta:** qué se libera.
-- ¿Todo el motor y las rutinas base? (ya está en el repo, MIT)
-- ¿Los agentes de referencia (astrid, elena, iris, lumi)? ¿Algunos?
-- ¿El stack cognitivo completo (PDB, DDP, MVM)? ¿O parte queda en ECOS?
-- ¿Dónde queda la frontera exacta entre "lo que regalas" y "lo que vendes"?
-
-Sin esta respuesta, la web no puede decir con honestidad qué es OSS.
+### 2.5 What must NOT go on the OSS website
+- Live chat with agents → already exists in **ecos.cadenceslab.com** (proprietary).
+  Gonzalo discarded it explicitly.
+- Commercial tone, superlatives, comparisons with other frameworks.
 
 ---
 
-## 4. Opciones para la web (sin decidir)
+## 3. The underlying tension: LUMEN (OSS) vs ECOS (proprietary)
 
-### Opción A — Añadir contenido a lo actual
-Conservar `/` como está y añadir `/docs`, `/agentes`, `/roadmap`.
-- **Pro:** rápido, no rompe nada.
-- **Contra:** el hero sigue siendo comercial; no resuelve el registro.
+This came up in previous conversations and **is not resolved**:
 
-### Opción B — Reestructurar en secciones
-Mantener el diseño pero reorganizar el sitio como web de proyecto:
+- **ECOS** = Edge Cognitive OS. Proprietary product. It has its website with chat.
+- **LUMEN / lumen-protocol** = the engine, the protocol, the routines. It is what is open.
+
+**Open question:** what is released.
+- The whole engine and base routines? (already in the repo, MIT)
+- The reference agents (astrid, elena, iris, lumi)? Some?
+- The complete cognitive stack (PDB, DDP, MVM)? Or does part stay in ECOS?
+- Where is the exact boundary between "what you give away" and "what you sell"?
+
+Without this answer, the website cannot honestly say what is OSS.
+
+---
+
+## 4. Options for the website (undecided)
+
+### Option A — Add content to what is there
+Keep `/` as it is and add `/docs`, `/agentes`, `/roadmap`.
+- **Pro:** fast, breaks nothing.
+- **Con:** the hero is still commercial; it does not resolve the register.
+
+### Option B — Restructure into sections
+Keep the design but reorganise the site as a project website:
 ```
 /                    hero + qué es + install de 2 líneas + enlaces
 /agentes             los 20 agentes (tabla navegable) + demo
@@ -135,43 +137,44 @@ Mantener el diseño pero reorganizar el sitio como web de proyecto:
 /roadmap             estado y próximos pasos
 /contribuir          cómo participar
 ```
-- **Pro:** conserva lo que funciona, cambia el rol de la home.
-- **Contra:** hay que escribir la home de nuevo igualmente.
+- **Pro:** keeps what works, changes the role of the home.
+- **Con:** the home has to be written again anyway.
 
-### Opción C — Rehacer con generador de docs (Docusaurus / Astro Starlight)
-- **Pro:** navegación, búsqueda y versionado de docs gratis; es lo estándar.
-- **Contra:** más peso, otra herramienta que mantener; la demo WASM hay que
-  encajarla aparte.
-
----
-
-## 5. Datos técnicos útiles para la próxima sesión
-
-- Repo: `~/Documents/GitHub/lumen-protocol` (público, MIT)
-- Web: `~/Documents/GitHub/lumen-site` → Cloudflare Pages, proyecto `lumen`
-- Desplegar: `npx wrangler pages deploy site --project-name=lumen`
-- Docs: 45 ficheros en `docs/`, mayoría en español
-- README: 396 líneas, inglés
-- Demo: 20 agentes, 444 KB gzip, verificado en producción
-- Consola: panel de operación, verificado en producción
-- Proxy LLM: `functions/api/llm.js`, clave en secret, 11 modelos `:free` en cascada
+### Option C — Redo with a docs generator (Docusaurus / Astro Starlight)
+- **Pro:** navigation, search and docs versioning for free; it is the standard.
+- **Con:** more weight, another tool to maintain; the WASM demo has to be fitted
+  separately.
 
 ---
 
-## 6. Lo que hay que decidir antes de escribir una línea de código
+## 5. Technical data useful for the next session
 
-1. **¿Idioma del proyecto?** ¿Inglés como referencia y español traducido, o al revés?
-2. **¿Qué se libera y qué queda propietario?** La frontera LUMEN/ECOS.
-3. **¿Opción A, B o C?** Añadir, reestructurar o rehacer con generador.
-4. **¿La demo se queda en la home o se mueve a `/agentes/demo`?**
-5. **¿El tono es "proyecto abierto" o "producto"?** Cambia todo el copy.
-
-Con esas cinco respuestas, el trabajo es mecánico.
+- Repo: `~/Documents/GitHub/lumen-protocol` (public, MIT)
+- Website: `~/Documents/GitHub/lumen-site` → Cloudflare Pages, project `lumen`
+- Deploy: `npx wrangler pages deploy site --project-name=lumen`
+- Docs: 45 files in `docs/`, mostly in Spanish
+- README: 396 lines, English
+- Demo: 20 agents, 444 KB gzip, verified in production
+- Console: operation panel, verified in production
+- LLM proxy: `functions/api/llm.js`, key in secret, 11 `:free` models in cascade
 
 ---
 
-## 7. Nota de método
+## 6. What has to be decided before writing a line of code
 
-Gonzalo prefiere: variantes rotando antes de programar, respuestas llanas,
-sin lenguaje negativo, y datos reales nunca placeholders. El sitio debe leerse
-como algo que alguien **usa**, no como algo que alguien **vende**.
+1. **Project language?** English as reference and Spanish translated, or the other way
+   round?
+2. **What is released and what stays proprietary?** The LUMEN/ECOS boundary.
+3. **Option A, B or C?** Add, restructure or redo with a generator.
+4. **Does the demo stay on the home or move to `/agentes/demo`?**
+5. **Is the tone "open project" or "product"?** It changes all the copy.
+
+With those five answers, the work is mechanical.
+
+---
+
+## 7. Method note
+
+Gonzalo prefers: variants rotated before programming, plain answers,
+without negative language, and real data never placeholders. The site must read
+like something someone **uses**, not like something someone **sells**.
