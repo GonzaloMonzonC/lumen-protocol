@@ -1,72 +1,71 @@
-# Durabilidad unificada — medida real en la NAS
+# Unified durability — real measurement on the NAS
 
-> 2026-11-24. Unificado el mecanismo (una sola fuente de verdad) y **medido en
+> 2026-11-24. The mechanism unified (a single source of truth) and **measured on the
+> NAS ARMv7** with the new binary.
+>
+> **CORRECTION (same date):** the figures on this page were measured with a SINGLE pass.
+> Repeated 3 times and with a median, the PC with SSD shows no difference between sync
+> and nosync (105 ms both), and the NAS ones hold. See
+> **DDP-SYNC-VS-NOSYNC-NAS-PC.md**, which is the good document.
 
-> **CORRECCION (misma fecha):** las cifras de esta pagina se midieron con UNA
-> sola pasada. Repetidas 3 veces y con mediana, el PC con SSD no muestra
-> diferencia entre sync y nosync (105 ms ambos), y las de la NAS se mantienen.
-> Ver **DDP-SYNC-VS-NOSYNC-NAS-PC.md**, que es el documento bueno.
-
-
-> la NAS ARMv7** con el binario nuevo.
+[Español](DDP-DURABILIDAD-MEDIDA-NAS_ES.md)
 
 ---
 
-## 1 · La unificación
+## 1 · The unification
 
-Antes había **dos mecanismos para lo mismo**:
+Before there were **two mechanisms for the same thing**:
 
-| Mecanismo | Dónde | Problema |
+| Mechanism | Where | Problem |
 |---|---|---|
-| `LUMEN_LMDB_NOSYNC` | variable de entorno | fuera del perfil |
-| `durabilidad` | campo del perfil | el camino nuevo |
+| `LUMEN_LMDB_NOSYNC` | environment variable | outside the profile |
+| `durabilidad` | profile field | the new path |
 
-Si alguien configurase el perfil en `sync` y tuviera la variable puesta, el
-store iría sin fsync **sin que nadie lo supiera**. Dos verdades para lo mismo.
+If someone configured the profile in `sync` and had the variable set, the store would
+go without fsync **without anyone knowing**. Two truths for the same thing.
 
-### Solución
+### Solution
 
-- `LmdbStore::open_con_durabilidad(dir, nosync)` — el parámetro manda.
-- `MemoryHost::from_lmdb_con_durabilidad(dir, nosync)` — el camino nuevo.
-- `PerfilReplicacion::store_sin_fsync()` — **única** derivación: solo `nosync`
-  desactiva el fsync; `sync` y `lote` lo conservan (el lote lo agrupa el
-  escritor, no el store).
-- La variable de entorno se sigue aceptando **solo** en `open()` y en
-  `mvm-nas`, por compatibilidad, y **no puede contradecir** a quien pasa el
-  parámetro explícito.
+- `LmdbStore::open_con_durabilidad(dir, nosync)` — the parameter decides.
+- `MemoryHost::from_lmdb_con_durabilidad(dir, nosync)` — the new path.
+- `PerfilReplicacion::store_sin_fsync()` — **single** derivation: only `nosync`
+  disables the fsync; `sync` and `lote` keep it (the batch is grouped by the writer,
+  not the store).
+- The environment variable is still accepted **only** in `open()` and in `mvm-nas`, for
+  compatibility, and **cannot contradict** whoever passes the explicit parameter.
 
-Hay test: `el_store_respeta_la_durabilidad_explicita_y_no_el_entorno`.
+There is a test: `el_store_respeta_la_durabilidad_explicita_y_no_el_entorno`.
 
-## 2 · Medición REAL en la NAS (ARMv7, 242 MB RAM)
+## 2 · REAL measurement on the NAS (ARMv7, 242 MB RAM)
 
-Binario `mvm-nas-test` con `LUMEN_DURABILIDAD`, en `/volume1/backup/lumen-test/`.
+`mvm-nas-test` binary with `LUMEN_DURABILIDAD`, in `/volume1/backup/lumen-test/`.
 
-| Escrituras | `sync` | `nosync` | Factor |
+| Writes | `sync` | `nosync` | Factor |
 |---|---:|---:|---:|
-| 100 | 4.819 ms | **16,4 ms** | **294×** |
-| 1.000 | 63.359 ms | 192 ms | 330× |
-| **21.600** (6 h de barco a 1 Hz) | ~23 min (extrapolado) | **4.120 ms** | **~336×** |
+| 100 | 4,819 ms | **16.4 ms** | **294×** |
+| 1,000 | 63,359 ms | 192 ms | 330× |
+| **21,600** (6 h of boat at 1 Hz) | ~23 min (extrapolated) | **4,120 ms** | **~336×** |
 
-**El dato que cierra el diseño: un barco con 6 horas de corte sincroniza su
-bitácora en 4,1 segundos.** Con fsync por muestra serían 23 minutos.
+**The datum that closes the design: a boat with 6 hours of outage syncs its logbook in
+4.1 seconds.** With fsync per sample it would be 23 minutes.
 
-Y confirmado que la unificación funciona: el binario reporta
-`durabilidad=nosync` / `durabilidad=sync` y obedece.
+And confirmed that the unification works: the binary reports `durabilidad=nosync` /
+`durabilidad=sync` and obeys.
 
-## 3 · Qué significa para cada perfil
+## 3 · What it means for each profile
 
-| Perfil | Durabilidad | 21.600 muestras |
+| Profile | Durability | 21,600 samples |
 |---|---|---:|
-| barco | `lote` 64 | ~4,1 s (el lote agrupa; el fsync cae 1 de cada 64) |
-| enjambre | `nosync` | ~4,1 s |
-| ledger | `sync` | ~23 min ← **aquí sí se paga, y es correcto** |
-| config | `nosync` | instantáneo |
+| barco | `lote` 64 | ~4.1 s (the batch groups; the fsync falls 1 of every 64) |
+| enjambre | `nosync` | ~4.1 s |
+| ledger | `sync` | ~23 min ← **here it is paid, and it is correct** |
+| config | `nosync` | instant |
 
-El `sync` del ledger parece caro, pero es **la decisión correcta**: un registro
-contable no puede perder escrituras. Y un ledger no escribe 21.600 muestras de
-telemetría: escribe transacciones, muchas menos.
+The `sync` of the ledger seems expensive, but it is **the right decision**: an
+accounting record cannot lose writes. And a ledger does not write 21,600 telemetry
+samples: it writes transactions, far fewer.
 
-## 4 · Verificado
+## 4 · Verified
 
 ```
 escritura::tests::el_perfil_decide_si_el_store_va_sin_fsync          OK
@@ -74,18 +73,17 @@ escritura::tests::el_store_respeta_la_durabilidad_explicita_y_no_el_entorno  OK
 escritura::tests::los_cuatro_perfiles_traen_su_durabilidad           OK
 ```
 
-**183 tests, todos verdes.**
+**183 tests, all green.**
 
-## 5 · Lo que sigue pendiente y lo digo claro
+## 5 · What is still pending and I say it clearly
 
-1. **El `lote` no está medido como tal.** Lo medido son los extremos (`sync` y
-   `nosync`). El lote agrupa commits, y para ejercitarlo desde M haría falta
-   exponerlo en el intérprete. El dato de `nosync` en 4,1 s es una **cota
-   superior optimista**; el lote real estará entre 4,1 s y 23 min, y más cerca
-   del primero porque el fsync cae 1 de cada 64.
-2. **La replicación sigue sin estar en la NAS.** `mvm-nas` no usa
-   `lumen-nodo`: lo probado en la NAS es el **motor y LMDB**, no el envío por
-   QUIC ni la verificación de flota.
-3. **El nodo de pruebas escribe en `/volume1/backup/lumen-test/`**, separado de
-   neferu. Verificado que el `mvm-nas` de producción sigue con su binario del
-   7-oct.
+1. **The `lote` is not measured as such.** What is measured are the extremes (`sync`
+   and `nosync`). The batch groups commits, and to exercise it from M it would be
+   necessary to expose it in the interpreter. The `nosync` datum at 4.1 s is an
+   **optimistic upper bound**; the real batch will be between 4.1 s and 23 min, and
+   closer to the first because the fsync falls 1 of every 64.
+2. **Replication is still not on the NAS.** `mvm-nas` does not use `lumen-nodo`: what is
+   tested on the NAS is the **engine and LMDB**, not the sending over QUIC nor the fleet
+   verification.
+3. **The test node writes in `/volume1/backup/lumen-test/`**, separate from neferu.
+   Verified that the production `mvm-nas` still has its 7-oct binary.
