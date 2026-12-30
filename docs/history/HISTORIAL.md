@@ -8,6 +8,8 @@
 
 [Español](HISTORIAL_ES.md)
 
+> Not published on the site: excluded from the public site on purpose (19 Dec 2026). It lives in the repo and on GitHub.
+
 ---
 
 ## 2026-12-04 — Batch 1 of the docs study

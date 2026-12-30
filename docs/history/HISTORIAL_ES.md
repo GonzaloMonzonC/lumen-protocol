@@ -9,6 +9,8 @@
 > Regla: si en algún momento alguien busca «dónde estaba el documento X», la
 > respuesta tiene que estar aquí, no en un commit perdido.
 
+> No se publica en el sitio: excluido del sitio público a propósito (19-dic-2026). Vive en el repo y en GitHub.
+
 ---
 
 ## 2026-12-04 — Lote 1 del estudio de docs
