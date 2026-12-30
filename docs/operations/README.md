@@ -31,7 +31,8 @@
 | [nodos-experto-diseno.md](nodos-experto-diseno.md) | Knowledge nodes: one expert per domain | EN |
 | [nodos-experto-diseno_ES.md](nodos-experto-diseno_ES.md) | Nodos de conocimiento: un experto por dominio | ES |
 | [PROCEDIMIENTO-nodo-asus.md](PROCEDIMIENTO-nodo-asus.md) | PROCEDIMIENTO — conectar el Asus como nodo a cadences.app | ES |
-| [PUMP-ESTADO.md](PUMP-ESTADO.md) | `pump_estado()` — cierra la ambigüedad también en el ciclo completo | ES |
+| [PUMP-ESTADO.md](PUMP-ESTADO.md) | pump_estado() — closes the ambiguity in the full cycle too | EN |
+| [PUMP-ESTADO_ES.md](PUMP-ESTADO_ES.md) | pump_estado() — cierra la ambigüedad también en el ciclo completo | ES |
 | [QUIC-SERVIDOR-PARALELO.md](QUIC-SERVIDOR-PARALELO.md) | Servidor QUIC paralelo — de 10 a 40 barcos | ES |
 | [RAM-HUB-MEDIDA.md](RAM-HUB-MEDIDA.md) | RAM del hub — medida, y la conclusión no era la esperada | ES |
 | [VERIFICACION-POR-LOTES-NAS.md](VERIFICACION-POR-LOTES-NAS.md) | Verificación por lotes en la NAS — y por qué los sellos la hacen innecesaria | ES |
