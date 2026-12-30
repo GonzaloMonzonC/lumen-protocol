@@ -66,6 +66,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [DDP-DURABILIDAD-CONFIGURABLE.md](operations/DDP-DURABILIDAD-CONFIGURABLE.md) | [DDP-DURABILIDAD-CONFIGURABLE_ES.md](operations/DDP-DURABILIDAD-CONFIGURABLE_ES.md) | ✅ Pair |
 | [DDP-SYNC-VS-NOSYNC-NAS-PC.md](operations/DDP-SYNC-VS-NOSYNC-NAS-PC.md) | [DDP-SYNC-VS-NOSYNC-NAS-PC_ES.md](operations/DDP-SYNC-VS-NOSYNC-NAS-PC_ES.md) | ✅ Pair |
 | [DDP-DURABILIDAD-MEDIDA-NAS.md](operations/DDP-DURABILIDAD-MEDIDA-NAS.md) | [DDP-DURABILIDAD-MEDIDA-NAS_ES.md](operations/DDP-DURABILIDAD-MEDIDA-NAS_ES.md) | ✅ Pair |
+| [VERIFICACION-POR-LOTES-NAS.md](operations/VERIFICACION-POR-LOTES-NAS.md) | [VERIFICACION-POR-LOTES-NAS_ES.md](operations/VERIFICACION-POR-LOTES-NAS_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix
