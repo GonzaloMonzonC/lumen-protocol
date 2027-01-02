@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/). History predating this file
 lives in `git log` and the GitHub Releases.
 
-## [sin publicar]
+## [2027-01] — 2027-01-02
 
 ### Added
 
@@ -59,6 +59,24 @@ lives in `git log` and the GitHub Releases.
 
 ### Docs
 
+- **BENCHMARKS — pareja bilingüe (EN/ES) y re-medición con el motor 0.3.1 (2027-01-02).**
+  `BENCHMARKS_ES.md` nueva + fila en `TRANSLATIONS.md` (la página salía en `lang="es"`
+  con contenido en inglés). Re-medido en L13: motor nativo **~2× más rápido**
+  (compile 3,6→1,3 µs; bucle 100: 268→132 µs) y ledger al día (firmar+fsync
+  **511,9 µs**; hash 12→4,1 µs = 2,9×). Las secciones de julio (Apple Silicon) y
+  la de noviembre quedan marcadas como históricas/superadas.
+- **CORRECCIÓN grande: el `fsync` NO es gratis en NVMe.** `DDP-SYNC-VS-NOSYNC-NAS-PC`
+  decía 105 ms vs 105 ms (ratio 1,0×) en el PC. Re-medido con `bench_sync` (3 pasadas,
+  fichero nuevo por pasada): **22 ms vs 1 ms (22×)** y **361 ms vs 20 ms (18×)**, o sea
+  **~340 µs por `fsync`**. Causa del número viejo: `LUMEN_LMDB_NOSYNC=1` en el entorno
+  hace que AMBOS caminos sean nosync (`lmdb_store.rs:245`). Retirada la afirmación
+  «en SSD, sync es gratis» en `DDP-DURABILIDAD-CONFIGURABLE`.
+- **`DDP-DURABILIDAD-CONFIGURABLE` sección 3b: cuándo `nosync` es adecuado.** Tabla de
+  decisión (✅ telemetría 1 Hz, dron, config, cachés, importación masiva; ❌ ledger,
+  pago/auditoría, único rastro irreversible).
+- **RAG re-medido en L13** (20.010 trozos): 2,4 ms con índice vs 145,5 ms sin él (61×;
+  mediana de 3 pasadas), índice construido en 806,9 ms. El 283× citado era de dic-2026
+  con 31.971 trozos. Publicado en `lumen-mvm` y `lumen-wasm`.
 - `docs/protocol/DEVICES-CATALOGO.md`: regenerado — **114 devices, 0 sin documentar**
   (antes 92 devices, 45 sin doc). Descripciones añadidas para los devices nuevos.
 - `docs/protocol/DEVICES-NUEVOS-2026-12.md`: firma, salida, errores y uso de los
@@ -176,6 +194,12 @@ lives in `git log` and the GitHub Releases.
   [docs/architecture/DEVICE-GPU-MVM.md](docs/architecture/DEVICE-GPU-MVM.md).
 
 ### Fixed
+
+- **`lumen-nodo` no compilaba con `--features motor-lmdb`.** `lumen-m-light/src/ext.rs`
+  llamaba a `abrir()` en dos sitios sin guardar, y `abrir()` existe solo con la feature
+  `dll`; `lumen-nodo` declara `lumen-m-light` con `default-features = false`
+  (`["sqlite","lmdb"]`), así que `abrir()` no estaba en el scope (E0425 x2). Las dos
+  llamadas quedan bajo `#[cfg(feature = "dll")]`. Arregla el build de `bench_lumen`.
 - **LMDB — `KILL` no borraba nada cuando el subíndice era texto numérico
   (`^SESSION("llm",cliente,sesión,"hist","12")`).** El recorte de la memoria de
   conversación de los nodos avanzaba su contador pero no borraba: 28 mensajes
