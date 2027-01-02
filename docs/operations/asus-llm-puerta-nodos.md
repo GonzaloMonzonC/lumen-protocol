@@ -19,8 +19,8 @@ Worker asus-llm  ──┬─ cuota OK ──→ nodo elegido (round-robin) ─�
 | piece | where | what it does |
 |---|---|---|
 | **Worker `asus-llm`** | `lumen-wasm/workers/asus-llm` | stores the node key as a secret, counts the quota, shares between nodes |
-| **`asus-llm` tunnel** | `~/.cloudflared/asus-llm.yml` | `asus-llm.cadences.app → http://192.168.1.20:8142` |
-| **Asus node** | `192.168.1.20:8142` (LMDB) | serves `lumen-ds-memory-plus` (deepseek-flash) |
+| **`asus-llm` tunnel** | `~/.cloudflared/asus-llm.yml` | `asus-llm.cadences.app → http://127.0.0.1:8142` (L13 since 2027-01-02) |
+| **L13 node** | `127.0.0.1:8142` (LMDB, `C:\LUMEN\llmsrv\llm.lmdb`) | serves `lumen-ds-memory-plus` (deepseek-flash); formerly the Asus node |
 | **Neferu node** | `neferu-llm.cadences.app` | same gateway, switched off in the sharing until it has its key |
 
 ## The node key

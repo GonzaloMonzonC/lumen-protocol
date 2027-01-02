@@ -18,9 +18,76 @@ Worker asus-llm  ──┬─ cuota OK ──→ nodo elegido (round-robin) ─�
 | pieza | dónde | qué hace |
 |---|---|---|
 | **Worker `asus-llm`** | `lumen-wasm/workers/asus-llm` | guarda la clave del nodo como secreto, cuenta la cuota, reparte entre nodos |
-| **túnel `asus-llm`** | `~/.cloudflared/asus-llm.yml` | `asus-llm.cadences.app → http://192.168.1.20:8142` |
-| **nodo Asus** | `192.168.1.20:8142` (LMDB) | sirve `lumen-ds-memory-plus` (deepseek-flash) |
+| **túnel `asus-llm`** | `~/.cloudflared/asus-llm.yml` | `asus-llm.cadences.app → http://127.0.0.1:8142` (L13 desde el 2-ene-2027) |
+| **nodo L13** | `127.0.0.1:8142` (LMDB, `C:\LUMEN\llmsrv\llm.lmdb`) | sirve `lumen-ds-memory-plus` (deepseek-flash); antes era el nodo Asus |
 | **nodo Neferu** | `neferu-llm.cadences.app` | misma puerta, apagada en el reparto hasta tener su clave |
+
+## Migración a L13 (2-ene-2027)
+
+El nodo estaba en el Asus (`192.168.1.20:8142`) y la máquina dejó de estar en la red.
+Se reconstruyó la PDB en L13 y el túnel se reapuntó sin tocar ninguna aplicación:
+
+| pieza | antes | ahora |
+|---|---|---|
+| túnel `asus-llm.yml` | `→ http://192.168.1.20:8142` | `→ http://127.0.0.1:8142` |
+| nodo | Asus `C:\LUMEN\pdb.lmdb` | L13 `C:\LUMEN\llmsrv\llm.lmdb` |
+| arranque | — | tarea `lumen-llmsrv` (al iniciar sesión) + `nodo-l13/arranque_llmsrv_l13.bat` |
+| provider de Hermes | `basurl 192.168.1.20` | `https://asus-llm.cadences.app/v1` + token nuevo |
+| nombre del provider | `asus` | **`asus` (se queda)** — por eso nada más cambia |
+
+**La cadena `^LLMFREE` se rehízo**: el `nvidia/nemotron-3-super-120b:free` que era el
+`DEFAULT_MODEL` del binario **ya no existe en OpenRouter**. Cadena viva (probada una a una
+el 2-ene-2027): `nemotron-3-ultra-550b-a55b:free` → `particle-ai/particle-1:free` →
+`gemma-4-31b-it:free` → `z-ai/glm-5.3:free` → `nemotron-3.5-lightning:free` (los tres
+últimos daban 429 en el momento de montarlo: entran como respaldo).
+
+**Config que lleva la PDB** (todo en `^CONFIG`):
+
+```m
+S ^CONFIG("llm_key_openrouter")="<key>"
+S ^CONFIG("llm_key_deepseek")="<key>"
+S ^CONFIG("llm_tokens")="l13:<token>"
+```
+
+**Verificado**: `/health` → 200 (`nodo: L13`, `modo: free+ds`); sin token → 401;
+`lumen-free` → `via: free` (nemotron); `lumen-auto` → `via: deepseek`;
+`/v1/models` → 12 (5 de cadena + 7 alias); por el túnel → 200; y desde Hermes
+(`--provider custom:asus -m lumen-free`) → responde.
+
+### El eslabón que faltaba: la clave LUMEN del Worker
+
+El Worker **no** usa `^CONFIG("llm_tokens")`. Lee su registro de nodos de **KV**
+(`CUOTA` → `registro:nodos`): `[{nombre, url, clave, experto}]`, y esa `clave` es
+una **clave LUMEN** (`lm_<id 16hex>_<secreto 64hex>`). El nodo la valida así
+(`serve.rs`, `resolve_auth`):
+
+```
+^LLMKEY(<id>,"hash") == HMAC-SHA256(LUMEN_KEY_PEPPER || "lumen-dev-pepper", <secreto>)
+```
+
+Con la PDB rehecha, esa entrada **no existe** y el Worker recibe *«modelo no
+permitido»* / 401 aunque el túnel y el nodo estén perfectos. Como el secreto
+**no se guarda** (solo su hash), hay dos caminos: **crear una clave nueva con
+`POST /admin/keys` y actualizar el registro de KV**, o **registrar el hash de la
+clave que el Worker ya tiene** (lo que se hizo, sin tocar el Worker):
+
+```m
+S ^LLMKEY("<id>","hash")="<hmac-hex>"
+S ^LLMKEY("<id>","label")="worker-demo"
+S ^LLMKEY("<id>","role")="subscriber"
+S ^LLMKEY("<id>","workspace")="demo"
+```
+
+⚠️ `role` importa: el Worker solo admite `lumen-ds`, `lumen-ds-memory` y
+`lumen-ds-memory-plus` (`MODELOS` en `src/index.js`), y los alias de memoria
+exigen rol `subscriber` o superior. Y el `pepper` manda: si algún día se define
+`LUMEN_KEY_PEPPER`, todos los hashes guardados dejan de validar.
+
+Verificado el 2-ene-2027: `POST /v1/chat/completions` por el Worker con
+`lumen-ds-memory-plus` → 200, `model: deepseek-flash`, `via: deepseek`.
+
+⚠️ Si el Asus vuelve, **no basta con reconectar su túnel**: habría que crear otro
+hostname, porque `asus-llm.cadences.app` ya apunta a L13.
 
 ## La clave del nodo
 
