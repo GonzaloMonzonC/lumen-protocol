@@ -21,6 +21,7 @@
 | [faq-evaluadores.md](faq-evaluadores.md) | Frequently asked questions from someone evaluating LUMEN | EN |
 | [faq-evaluadores_ES.md](faq-evaluadores_ES.md) | Preguntas frecuentes de quien evalúa LUMEN | ES |
 | [M-LIGHT-WASM-JS.md](M-LIGHT-WASM-JS.md) | M-Light en JavaScript/WASM: la API del motor en el navegador (lo que usa lumen-wasm) | ES |
+| [GAS-WHAT-A-PROCESS-IS.md](GAS-WHAT-A-PROCESS-IS.md) | Gas and limits: a job does not last for ever; it is split into batches and the process observes itself | EN |
 | [MAP-FULL-DIAGNOSTICO.md](MAP-FULL-DIAGNOSTICO.md) | The "flow control" was not flow control: it was `MDB_MAP_FULL` | EN |
 | [MAP-FULL-DIAGNOSTICO_ES.md](MAP-FULL-DIAGNOSTICO_ES.md) | El "control de flujo" no era control de flujo: era `MDB_MAP_FULL` | ES |
 | [pdb-first-architecture.md](pdb-first-architecture.md) | PDB-First Persistence Architecture | EN |

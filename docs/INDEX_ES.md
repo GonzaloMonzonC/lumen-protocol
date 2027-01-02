@@ -11,6 +11,7 @@ Bienvenido: esta es la documentación de **LUMEN** — el protocolo, la arquitec
 | [Quickstart](../QUICKSTART_ES.md) / [English](../QUICKSTART.md) | De cero a un stack LUMEN local |
 | [Arquitectura](architecture/README_ES.md) | Cognitive OS, PDB, MVM y el modelo de ejecución |
 | [M-Light en WASM/JS](architecture/M-LIGHT-WASM-JS.md) | La API JS/WASM del motor en el navegador (lo que usa `lumen-wasm`) |
+| [Gas: un proceso aquí no es un proceso eterno](architecture/GAS-QUE-ES-UN-PROCESO_ES.md) | Por qué un job no dura toda la vida, cómo se parte en lotes y por qué el proceso debe observarse a sí mismo |
 | [Protocolo y ledger](protocol/README_ES.md) | Wire, DDP, hechos firmados y pruebas |
 | [Seguridad](security/README_ES.md) | PQC híbrida, TLS e identidad de flota |
 | [Investigación](research/README_ES.md) | Benchmarks, estudios y papers |

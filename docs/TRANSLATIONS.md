@@ -110,6 +110,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 | [ESTADO-sesion-nov23.md](history/ESTADO-sesion-nov23.md) | [ESTADO-sesion-nov23_ES.md](history/ESTADO-sesion-nov23_ES.md) | ✅ Pair |
 | [FLOTA-CON-DEFENSAS.md](security/FLOTA-CON-DEFENSAS.md) | [FLOTA-CON-DEFENSAS_ES.md](security/FLOTA-CON-DEFENSAS_ES.md) | ✅ Pair |
 | [ED25519-EN-ARM-DIAGNOSTICO.md](security/ED25519-EN-ARM-DIAGNOSTICO.md) | [ED25519-EN-ARM-DIAGNOSTICO_ES.md](security/ED25519-EN-ARM-DIAGNOSTICO_ES.md) | ✅ Pair |
+| [GAS-WHAT-A-PROCESS-IS.md](architecture/GAS-WHAT-A-PROCESS-IS.md) | [GAS-QUE-ES-UN-PROCESO_ES.md](architecture/GAS-QUE-ES-UN-PROCESO_ES.md) | ✅ Pair |
 
 The remaining documents are Spanish-first (no English counterpart yet): they keep `X.md`
 and the site marks them "written in Spanish". Convention: **English without suffix

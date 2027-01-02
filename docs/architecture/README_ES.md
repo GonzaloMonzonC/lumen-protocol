@@ -19,6 +19,7 @@
 | [DEMO-DE-VOZ_ES.md](DEMO-DE-VOZ_ES.md) | Demo de voz — el bucle cognitivo hablando: director de voz, diccionario de pronunciación, informe determinista (lo medido) | ES |
 | [EXTENSIBILIDAD-MVM.md](EXTENSIBILIDAD-MVM.md) | EXTENSIBILIDAD — MVM (Lumen M-Light) — Acceso a Internet (F1) | ES |
 | [M-LIGHT-WASM-JS_ES.md](M-LIGHT-WASM-JS_ES.md) | M-Light en JavaScript/WASM: la API del motor en el navegador (lo que usa lumen-wasm) | ES |
+| [GAS-QUE-ES-UN-PROCESO_ES.md](GAS-QUE-ES-UN-PROCESO_ES.md) | Gas y límites: un job no dura toda la vida; se parte en lotes y el proceso se observa a sí mismo | ES |
 | [MAP-FULL-DIAGNOSTICO.md](MAP-FULL-DIAGNOSTICO.md) | The "flow control" was not flow control: it was `MDB_MAP_FULL` | EN |
 | [MAP-FULL-DIAGNOSTICO_ES.md](MAP-FULL-DIAGNOSTICO_ES.md) | El "control de flujo" no era control de flujo: era `MDB_MAP_FULL` | ES |
 | [pdb-first-architecture.md](pdb-first-architecture.md) | PDB-First Persistence Architecture | EN |
