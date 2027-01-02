@@ -270,12 +270,18 @@ impl LmdbStore {
             // su primera asignacion grande («memory allocation of 1179648 bytes
             // failed» en la NAS, 7-dic-2026). Se deduce del fichero: 2x su tamaño,
             // mínimo 128 MB (suficiente para una PDB nueva).
-            None if cfg!(target_pointer_width = "32") => {
+            None => {
+                // 02-ene-2027: en 64 bits era un 1024 PLANO, y una PDB que
+                // crecia lo tocaba (data.mdb a 1.073.741.824 bytes exactos, la
+                // carga del corpus del protocolo se quedo a 21.168 de 66.752
+                // trozos sin decir nada de por que). Ahora se deduce del
+                // fichero, como en 32 bits: 2x su tamano, minimo 128 MB.
+                // `crecer_mapa()` sigue doblando si aun se llena.
                 let f = std::path::Path::new(dir).join("data.mdb");
                 let bytes = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
-                (((bytes / (1024 * 1024)) * 2).max(128) as usize).min(1400)
+                let base = ((bytes / (1024 * 1024)) * 2).max(128) as usize;
+                if cfg!(target_pointer_width = "32") { base.min(1400) } else { base }
             }
-            None => 1024,
         };
         // 32-bit: el mapa debe caber en el espacio de direcciones (DS216se:
         // 2048 MB = ENOMEM; 1536 MB OK). Clamp de seguridad.
@@ -440,6 +446,12 @@ impl LmdbStore {
                             return Err(format!("{e} (mapa en el techo: {} MB)", self.mapsize_mb));
                         }
                     }
+                    Err(e) if Self::es_mapa_lleno(&e) => {
+                        return Err(format!(
+                            "{e} · el mapa LMDB sigue lleno tras {intentos} ampliaciones ({} MB). Sube LUMEN_LMDB_MAPSIZE_MB o libera espacio.",
+                            self.mapsize_mb
+                        ))
+                    }
                     Err(e) => return Err(e),
                 },
                 Err(e) if Self::es_mapa_lleno(&e) && intentos < 8 => {
@@ -448,6 +460,12 @@ impl LmdbStore {
                     if !self.crecer_mapa()? {
                         return Err(format!("{e} (mapa en el techo: {} MB)", self.mapsize_mb));
                     }
+                }
+                Err(e) if Self::es_mapa_lleno(&e) => {
+                    return Err(format!(
+                        "{e} · el mapa LMDB sigue lleno tras {intentos} ampliaciones ({} MB). Sube LUMEN_LMDB_MAPSIZE_MB o libera espacio.",
+                        self.mapsize_mb
+                    ))
                 }
                 Err(e) => return Err(e),
             }
