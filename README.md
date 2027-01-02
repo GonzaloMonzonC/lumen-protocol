@@ -1,64 +1,94 @@
 <p align="center">
   <br>
-  <h1 align="center">◆ LUMEN Protocol</h1>
-  <p align="center"><strong>The open substrate for AI agents that think, remember and prove.</strong></p>
-  <p align="center"><em>Binary transport · shared-memory cognition · MVM runtime · verifiable multi-node facts — MIT licensed</em></p>
+  <h1 align="center">◆ LUMEN</h1>
+  <p align="center"><strong>Build. Run. Scale. — the runtime where an application's data, logic and processes live in one place.</strong></p>
+  <p align="center"><em>Not a framework. Not a database. Not a server. All of it in one environment — MIT licensed</em></p>
   <p align="center">
-    LUMEN gives an agent a fast wire, a persistent brain and an auditable trail.
+    Your application is written <strong>there</strong> and stays <strong>there</strong>: the store, the process that
+    answers its requests, the logic that decides what to do with them, the AI that reasons about them,
+    and the devices that reach the GPU, the shell or an HTTP call.
     <br>
-    The ledger is how another node proves what happened <strong>without trusting the node that wrote it</strong>.
+    Nothing to assemble out of four technologies that then have to be kept together.
   </p>
   <br>
 </p>
 
 <p align="center">
-  <strong>Open metal:</strong> binary transports, PDB/MVM cognitive state, 98 MCP tools, agent runtime, signed facts and fleet identity.
+  <strong>Open metal:</strong> MVM runtime · PDB persistent state · M routines and devices (GPU, shell, HTTP) · native AI gateway · cluster identity and signed facts.
   <br>
-  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Start here (ES)</strong></a> · <a href="docs/architecture/COGNITIVE_OS_ES.md"><strong>🧠 Cognitive OS docs</strong></a> · <a href="docs/protocol/LEDGER.md"><strong>⚖️ The ledger</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
+  <a href="QUICKSTART.md"><strong>🚀 Quickstart</strong></a> · <a href="QUICKSTART_ES.md"><strong>Start here (ES)</strong></a> · <a href="https://lumen.cadences.app"><strong>🌐 Website</strong></a> &nbsp;|&nbsp;
   <a href="INSTALL.md"><strong>🚀 Install in Hermes Agent</strong></a>
   <br>
-  <strong>✅ PDB/MVM + 98 MCP tools + 312 node/ledger tests green · works with Hermes</strong>
+  <strong>✅ 0 runtime dependencies · one native binary (17 MB) · 1.3 MB in the browser · runs on a laptop, a NAS, or a browser tab</strong>
   <br>
   <a href="https://colab.research.google.com/github/GonzaloMonzonC/lumen-protocol/blob/main/examples/colab/lumen_demo.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a>
-  <strong>Try the full stack (MVM + PDB + M-Light + Astrid) in your browser — GPU optional</strong>
+  <strong>Try the full stack (MVM + PDB + M-Light) in your browser — GPU optional</strong>
 </p>
 
 ---
 
-## What LUMEN is — four layers, one substrate
+## Proof of the button: we lost a node, and the system was back in minutes
 
-LUMEN is not a single feature. It is four layers that fit together:
+The Asus machine that served one of our production nodes went off the network — hardware we could not
+reach, and **no backup of its database**. The node carried an LLM gateway, an M-routine corpus and the
+access keys that other systems used.
 
-| Layer | What it gives an agent | What ships |
+What it took:
+
+- **The tunnel was repointed in minutes** (`asus-llm.cadences.app` → the new host). No application had to be
+  touched: every client kept calling the same hostname.
+- **The database was rebuilt from zero**, not restored: provider keys, model chain, access tokens,
+  workspace roles — all of it is `S ^CONFIG(...)` and `S ^LLMFREE(n)=...`, configuration that lives
+  **inside the node** and is written in a script, not in a dashboard of the cloud vendor.
+- **The application kept its name.** The client registry still says `asus-llm`; nobody had to redeploy.
+
+That is the difference between *a substrate for agents* and *an application server with AI inside it*:
+when the machine under an application disappears, you re-create the **node**, and the node **is** the
+application — its data, its routines, its devices, its AI, its identity. No orchestration layer to
+re-plumb, no cluster to re-form, no backup to wait for.
+
+A node is not a container. It is the unit of deployment: **minutes to bring a production node back**,
+on whatever metal is available.
+
+---
+
+## What LUMEN is — one environment, not four technologies
+
+An application needs a place to keep its data, a process that answers requests, something that decides
+what to do with them, and — these days — something that reasons. Usually those are four products glued
+together, and the glue is the part that breaks.
+
+LUMEN puts all of it in the same environment:
+
+| Piece | What it is in LUMEN | It is not |
 |---|---|---|
-| **Wire** | A faster, smaller path than JSON-RPC | Hyb128 framing, static/session dictionaries, zero-copy SHM, TCP/WebSocket/QUIC, ChaCha20-Poly1305 and hybrid PQC |
-| **State** | Memory that behaves like a cognitive substrate, not a RAG patch | PDB hierarchical globals, LMDB/SQLite engines, MQL, transactional state, M-Light |
-| **Runtime** | Agents that run and coordinate instead of being stateless request handlers | MVM autonomous processes, Poli/Smith, 98 MCP tools, Hermes plugin |
-| **Trust** | Facts that can cross a node boundary and still be proven | Ed25519+ML-DSA signed facts, hash chain, block seals, Merkle proofs, fleet identity, partition reconvergence |
+| **Store** | PDB: hierarchical globals with MUMPS inheritance, `$LOCK`, auto-indexes, triggers, WAL, transactional state | a database you bolt on |
+| **Logic** | M routines — the application is written as routines, versioned and atomic | a framework with a build step |
+| **Process** | MVM: the runtime that runs those routines, autonomously and persistently | a request handler that forgets everything |
+| **Devices** | Native capabilities the M language calls like functions — GPU, shell, HTTP, JSON, RAG, the browser | an SDK you have to wrap |
+| **AI, natively** | An OpenAI-compatible LLM gateway **inside the node**: model chain, memory over the node's own corpus, access tokens, quotas | an external service with an API key in an env var |
+| **Identity** | A node key, signed facts, a ledger, a fleet of nodes that reconverge | a cloud account |
 
-The **blockchain-style ledger is one layer, not the headline.** It is not a generic consensus chain
-or the whole product; it is the trust layer that makes multi-node agent work auditable. The wire,
-PDB, MVM and tool surface are what make that trust layer useful to an agent in the first place.
-The ledger is optional for a single-process agent; it becomes essential when a fact has to survive a
-node boundary.
+The ledger is not the headline: it is the trust layer that lets a fact survive a node boundary, and it
+is optional inside a single node. The wire, the store, the runtime and the devices are what make that
+trust useful.
 
-### What the blockchain aspect, security and nodes unlock
+**AI is not an add-on.** The node *serves* its own models (`lumen-mvm --serve`): a
+`/v1/chat/completions` gateway with a free model chain as fallback to a paid one, memory injected from
+the node's own corpus with a mandatory citation (or `NO_CONSTA`), per-client keys with roles and
+quotas, and MCP on the same port. A node with no LLM configured is a node; a node with it is an
+application that thinks. Same binary, same database, same file.
 
-- **Blockchain / ledger aspect — provenance without central trust.** A node can verify a fact against
-  the fleet root instead of trusting the writer.
-- **Ledger — selective proof.** A 975-byte Merkle inclusion proof can prove one fact inside a
-  1.38 MB series.
+### What the nodes, security and ledger unlock
+
 - **Nodes — partitions that do not silently lose history.** Both halves keep working; when they
   reconnect they reconverge, and a real disagreement becomes a signed conflict fact.
 - **Security — a smaller blast radius.** Encrypted transport, macaroons and hybrid ML-KEM/ML-DSA make
   the trust layer something you can expose to other nodes.
-- **Nodes — operational identity.** Fleet certificates bind a node to a root; revocation, rotation
-  and hybrid PQC keep that identity usable beyond the lab.
-
-None of those claims requires LUMEN to be *only* a ledger. They are the payoff of the
-ledger/security/node layer sitting underneath a much broader agent substrate.
-
----
+- **Ledger — selective proof.** A 975-byte Merkle inclusion proof can prove one fact inside a
+  1.38 MB series.
+- **Operational identity.** Fleet certificates bind a node to a root; revocation, rotation and hybrid
+  PQC keep that identity usable beyond the lab.
 
 ## If you are evaluating this for an architecture decision
 
@@ -96,11 +126,12 @@ substrate — **it is not the whole product.** Around it sits a binary wire, a p
 | No defence against a compromised node | **Epoch bound + custody chain**: a node cannot declare `epoch = 999999` and win |
 | Is the engine | **Is one of two engines** — the node picks SQLite or LMDB by profile |
 
-**The one-sentence version:** LUMEN is a binary cognitive substrate where agents run, remember and
-coordinate — and when facts cross nodes, the ledger lets another node verify them **without trusting
-the writer**.
+**The one-sentence version:** LUMEN is an application runtime with AI inside it — the store, the
+logic, the process and the model live in one node — and when facts cross node boundaries, the ledger
+lets another node verify them **without trusting the writer**.
 
-The wire, PDB, MVM and 98-tool surface make that useful; the ledger makes it provable across nodes.
+The store, the routines and the runtime make it an application; the ledger makes it provable across
+nodes.
 None of those layers is optional, and the ledger is not the whole story.
 
 > Where the ledger lives: [`lumen-nodo`](implementations/rust/lumen-nodo/) — **312 tests**, all
@@ -137,17 +168,31 @@ Full status, threat model, limits and verification commands: **[docs/security/po
 
 ---
 
-## 🌍 Why LUMEN exists — the three bets
+## 🌍 Why LUMEN exists — the application server, not the glue
 
-> *"The world is trying to make AI societies run on slow web architectures from the 2010s. We built an execution engine that is binary and hierarchical at the edge, where agents are not scripts connected by APIs but cognitive threads sharing the same physical memory, auditing each other in real time."*
+> *"Everyone is busy adding an agent to their stack. We built the place where the application already
+> is: its data, its logic, its processes and its AI, in one node. When the machine under it disappears,
+> you bring the node back — in minutes — and the application comes back with it."*
 
-Three bets. Three walls the industry will hit:
+Three bets. Three walls the industry is about to hit:
 
-**1. The I/O collapse (the JSON-RPC problem).** While a human talks to an LLM, JSON latency is invisible. When 10 agents debate, extract data, review schemas and run retrospectives, the system becomes I/O-bound — the wire, not the model, is the bottleneck. The inevitable future of multi-agent orchestration is **binary transport and shared zero-copy memory at the edge**. LUMEN ships it: **12.4% smaller on a realistic mixed workload (up to 58% on key-heavy payloads)**, Level 2 SHM (mmap ring buffers, zero kernel copies, sub-ms latency). *Measured with `examples/cost-calculator/cost_calculator.py`; see the full table below. Bytes on the wire, not latency.*
+**1. Four technologies, one glue layer that breaks.** A real application today is a database, a language
+runtime, a queue/worker and an LLM API, held together by configuration. Each piece has its own
+deployment, its own backup story, its own IAM. The failure is never in one of them — it is in the glue.
+LUMEN collapses all of it into **one environment**: PDB (store), M routines (logic), MVM (process), and
+**native devices** for what the logic needs to reach — GPU, shell, HTTP, JSON, the browser.
 
-**2. The end of the "RAG memory" patch.** Giving agents memory by force-injecting vector databases into stateless architectures is a patch — vectors are an index, not a memory. The real future of artificial cognition is **transactional, structured, hierarchical state that acts as native cognitive memory**: a virtual machine on disk where decisions, dictionaries and behavioral patterns live intrinsically in the infrastructure. That is **PDB + MVM**: MUMPS (1966) heritage globals, `$LOCK`, `^IDX` auto-indexes, `ON SET`/`ON KILL` triggers, WAL journaling, 15 μs/GET — and an M Virtual Machine running autonomous, persistent processes.
+**2. AI as another service with a key in an env var.** AI is not an integration in LUMEN: the node
+**serves** models. `lumen-mvm --serve` is an OpenAI-compatible gateway with its own model chain,
+memory over the node's corpus with mandatory citation (or `NO_CONSTA`), per-client keys with roles and
+quotas, and MCP on the same port. The corpus, the memory and the model are the node's own — not a
+vendor's.
 
-**3. Software Factory, not a developer framework.** The mainstream is hostage to Python/TypeScript, and the human should not have to touch the metal. LUMEN is the **open metal** of a full cognitive OS: agents that write their own M logic, share the same memory, and execute deterministically at the edge. On top of this repo, Cadences Lab has built **[ECOS](https://ecos.cadenceslab.com)** (Edge Cognitive Operating System) — the orchestration layer where specialized agents run as teams and the human acts as Chief Operating Officer. That layer is proprietary; the metal below it is MIT.
+**3. The unit of deployment is the node, not the container.** A node is one binary with its own
+database: its identity, its data, its routines, its AI. Move it by repointing a tunnel; rebuild it by
+writing the configuration the node already reads (`^CONFIG(...)`), not by restoring a backup. When a
+machine is lost, the answer is not an incident — **the node comes back in minutes**. We did exactly
+that, with no backup at all (see *Proof of the button* above).
 
 **Layer map**
 

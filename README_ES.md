@@ -1,38 +1,82 @@
 <p align="center">
   <br>
-  <h1 align="center">◆ LUMEN Protocol</h1>
-  <p align="center"><strong>El transporte binario abierto para sociedades de agentes IA</strong></p>
-  <p align="center"><em>Zero-copy · jerárquico · edge — licencia MIT</em></p>
+  <h1 align="center">◆ LUMEN</h1>
+  <p align="center"><strong>Construye. Ejecuta. Escala. — el runtime donde los datos, la lógica y los procesos de una aplicación viven en un solo sitio.</strong></p>
+  <p align="center"><em>No es un framework. No es una base de datos. No es un servidor. Todo eso en el mismo entorno — licencia MIT</em></p>
   <p align="center">
-    El resto del mundo intenta hacer correr sociedades de IA sobre arquitecturas web lentas de los años 2010.
+    Una aplicación se escribe <strong>ahí</strong> y se queda <strong>ahí</strong>: el almacén, el proceso que
+    atiende sus peticiones, la lógica que decide qué hacer con ellas, la IA que razona sobre ellas
+    y los dispositivos que llegan a la GPU, al shell o a una llamada HTTP.
     <br>
-    LUMEN las hace correr sobre <strong>memoria binaria, jerárquica y zero-copy en el edge</strong>.
+    No hay que ensamblarla a partir de cuatro tecnologías que luego hay que mantener juntas.
   </p>
   <br>
 </p>
 
 <p align="center">
-  <strong>Este repo es el metal abierto de LUMEN:</strong> protocolo binario, transporte zero-copy, estado cognitivo PDB/MVM, 129 herramientas MCP.
+  <strong>Este repo es el metal abierto de LUMEN:</strong> runtime MVM · estado persistente PDB · rutinas M y dispositivos (GPU, shell, HTTP) · gateway de IA nativo · identidad de flota y hechos firmados.
   <br>
   <a href="QUICKSTART_ES.md"><strong>🚀 Empezar aquí</strong></a> · <a href="QUICKSTART.md">Quickstart (EN)</a> · <a href="https://lumen.cadences.app"><strong>🌐 Web</strong></a> &nbsp;|&nbsp;
-  <a href="INSTALL.md"><strong>🚀 Instalar en Hermes Agent</strong></a> &nbsp;|&nbsp;
-  <a href="docs/architecture/COGNITIVE_OS_ES.md"><strong>🧠 Docs del Cognitive OS</strong></a> &nbsp;|&nbsp;
-  <strong>✅ SHM zero-copy Nivel 2 · hasta 58% menos tráfico · 4 servidores MCP · funciona con Hermes</strong>
+  <a href="INSTALL.md"><strong>🚀 Instalar en Hermes Agent</strong></a>
+  <br>
+  <strong>✅ 0 dependencias en runtime · un binario nativo (17 MB) · 1,3 MB en el navegador · corre en un portátil, una NAS o una pestaña</strong>
 </p>
 
 ---
 
-## 🌍 Por qué existe LUMEN — la visión
+## La prueba del botón: se cayó un nodo y el sistema volvió en minutos
 
-> *"El mundo intenta hacer correr sociedades de IA sobre arquitecturas web lentas de los años 2010. Nosotros hemos construido un motor de ejecución binario y jerárquico en el edge, donde los agentes no son scripts conectados por APIs, sino hilos cognitivos que comparten la misma memoria física y se auditan mutuamente en tiempo real."*
+La máquina Asus que servía uno de nuestros nodos de producción salió de la red — hardware al que no
+podíamos llegar y **sin copia de seguridad de su base de datos**. El nodo llevaba un gateway de IA,
+un corpus de rutinas M y las claves de acceso que usaban otros sistemas.
+
+Lo que hizo falta:
+
+- **El túnel se reapuntó en minutos** (`asus-llm.cadences.app` → la máquina nueva). Ninguna aplicación
+  hubo que tocarla: todos los clientes siguieron llamando al mismo hostname.
+- **La base de datos se reconstruyó desde cero**, no se restauró: claves de proveedor, cadena de
+  modelos, tokens de acceso, roles y espacios de trabajo — todo eso son `S ^CONFIG(...)` y
+  `S ^LLMFREE(n)=...`, configuración que vive **dentro del nodo** y se escribe en un script, no en el
+  panel de un proveedor de nube.
+- **La aplicación conservó su nombre.** El registro de clientes sigue diciendo `asus-llm`; no hubo que
+  redesplegar nada.
+
+Esa es la diferencia entre *un substrato para agentes* y *un servidor de aplicaciones con IA dentro*:
+cuando la máquina de debajo de una aplicación desaparece, se recrea **el nodo** — y el nodo **es** la
+aplicación: sus datos, sus rutinas, sus dispositivos, su IA, su identidad. No hay capa de orquestación
+que re-cablear, ni clúster que re-formar, ni backup que esperar.
+
+Un nodo no es un contenedor. Es la unidad de despliegue: **minutos para devolver un nodo de
+producción**, sobre el metal que haya.
+
+---
+
+## 🌍 Por qué existe LUMEN — el servidor de aplicaciones, no el pegamento
+
+> *"Todos están ocupados añadiendo un agente a su stack. Nosotros hemos construido el sitio donde la
+> aplicación ya está: sus datos, su lógica, sus procesos y su IA, en un nodo. Cuando la máquina que
+> tiene debajo desaparece, se recupera el nodo — en minutos — y la aplicación vuelve con él."*
 
 Tres apuestas. Tres muros con los que la industria va a chocar:
 
-**1. El colapso del I/O (el problema JSON-RPC).** Mientras un humano habla con un LLM, la latencia del JSON es invisible. Cuando 10 agentes debaten, extraen datos, revisan esquemas y hacen retrospectivas, el sistema se vuelve I/O-bound — el cable, no el modelo, es el cuello de botella. El futuro inevitable de la orquestación multi-agente es el **transporte binario y la memoria compartida zero-copy en el edge**. LUMEN ya lo trae, con datos: **hasta 58% menos tráfico, SHM Nivel 2 (ring buffers mmap, cero copias de kernel, latencia sub-ms), hasta 20K llamadas/seg (state_snapshot) en stress tests empresariales, streams de tokens 46% más pequeños**.
+**1. Cuatro tecnologías y una capa de pegamento que se rompe.** Una aplicación real hoy es una base de
+datos, un runtime de lenguaje, una cola/motor de trabajos y una API de LLM, unidos por configuración.
+Cada pieza tiene su despliegue, su forma de hacer copia de seguridad y su IAM. El fallo no está nunca
+en una de ellas: está en el pegamento. LUMEN lo colapsa en **un solo entorno**: PDB (almacén),
+rutinas M (lógica), MVM (proceso) y **dispositivos nativos** para lo que la lógica necesita alcanzar
+— GPU, shell, HTTP, JSON, el navegador.
 
-**2. El fin del parche de la "memoria RAG".** Dar memoria a los agentes inyectando bases vectoriales a la fuerza en arquitecturas stateless es un parche — los vectores son un índice, no una memoria. El futuro real de la cognición artificial es el **estado transaccional, estructurado y jerárquico que actúa como memoria cognitiva nativa**: una máquina virtual en disco donde las decisiones, los diccionarios y los patrones de comportamiento viven intrínsecamente en la infraestructura. Eso es **PDB + MVM**: globals con herencia MUMPS (1966), `$LOCK`, auto-índices `^IDX`, triggers `ON SET`/`ON KILL`, WAL, 15 μs/GET — y una Máquina Virtual M ejecutando procesos autónomos y persistentes.
+**2. La IA como otro servicio con una clave en una variable de entorno.** En LUMEN la IA no es una
+integración: el nodo **sirve** modelos. `lumen-mvm --serve` es un gateway compatible con OpenAI, con
+su propia cadena de modelos, memoria sobre el corpus del nodo con cita obligatoria (o `NO_CONSTA`),
+claves por cliente con roles y cuotas, y MCP en el mismo puerto. El corpus, la memoria y el modelo son
+del nodo — no de un proveedor.
 
-**3. Software Factory, no un framework para developers.** El mainstream está secuestrado por Python/TypeScript, y el humano no debería tener que tocar el metal. Sobre este metal abierto, Cadences Lab ha construido **ECOS** (Edge Cognitive Operating System) — la capa de orquestación propietaria donde el humano actúa como Director de Operaciones y los agentes especializados ejecutan en equipos. Este repo es la capa abierta (MIT); la orquestación y la lógica de negocio viven por encima.
+**3. La unidad de despliegue es el nodo, no el contenedor.** Un nodo es un binario con su propia base
+de datos: su identidad, sus datos, sus rutinas, su IA. Se mueve reapuntando un túnel; se reconstruye
+escribiendo la configuración que el nodo ya lee (`^CONFIG(...)`), no restaurando una copia. Cuando se
+pierde una máquina no hay incidente — **el nodo vuelve en minutos**. Lo hicimos exactamente así, sin
+ningún backup (ver *La prueba del botón* arriba).
 
 **Mapa de capas**
 
