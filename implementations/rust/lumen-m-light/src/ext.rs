@@ -235,6 +235,7 @@ pub fn ext_call(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         .split_once(':')
         .ok_or_else(|| "ext:call: usa \"<lib>:<func>\" (ej: \"suma:suma\")".to_string())?;
     let (nombre, ruta) = validar(host, nombre_lib.trim())?;
+    #[cfg(feature = "dll")]
     abrir(&nombre, &ruta)?;
     #[cfg(feature = "dll")]
     {
@@ -280,6 +281,7 @@ pub fn ext_list(host: &MemoryHost, args: &[Value]) -> Result<Value, String> {
         return Err("uso: $DEVICE(\"ext:list\",\"<lib>\")".to_string());
     }
     let (nombre, ruta) = validar(host, a[0].trim())?;
+    #[cfg(feature = "dll")]
     abrir(&nombre, &ruta)?;
     #[cfg(feature = "dll")]
     {

@@ -8,6 +8,7 @@
 > | Section | Machine | Date | Authority |
 > |---|---|---|---|
 > | [Re-measurement — January 2027](#re-measurement--january-2027-engine-031) | Lenovo L13, i7-10510U | **2027-01-02** | ✅ **Current.** Same machine and harness, 3 passes, CPU load 4–10 % before each. |
+> | [Ledger — re-measurement January 2027](#ledger--re-measurement-january-2027-engine-031) | Lenovo L13, i7-10510U | **2027-01-02** | ✅ **Current.** `bench_lumen`, p50 over 2–10 k ops. `fsync` still the ceiling (≈512 µs). |
 > | [Native engine — sin frontier](#native-engine--sin-frontier-added-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ⚠️ Superseded by January 2027 re-measurement (pre-Dec optimisations). |
 > | [Nodo inmo completo en L13 — enero 2027](#nodo-inmo-completo-en-l13--enero-2027) | Lenovo L13, i7-10510U, NVMe, Vulkan iGPU | **2027-01-01** | ✅ **Current for a full node.** HTTP routes, geo cross GPU vs CPU, NVMe I/O. |
 > | [Diciembre 2026 — motor en el asus](#diciembre-2026-motor-en-el-asus) | asus, Windows | **2026-12-29** | ⚠️ Kept as the M-Light change log (25–29 Dec). Route timings superseded by the L13 section. |
@@ -165,6 +166,29 @@ LMDB lee por páginas de forma mayoritariamente aleatoria (`^GEO`, `^RUTINAS`, `
 que ese ~1000× en latencia aleatoria es la explicación más probable de los `altas`/`estado`
 en milisegundos. **El HDD no está medido aquí** (solo había NVMe; el `Z:` es un NAS por SMB):
 la columna HDD es referencia conocida y debe tratarse como tal.
+
+## Ledger — re-measurement January 2027 (engine 0.3.1)
+
+Same L13, same harness (`bench_lumen`, `--features motor-lmdb`), 2 000–10 000 ops, p50.
+Also fixed the build for `lumen-nodo` (it declares `default-features = false`, so
+`ext.rs` failed to compile without the `dll` feature — two unguarded `abrir()` calls).
+
+| Operation (p50) | 2026-11-27 | **2027-01-02** | change |
+|---|---:|---:|---:|
+| Read LMDB | 2,6 µs | **2,2 µs** | 1,2× |
+| Read LMDB, durable store | 3,2 µs | **2,5 µs** | 1,3× |
+| Hash one fact (SHA-256) | 12 µs | **4,1 µs** | 2,9× |
+| Write LMDB, `nosync` | 27 µs | **19,6 µs** | 1,4× |
+| Sign (Ed25519) | 36 µs | **29,9 µs** | 1,2× |
+| Verify signature | 68 µs | **49,9 µs** | 1,4× |
+| Write LMDB, durable | 495 µs | **354 µs** | 1,4× |
+| **Sign + write, durable (`fsync`)** | **553 µs** | **511,9 µs** | 1,08× |
+| Rebuild 10 200 decisions | 112 ms | **84,3 ms** | 1,3× |
+| Digest 10 200 facts | 57 ms | **45,6 ms** | 1,25× |
+
+**The honest headline does not change: `fsync` is the ceiling (≈512 µs p50, p99 1,8 ms,
+p99.9 23 ms).** Every non-durable piece got 1,2–2,9× faster (hashing 2,9×), but signing +
+persisting a fact is bound by the disk flush. That is the number to cite for a decision.
 
 ## Micro-operations (microseconds)
 
