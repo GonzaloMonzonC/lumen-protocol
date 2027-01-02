@@ -86,6 +86,23 @@ exigen rol `subscriber` o superior. Y el `pepper` manda: si algún día se defin
 Verificado el 2-ene-2027: `POST /v1/chat/completions` por el Worker con
 `lumen-ds-memory-plus` → 200, `model: deepseek-flash`, `via: deepseek`.
 
+### Lo que neferu tiene y L13 no (pendiente si se migra)
+
+`/health` de neferu dice `modo: free+ds+tom`; el de L13, `free+ds`. **`tom` es la fuente 2
+(Workers AI)** y se enciende con dos claves en la PDB:
+
+```m
+S ^CONFIG("tom_worker_url")="<url del Worker>"
+S ^CONFIG("ddp_hmac_key")="<clave HMAC>"
+```
+
+Sus modelos salen por `/v1/models` como `tom/QWEN`, `tom/FAST`, `tom/GRANITE`, `tom/CHEAP`.
+Sin esas dos claves, un nodo que sustituya a neferu **sirve menos** que el original.
+
+Y el token del nodo: el que manda es `/volume1/backup/neferu/llmsrv.key` **en la NAS**
+(32 car.), no el que guarda Hermes en `LUMEN_LLM_TOKEN_NEFERU` (era de 48 y daba 401).
+Si hay que sincronizarlo: leer el fichero, ponerlo en el `.env`, sin imprimir el valor.
+
 ⚠️ Si el Asus vuelve, **no basta con reconectar su túnel**: habría que crear otro
 hostname, porque `asus-llm.cadences.app` ya apunta a L13.
 
