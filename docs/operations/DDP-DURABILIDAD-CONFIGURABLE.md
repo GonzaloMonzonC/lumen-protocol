@@ -14,7 +14,7 @@ What decides is not the machine: **it is the disk**.
 | Where | Disk | fsync costs | Convenient |
 |---|---|---|---|
 | NAS Synology ARMv7 | mechanical/slow | **71 ms** | `nosync` or `lote` |
-| Laptop | NVMe | microseconds | `sync` is the same |
+| Laptop | NVMe | **340 µs** (18–22× nosync, measured 2027-01-02) | `sync` is cheap but NOT free: fine at 1 Hz, not in a bulk import |
 | Drone | ephemeral | — | `nosync` (memory goes with the battery) |
 | Accounting server | SSD | cheap | `sync` (nothing can be lost) |
 
@@ -38,6 +38,26 @@ Measured on the NAS: **173× difference** between `sync` and `nosync`.
 | **enjambre** | `nosync` | A drone loses memory on landing anyway. Paying 70 ms for a datum that goes with the battery makes no sense |
 | **ledger** | `sync` | An accounting record cannot lose writes. Here the fsync is paid |
 | **config** | `nosync` | If an agent's temperature is lost, it is written again |
+
+## 3b · When `nosync` is appropriate (and when not)
+
+Measured on L13 (NVMe, 2027-01-02): `fsync` costs **~340 µs per write** (18–22× `nosync`).
+On a power cut you lose **what is in flight**; nothing gets corrupted.
+
+| Situation | `nosync`? | Why |
+|---|---|---|
+| 1 Hz telemetry (boat, sensors) | ✅ or `lote` | Losing 1 s is just the next sample; `lote` is the middle ground |
+| Drone / swarm | ✅ | The memory goes with the battery anyway |
+| Config / ephemeral state (agent temperature) | ✅ | It gets rewritten next cycle |
+| Caches, rebuildable indexes | ✅ | If lost, recompute from the original |
+| Bulk import / mass load (thousands of rows) | ✅ or `lote` | 18× faster; and it is re-runnable |
+| **Ledger / signed decision** | ❌ `sync` | A ledger cannot lose writes |
+| Payment, invoice, audit | ❌ `sync` | A signature without the persisted fact proves nothing |
+| Only trace of an irreversible event | ❌ `sync` | If lost, there is no way to rebuild it |
+
+**Rule of thumb:** if the data can be **lost and rewritten** (or losing it does not matter),
+`nosync`; if it is the **proof** of something that already happened, `sync`. On an NVMe the
+price of `sync` is 340 µs: invisible at 1 Hz, visible in a 10 000-row loop (361 ms vs 20 ms).
 
 ## 4 · The calculation this resolves
 

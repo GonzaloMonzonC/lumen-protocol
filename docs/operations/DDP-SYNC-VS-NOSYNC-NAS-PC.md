@@ -22,6 +22,33 @@
 | 100 | 5,371 ms | **36 ms** | 89 ms | 89 ms |
 | 1,000 | 59,159 ms | **203 ms** | 105 ms | 105 ms |
 
+## 2b · CORRECTION — 2027-01-02: the PC column was wrong (1.0x is false)
+
+The PC column above (`sync` = 105 ms, `nosync` = 105 ms, ratio **1.0x**) is **wrong**.
+Re-measured on the same L13 with `bench_sync` (same method: 3 passes, new file per pass,
+median, 10 writes of warm-up outside the clock):
+
+| Writes | sync | nosync | ratio |
+|---|---:|---:|---:|
+| 100 | 22 ms | 1 ms | **22×** |
+| 1,000 | 361 ms | 20 ms | **18×** |
+
+**`fsync` is NOT free on an NVMe.** It is 18–22× cheaper than the NAS (291×), but it is
+not zero. Per write: 361 µs durable vs 20 µs without, i.e. **~340 µs per `fsync`** —
+consistent with the `bench_lumen` figure (511.9 µs sign+write durable vs 19.6 µs nosync).
+
+**Why the old number said 1.0x:** `LUMEN_LMDB_NOSYNC=1` in the environment makes BOTH
+paths nosync (`lmdb_store.rs:245`). Any session where that variable is set silently
+measures nosync twice. Also the first pass (76,771 ms) was the cold LMDB environment
+creation — the median of 3 hides it, and with the env var set the median is now equal in
+both columns.
+
+**What this changes in the design:** the `ledger` profile still uses `sync` (correct for
+a ledger), but the statement "in SSD, sync is free" is withdrawn — it costs ~340 µs per
+write. On a 1 Hz stream that is nothing; on a bulk import it is 18× slower than nosync.
+`lote` remains the right middle ground. Always check `LUMEN_LMDB_NOSYNC` is **unset**
+before measuring durability.
+
 **The datum that matters:**
 
 | | Ratio sync/nosync |

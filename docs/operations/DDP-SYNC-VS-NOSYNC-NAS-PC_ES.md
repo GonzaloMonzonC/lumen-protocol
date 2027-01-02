@@ -22,6 +22,34 @@
 | 100 | 5.371 ms | **36 ms** | 89 ms | 89 ms |
 | 1.000 | 59.159 ms | **203 ms** | 105 ms | 105 ms |
 
+## 2b · CORRECCIÓN — 2027-01-02: la columna del PC estaba mal (1,0× es falso)
+
+La columna del PC de arriba (`sync` = 105 ms, `nosync` = 105 ms, ratio **1,0×**) es
+**falsa**. Re-medido en el mismo L13 con `bench_sync` (mismo método: 3 pasadas, fichero
+nuevo por pasada, mediana, 10 escrituras de calentamiento fuera del reloj):
+
+| Escrituras | sync | nosync | ratio |
+|---|---:|---:|---:|
+| 100 | 22 ms | 1 ms | **22×** |
+| 1.000 | 361 ms | 20 ms | **18×** |
+
+**El `fsync` NO es gratis en un NVMe.** Es 18–22× más barato que en la NAS (291×), pero no
+es cero. Por escritura: 361 µs durable frente a 20 µs sin, es decir **~340 µs por `fsync`**
+— coherente con la cifra de `bench_lumen` (511,9 µs firmar+escribir durable vs 19,6 µs
+nosync).
+
+**Por qué el número viejo decía 1,0×:** `LUMEN_LMDB_NOSYNC=1` en el entorno hace que AMBOS
+caminos sean nosync (`lmdb_store.rs:245`). Cualquier sesión con esa variable puesta mide
+nosync dos veces sin avisar. Además la primera pasada (76.771 ms) era la creación del
+entorno LMDB en frío — la mediana de 3 la esconde, y con la variable puesta la mediana sale
+igual en las dos columnas.
+
+**Qué cambia en el diseño:** el perfil `ledger` sigue en `sync` (correcto para un ledger),
+pero se retira la afirmación «en SSD, sync es gratis» — cuesta ~340 µs por escritura. En un
+flujo a 1 Hz no es nada; en una importación masiva es 18× más lento que nosync. `lote` sigue
+siendo el punto medio correcto. Antes de medir durabilidad, comprobar que
+`LUMEN_LMDB_NOSYNC` **no está** en el entorno.
+
 **El dato que importa:**
 
 | | Ratio sync/nosync |

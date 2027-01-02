@@ -14,7 +14,7 @@ Lo que decide no es la máquina: **es el disco**.
 | Dónde | Disco | fsync cuesta | Conviene |
 |---|---|---|---|
 | NAS Synology ARMv7 | mecánico/lento | **71 ms** | `nosync` o `lote` |
-| Portátil | NVMe | microsegundos | `sync` da igual |
+| Portátil | NVMe | **340 µs** (18–22× nosync, medido 2-ene-2027) | `sync` es barato pero NO gratis: en 1 Hz da igual, en importación masiva no |
 | Dron | efímero | — | `nosync` (la memoria se va con la batería) |
 | Servidor contable | SSD | barato | `sync` (no se puede perder nada) |
 
@@ -38,6 +38,26 @@ Medido en la NAS: **173× de diferencia** entre `sync` y `nosync`.
 | **enjambre** | `nosync` | Un dron pierde la memoria al aterrizar igual. Pagar 70 ms para un dato que se va con la batería no tiene sentido |
 | **ledger** | `sync` | Un registro contable no puede perder escrituras. Aquí sí se paga el fsync |
 | **config** | `nosync` | Si se pierde una temperatura de agente, se vuelve a escribir |
+
+## 3b · Cuándo `nosync` es adecuado (y cuándo no)
+
+Medido en L13 (NVMe, 2-ene-2027): `fsync` cuesta **~340 µs por escritura** (18–22× el
+`nosync`). Ante un corte de luz se pierde **lo último en vuelo**; no se corrompe nada.
+
+| Situación | ¿`nosync`? | Por qué |
+|---|---|---|
+| Telemetría a 1 Hz (barco, sensores) | ✅ o `lote` | Perder 1 s es el próximo dato; el lote es el punto medio |
+| Dron / enjambre | ✅ | La memoria se va con la batería igual |
+| Config / estado efímero (¿temperatura de agente) | ✅ | Se reescribe en el siguiente ciclo |
+| Cachés, índices reconstruibles | ✅ | Si se pierde se recalcula del original |
+| Importación / carga masiva (miles de filas) | ✅ o `lote` | 18× más rápido; y es re-ejecutable |
+| **Ledger / decisión firmada** | ❌ `sync` | Un registro contable no puede perder escrituras |
+| Pago, factura, auditoría | ❌ `sync` | La firma sin el hecho persistido no prueba nada |
+| Único rastro de un evento irreversible | ❌ `sync` | Si se pierde, no hay cómo reconstruirlo |
+
+**Regla práctica:** si el dato se puede **perder y reescribir** (o no importa perderlo),
+`nosync`; si es la **prueba** de algo que ya ocurrió, `sync`. Y en un NVMe el precio del
+`sync` es 340 µs: a 1 Hz no se nota, en un bucle de 10 000 filas sí (361 ms vs 20 ms).
 
 ## 4 · El cálculo que esto resuelve
 
