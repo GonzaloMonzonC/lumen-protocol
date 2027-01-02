@@ -5,7 +5,8 @@
 > | Section | Machine | Date | Authority |
 > |---|---|---|---|
 > | [Native engine — sin frontier](#native-engine--sin-frontier-added-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ✅ **Current.** Median + range across 5 passes, CPU load measured before/after. |
-> | [Diciembre 2026 — motor en el asus](#diciembre-2026-motor-en-el-asus) | asus, Windows | **2026-12-29** | ✅ Current for M-Light changes of 25–29 Dec. |
+> | [Nodo inmo completo en L13 — enero 2027](#nodo-inmo-completo-en-l13--enero-2027) | Lenovo L13, i7-10510U, NVMe, Vulkan iGPU | **2027-01-01** | ✅ **Current for a full node.** HTTP routes, geo cross GPU vs CPU, NVMe I/O. |
+> | [Diciembre 2026 — motor en el asus](#diciembre-2026-motor-en-el-asus) | asus, Windows | **2026-12-29** | ⚠️ Kept as the M-Light change log (25–29 Dec). Route timings superseded by the L13 section. |
 > | [Micro-operations](#micro-operations-microseconds) | mixed | 2026 | ⚠️ Read with the section above. |
 > | [M-Light Rust v3 — Fase 5](#m-light-rust-v3--fase-5-2026-07-15) | Apple Silicon | 2026-07-15 | 📜 Historical. Rust vs the old Python evaluator. Kept for the record. |
 > | [MVM Tokio — Fase 6](#mvm-tokio--fase-6-2026-07-15) | Apple Silicon | 2026-07-15 | 📜 Historical. Scheduler comparison. |
@@ -101,6 +102,65 @@ de rutinas reales antes y después del cambio.
 Notas: `Arc<str>` (inmutable) lo empeoró (19,8 s) — por eso `Arc<String>`. El tope
 65536 y `enumerate_children` con un cursor (`prefix_iter`) van en el mismo cambio.
 `$JUSTIFY` con widths grandes (65536) fue un arreglo de pánico, no de velocidad.
+
+## Nodo inmo completo en L13 — enero 2027
+
+Primera medición de un **nodo entero** (no micro-operaciones): `lumen-mvm 0.3.1`
+(M-Light 3.0.0-rust) sirviendo la PDB del inmo real, `C:\LUMEN\inmo\inmo.lmdb` (1 074 MB),
+HTTP en `127.0.0.1:8202`. Reconstruido en un PC **bueno pero viejo**.
+
+**Entorno: Lenovo T490s (20R3), Intel i7-10510U (4C/8T, 2,30 GHz), 16 GB RAM,
+Samsung PM981 NVMe 512 GB, Intel UHD Graphics (integrada, Vulkan).**
+
+### Rutas HTTP del nodo (mediana de 5 peticiones, local)
+
+| ruta | asus (2026-12-25) | **L13 (2027-01-01)** | payload | mejora |
+|---|---:|---:|---:|---:|
+| `altas` | 1 121 ms | **2 ms** | 22 B | 560× |
+| `cambios` | 1 121 ms | **2 ms** | 24 B | 560× |
+| `estado` | 3 222 ms | **39 ms** | 106 B | 82× |
+| `boot` | 6 776 ms | **1 358 ms** | 8,2 MB | 5× |
+| `gestiones` | 54 ms | **56 ms** | 1,5 MB | igual (I/O puro) |
+
+⚠️ `sync` (1,8 KB vs 67 KB) y `externos` (1,8 MB vs 2,8 MB) tenían **payload distinto** en
+ambas máquinas y no son comparación limpia — por eso no van en la tabla.
+
+Lo que `MEDICION-NODO.md` diagnosticaba como «el coste está en la rutina M» (un `altas` de
+25 B tardando 1,1 s) **desaparece en L13**: 2 ms. El peor caso real, `boot`, baja de 6,8 s
+a 1,4 s.
+
+### Geo cross por distancia — GPU Vulkan vs CPU (mismo dato, mismo código)
+
+`$DEVICE("gpu:info")` → `backend=vulkan adapter="Intel(R) UHD Graphics" type=integrated
+max_buffer_mb=4095 ops=gdist,gpairs`: **GPU nativa real, no emulación.**
+Cruce 310 demandas × 2 445 inmuebles = 758 000 pares → **154 959 pares ≤ 5 km, idénticos
+con y sin GPU.**
+
+| fase | GPU (Vulkan) | CPU (Python) |
+|---|---:|---:|
+| leer `^GEO` (rutina M) | 540 ms | 540 ms |
+| **calcular** | **697 ms** | **383 ms** |
+| embalaje JSON (3,8 MB in / 12,9 MB out) | 1 479 ms | — |
+| **total** | **2 112 ms** | **899 ms** |
+
+**La GPU integrada pierde incluso en el cálculo puro** (697 vs 383 ms): 758 k comparaciones
+son muy poco trabajo y el overhead Vulkan + el paso del buffer por fichero lo dominan.
+Resultado honesto: **no activar `gpairs` por defecto en una iGPU**; queda para GPU dedicada o
+rejillas de distancia mucho mayores. Desglose del camino GPU: escribir buffer 415 ms +
+upload/compute/download 697 ms + leer salida 293 ms + filtrar en Python 136 ms.
+Raw: `docs/RENDIMIENTO-L13.md` en `lumen-inmo` y `tools/bench_gpu.py`.
+
+### Disco — NVMe (LMDB `data.mdb`, 1 074 MB)
+
+| métrica | NVMe (L13) | HDD mecánico (referencia) |
+|---|---:|---:|
+| secuencial 1 MB | **1 670 MB/s** | ~150 MB/s |
+| aleatoria 4 KB | **0,008 ms/op (129 000 IOPS)** | ~8 ms/op (~120 IOPS) |
+
+LMDB lee por páginas de forma mayoritariamente aleatoria (`^GEO`, `^RUTINAS`, `^INMO`), así
+que ese ~1000× en latencia aleatoria es la explicación más probable de los `altas`/`estado`
+en milisegundos. **El HDD no está medido aquí** (solo había NVMe; el `Z:` es un NAS por SMB):
+la columna HDD es referencia conocida y debe tratarse como tal.
 
 ## Micro-operations (microseconds)
 
