@@ -5,6 +5,7 @@ paired document has an English file (`X.md`) and its Spanish counterpart (`X_ES.
 
 | English | Spanish | Status |
 |---|---|---|
+| [BENCHMARKS.md](research/BENCHMARKS.md) | [BENCHMARKS_ES.md](research/BENCHMARKS_ES.md) | ✅ Pair |
 | [README.md](../README.md) | [README_ES.md](../README_ES.md) | ✅ Pair |
 | [QUICKSTART.md](../QUICKSTART.md) | [QUICKSTART_ES.md](../QUICKSTART_ES.md) | ✅ Pair |
 | [INSTALL.md](../INSTALL.md) | [INSTALL_ES.md](../INSTALL_ES.md) | ✅ Pair |

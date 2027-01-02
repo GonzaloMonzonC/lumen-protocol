@@ -1,5 +1,8 @@
 # LUMEN — Performance Benchmarks
 
+
+[Español](BENCHMARKS_ES.md)
+
 > **Which numbers are current?**
 >
 > | Section | Machine | Date | Authority |
