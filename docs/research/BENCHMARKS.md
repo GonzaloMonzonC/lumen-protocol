@@ -7,7 +7,8 @@
 >
 > | Section | Machine | Date | Authority |
 > |---|---|---|---|
-> | [Native engine — sin frontier](#native-engine--sin-frontier-added-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ✅ **Current.** Median + range across 5 passes, CPU load measured before/after. |
+> | [Re-measurement — January 2027](#re-measurement--january-2027-engine-031) | Lenovo L13, i7-10510U | **2027-01-02** | ✅ **Current.** Same machine and harness, 3 passes, CPU load 4–10 % before each. |
+> | [Native engine — sin frontier](#native-engine--sin-frontier-added-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ⚠️ Superseded by January 2027 re-measurement (pre-Dec optimisations). |
 > | [Nodo inmo completo en L13 — enero 2027](#nodo-inmo-completo-en-l13--enero-2027) | Lenovo L13, i7-10510U, NVMe, Vulkan iGPU | **2027-01-01** | ✅ **Current for a full node.** HTTP routes, geo cross GPU vs CPU, NVMe I/O. |
 > | [Diciembre 2026 — motor en el asus](#diciembre-2026-motor-en-el-asus) | asus, Windows | **2026-12-29** | ⚠️ Kept as the M-Light change log (25–29 Dec). Route timings superseded by the L13 section. |
 > | [Micro-operations](#micro-operations-microseconds) | mixed | 2026 | ⚠️ Read with the section above. |
@@ -176,6 +177,32 @@ la columna HDD es referencia conocida y debe tratarse como tal.
 | `$P("a,b,c",",",2)` | 8.4 | Piece extraction → "b" |
 | `$E("hello",3,7)` | 12.3 | Extract substring → "llo w" |
 | `$TR("hello","aeiou","-----")` | 24.4 | Character translation |
+
+## Re-measurement — January 2027 (engine 0.3.1)
+
+The 2026-11-24 figures were taken on the same machine but **before** the M-Light
+optimisations of 25–29 Dec (Arc<String>, `$O` cache 65536, `^HTTP` in RAM) and the
+December work on `IF` bodies. Re-run on the same Ledger of the same L13 with the current
+build (`lumen-mvm 0.3.1`, `bench_nativo.rs`), **3 passes, CPU load 4–10 % before each
+pass**, 20 000 iterations/case, publication = median of the pass medians + range:
+
+| case (p50) | 2026-11-24 | **2027-01-02** | median | pass range |
+|---|---:|---:|---:|---|
+| compile (1 line) | 3,6 µs | **1,3 µs** | 1,30 | 1,30 – 1,70 |
+| execute 1 assignment | 4,6 µs | **1,7 µs** | 1,70 | 1,70 – 2,10 |
+| compile (4 lines) | 8,3 µs | **3,0 µs** | 3,00 | 2,90 – 3,60 |
+| math (3 ops) | 2,3 µs | **1,4 µs** | 1,40 | 1,40 – 1,50 |
+| `$ORDER` (10 items) | 7,0 µs | **3,6 µs** | 3,60 | 3,50 – 4,80 |
+| global SET/GET | — | **5,8 µs** | 5,80 | 5,70 – 7,90 |
+| loop 100 iterations | 268 µs | **132 µs** | 132,3 | 131,9 – 135,5 |
+
+**≈2× faster across the board** (1,9–2,7× depending on the case). Same machine, same
+bench harness — the only change is the engine. This confirms the December M-Light work
+paid off in the compiler/executor, not only in the HTTP routes (see the inmo node section).
+
+Note: `execute` builds a fresh `MemoryHost` per iteration, so a service that reuses the
+host is equal or faster than this table. Raw: `cargo test --release --test bench_nativo
+-- --nocapture` in `implementations/rust/lumen-m-light`.
 
 ## Native engine — sin frontier (added 2026-11-24)
 

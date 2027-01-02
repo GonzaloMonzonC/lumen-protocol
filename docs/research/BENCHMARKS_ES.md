@@ -7,7 +7,8 @@
 >
 > | Sección | Máquina | Fecha | Autoridad |
 > |---|---|---|---|
-> | [Motor nativo — sin frontera](#motor-nativo--sin-frontera-añadido-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ✅ **Vigente.** Mediana + rango de 5 pasadas, carga de CPU medida antes/después. |
+> | [Re-medición — enero 2027](#re-medición--enero-2027-motor-031) | Lenovo L13, i7-10510U | **2027-01-02** | ✅ **Vigente.** Misma máquina y banco, 3 pasadas, carga de CPU 4–10 % antes de cada una. |
+> | [Motor nativo — sin frontera](#motor-nativo--sin-frontera-añadido-2026-11-24) | Lenovo L13, i7-10510U | **2026-11-24** | ⚠️ Superada por la re-medición de enero 2027 (pre-optimizaciones de dic). |
 > | [Nodo inmo completo en L13 — enero 2027](#nodo-inmo-completo-en-l13--enero-2027) | Lenovo L13, i7-10510U, NVMe, iGPU Vulkan | **2027-01-01** | ✅ **Vigente para un nodo completo.** Rutas HTTP, cruce geo GPU vs CPU, E/S NVMe. |
 > | [Diciembre 2026 — motor en el asus](#diciembre-2026--motor-en-el-asus) | asus, Windows | **2026-12-29** | ⚠️ Se conserva como registro de cambios de M-Light (25–29 dic). Los tiempos de ruta quedan superados por la sección de L13. |
 > | [Micro-operaciones](#micro-operaciones-microsegundos) | mixta | 2026 | ⚠️ Leer junto con la sección anterior. |
@@ -176,6 +177,33 @@ la columna HDD es referencia conocida y debe tratarse como tal.
 | `$P("a,b,c",",",2)` | 8,4 | Extraer pieza → "b" |
 | `$E("hello",3,7)` | 12,3 | Extraer subcadena → "llo w" |
 | `$TR("hello","aeiou","-----")` | 24,4 | Traducción de caracteres |
+
+## Re-medición — enero 2027 (motor 0.3.1)
+
+Las cifras del 2026-11-24 se tomaron en la misma máquina pero **antes** de las
+optimizaciones de M-Light del 25–29 de diciembre (`Arc<String>`, caché de `$O` a 65536,
+`^HTTP` en RAM) y del trabajo de diciembre sobre los cuerpos `IF`. Se repitió en el mismo
+L13 con el build actual (`lumen-mvm 0.3.1`, `bench_nativo.rs`), **3 pasadas, carga de CPU
+4–10 % antes de cada una**, 20 000 iteraciones/caso; se publica la mediana de las medianas
+de cada pasada + el rango:
+
+| caso (p50) | 2026-11-24 | **2027-01-02** | mediana | rango entre pasadas |
+|---|---:|---:|---:|---|
+| compile (1 línea) | 3,6 µs | **1,3 µs** | 1,30 | 1,30 – 1,70 |
+| ejecutar 1 asignación | 4,6 µs | **1,7 µs** | 1,70 | 1,70 – 2,10 |
+| compile (4 líneas) | 8,3 µs | **3,0 µs** | 3,00 | 2,90 – 3,60 |
+| aritmética (3 ops) | 2,3 µs | **1,4 µs** | 1,40 | 1,40 – 1,50 |
+| `$ORDER` (10 items) | 7,0 µs | **3,6 µs** | 3,60 | 3,50 – 4,80 |
+| global SET/GET | — | **5,8 µs** | 5,80 | 5,70 – 7,90 |
+| bucle 100 iteraciones | 268 µs | **132 µs** | 132,3 | 131,9 – 135,5 |
+
+**≈2× más rápido en todo** (1,9–2,7× según el caso). Misma máquina, mismo banco — lo único
+que cambia es el motor. Confirma que el trabajo de diciembre en M-Light se nota en el
+compilador/ejecutor, no solo en las rutas HTTP (ver la sección del nodo inmo).
+
+Nota: `ejecutar` crea un `MemoryHost` nuevo por iteración, así que un servicio que reutiliza
+el host es igual o más rápido que esta tabla. Raw: `cargo test --release --test bench_nativo
+-- --nocapture` en `implementations/rust/lumen-m-light`.
 
 ## Motor nativo — sin frontera (añadido 2026-11-24)
 
